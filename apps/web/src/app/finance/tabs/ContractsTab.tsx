@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
-import { formatPrice, formatDate } from "@/lib/format";
+import { formatPrice, formatDate, toNum } from "@/lib/format";
 import type { ContractSummary, ReminderChannel } from "../types";
 
 interface ContractsTabProps {
@@ -65,7 +65,8 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
           ) : (
             contracts.map((c) => {
               const oldestUnpaid = c.installments.find((inst) => inst.status !== "paid");
-              const pctPaid = Math.round((c.total_paid / c.total_amount) * 100);
+              const totalAmount = toNum(c.total_amount);
+              const pctPaid = totalAmount > 0 ? Math.round((toNum(c.total_paid) / totalAmount) * 100) : 0;
 
               return (
                 <tr

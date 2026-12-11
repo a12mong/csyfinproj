@@ -7,7 +7,7 @@ import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
-import { formatDate, TH } from "@/lib/format";
+import { formatDate, TH, todayLocalISO } from "@/lib/format";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
 
@@ -86,7 +86,7 @@ function NewGrnForm({ onSuccess, onCancel }: NewGrnFormProps) {
   const [noteNumber, setNoteNumber] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [receivedDate, setReceivedDate] = useState(
-    new Date().toISOString().slice(0, 10)
+    todayLocalISO()
   );
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<ItemRow[]>([makeItem()]);
@@ -512,7 +512,7 @@ export default function ReceivingPage() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(currentPage) });
+        const params = new URLSearchParams({ page: String(currentPage), limit: String(PAGE_SIZE) });
         if (status) params.set("status", status);
         if (supplier) params.set("supplier", supplier);
         if (from) params.set("date_from", from);

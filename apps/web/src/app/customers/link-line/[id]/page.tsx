@@ -1,35 +1,86 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
-import { apiFetch } from "@/lib/api";
+import { Suspense, useEffect, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import { apiFetch, ApiError } from "@/lib/api";
 
 interface CustomerLinkStatus {
   name: string;
   isLineLinked: boolean;
-  lineId: string | null;
+  linePictureUrl?: string | null;
 }
 
-export default function LinkLinePage() {
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+
+const MSG_INVALID_CODE = "ลิงก์หมดอายุหรือไม่ถูกต้อง กรุณาขอลิงก์ใหม่จากร้าน";
+const MSG_LINE_UNAVAILABLE = "ไม่สามารถเชื่อมต่อ LINE ได้ กรุณาเปิดลิงก์นี้ในแอป LINE";
+
+const linkCodeStorageKey = (customerId: string) => `lineLinkCode:${customerId}`;
+
+function readStoredLinkCode(customerId: string): string | null {
+  try {
+    return window.sessionStorage.getItem(linkCodeStorageKey(customerId));
+  } catch {
+    return null;
+  }
+}
+
+function storeLinkCode(customerId: string, code: string | null) {
+  try {
+    if (code) window.sessionStorage.setItem(linkCodeStorageKey(customerId), code);
+    else window.sessionStorage.removeItem(linkCodeStorageKey(customerId));
+  } catch {
+    // sessionStorage unavailable (private mode etc.) — the URL code still works
+  }
+}
+
+function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.status === 403) return MSG_INVALID_CODE;
+  return err instanceof Error ? err.message : fallback;
+}
+
+function LinkLineInner() {
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const [customer, setCustomer] = useState<CustomerLinkStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lineUserId, setLineUserId] = useState("");
+  const [idToken, setIdToken] = useState<string | null>(null);
+  const [linkCode, setLinkCode] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  const [isSimulation, setIsSimulation] = useState(true);
+  const [isSimulation, setIsSimulation] = useState(!IS_PRODUCTION);
   const [lineProfile, setLineProfile] = useState<{ displayName: string; pictureUrl?: string } | null>(null);
 
   useEffect(() => {
+    const customerId = params.id;
+    if (!customerId) return;
+
+    // After a LINE Login redirect, LIFF puts its own OAuth `code` in the URL
+    // (marked by `liffClientId`), so the link code is taken from sessionStorage.
+    const isLiffCallback = searchParams.has("liffClientId");
+    const urlCode = isLiffCallback ? null : searchParams.get("code")?.trim() || null;
+    if (urlCode) storeLinkCode(customerId, urlCode);
+    const code = urlCode ?? readStoredLinkCode(customerId);
+
     async function fetchStatus() {
       setLoading(true);
       setError(null);
+
+      if (!code) {
+        setError(MSG_INVALID_CODE);
+        setLoading(false);
+        return;
+      }
+      setLinkCode(code);
+
       try {
-        const res = await apiFetch<CustomerLinkStatus>(`/customers/${params.id}/link-status`);
+        const res = await apiFetch<CustomerLinkStatus>(
+          `/customers/${customerId}/link-status?code=${encodeURIComponent(code)}`
+        );
         setCustomer(res);
-        if (res.isLineLinked && res.lineId) {
-          setLineUserId(res.lineId);
+        if (res.isLineLinked) {
           setSuccess(true);
           setIsSimulation(false);
         } else {
@@ -42,26 +93,42 @@ export default function LinkLinePage() {
               if (liff.isLoggedIn()) {
                 const profile = await liff.getProfile();
                 setLineUserId(profile.userId);
+                setIdToken(liff.getIDToken() ?? null);
                 setLineProfile({ displayName: profile.displayName, pictureUrl: profile.pictureUrl });
                 setIsSimulation(false);
               } else {
-                liff.login({ redirectUri: window.location.href });
+                // Come back without the link code in the URL: LINE Login
+                // appends its own `code` parameter. The link code is kept in
+                // sessionStorage until we return.
+                liff.login({ redirectUri: `${window.location.origin}${window.location.pathname}` });
               }
             } catch (liffErr) {
-              console.warn("LIFF initialization failed, falling back to simulation:", liffErr);
-              generateMockId();
+              console.warn("LIFF initialization failed:", liffErr);
+              fallbackWithoutLiff();
             }
           } else {
-            generateMockId();
+            fallbackWithoutLiff();
           }
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load customer information");
+        setError(errorMessage(err, "Failed to load customer information"));
       } finally {
         setLoading(false);
       }
     }
 
+    function fallbackWithoutLiff() {
+      if (IS_PRODUCTION) {
+        // Never link a made-up LINE ID in production.
+        setIsSimulation(false);
+        setLineUserId("");
+        setError(MSG_LINE_UNAVAILABLE);
+        return;
+      }
+      generateMockId();
+    }
+
+    // Development / staging only: simulate a LINE user ID.
     function generateMockId() {
       const randHex = Array.from({ length: 32 }, () =>
         Math.floor(Math.random() * 16).toString(16)
@@ -70,14 +137,20 @@ export default function LinkLinePage() {
       setIsSimulation(true);
     }
 
-    if (params.id) {
-      fetchStatus();
-    }
-  }, [params.id]);
+    fetchStatus();
+  }, [params.id, searchParams]);
 
   async function handleLink(e: React.FormEvent) {
     e.preventDefault();
     if (!lineUserId.trim()) return;
+    if (!linkCode) {
+      setError(MSG_INVALID_CODE);
+      return;
+    }
+    if (IS_PRODUCTION && (isSimulation || !lineProfile)) {
+      setError(MSG_LINE_UNAVAILABLE);
+      return;
+    }
 
     setLinking(true);
     setError(null);
@@ -85,24 +158,29 @@ export default function LinkLinePage() {
       await apiFetch(`/customers/${params.id}/link-line`, {
         method: "POST",
         body: JSON.stringify({
+          code: linkCode,
           lineId: lineUserId.trim(),
-          linePictureUrl: lineProfile?.pictureUrl || null,
+          ...(lineProfile?.pictureUrl ? { linePictureUrl: lineProfile.pictureUrl } : {}),
+          ...(idToken ? { idToken } : {}),
         }),
       });
+      storeLinkCode(params.id, null);
       setSuccess(true);
       if (customer) {
         setCustomer({
           ...customer,
           isLineLinked: true,
-          lineId: lineUserId.trim(),
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to link LINE account");
+      setError(errorMessage(err, "Failed to link LINE account"));
     } finally {
       setLinking(false);
     }
   }
+
+  // Production without a verified LINE profile: nothing can be linked.
+  const cannotLink = IS_PRODUCTION && !success && !lineProfile;
 
   if (loading) {
     return (
@@ -115,7 +193,7 @@ export default function LinkLinePage() {
     );
   }
 
-  if (error && !customer) {
+  if (error && (!customer || cannotLink)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#f4f7f5] p-6 text-gray-800">
         <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-xl text-center">
@@ -124,9 +202,9 @@ export default function LinkLinePage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
             </svg>
           </div>
-          <h2 className="text-xl font-bold text-gray-900 mb-2">Error Connecting</h2>
+          <h2 className="text-xl font-bold text-gray-900 mb-2">ไม่สามารถเชื่อมต่อได้</h2>
           <p className="text-sm text-gray-500 mb-6">{error}</p>
-          <p className="text-xs text-gray-400">Please make sure the link URL is correct or try again later.</p>
+          <p className="text-xs text-gray-400">กรุณาตรวจสอบลิงก์ หรือติดต่อร้านเพื่อขอลิงก์ใหม่</p>
         </div>
       </div>
     );
@@ -189,12 +267,14 @@ export default function LinkLinePage() {
                   <span>Customer Name:</span>
                   <span className="font-semibold text-gray-800">{customer?.name}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span>LINE ID Linked:</span>
-                  <span className="font-semibold text-gray-800 text-right truncate max-w-[200px]" title={lineUserId}>
-                    {lineUserId}
-                  </span>
-                </div>
+                {lineUserId && (
+                  <div className="flex justify-between">
+                    <span>LINE ID Linked:</span>
+                    <span className="font-semibold text-gray-800 text-right truncate max-w-[200px]" title={lineUserId}>
+                      {lineUserId}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span>Connection Status:</span>
                   <span className="font-semibold text-[#06C755]">ACTIVE</span>
@@ -322,7 +402,7 @@ export default function LinkLinePage() {
                 <div className="flex flex-col gap-2 pt-2">
                   <button
                     type="submit"
-                    disabled={linking}
+                    disabled={linking || cannotLink}
                     className="w-full py-3 bg-[#06C755] hover:bg-[#05b04b] text-white font-bold text-sm rounded-xl transition-all shadow-md shadow-green-100 hover:shadow-lg disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     {linking ? (
@@ -343,8 +423,23 @@ export default function LinkLinePage() {
 
       {/* Footer */}
       <footer className="py-6 text-center text-[11px] text-gray-400">
-        &copy; {new Date().getFullYear()} csyfinproj &bull; Powered by LINE Front-end Framework (Simulation)
+        &copy; {new Date().getFullYear()} csyfinproj &bull; Powered by LINE Front-end Framework
+        {isSimulation ? " (Simulation)" : ""}
       </footer>
     </div>
+  );
+}
+
+export default function LinkLinePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#f4f7f5]">
+          <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#06C755] border-t-transparent" />
+        </div>
+      }
+    >
+      <LinkLineInner />
+    </Suspense>
   );
 }

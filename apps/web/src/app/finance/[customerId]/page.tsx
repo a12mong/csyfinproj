@@ -5,11 +5,21 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
-import { installmentStatusLabel, isAdvancePartial } from "@/lib/format";
+import {
+  installmentStatusLabel,
+  isAdvancePartial,
+  formatPrice,
+  formatDate,
+  outstanding,
+  sumMoney,
+  TH,
+} from "@/lib/format";
 import type {
   Customer,
-  SaleWithInstallments,
-  Installment,
+  ContractListItem,
+  ContractDetail,
+  ContractInstallment,
+  PaginatedResponse,
 } from "@csyfinproj/shared";
 
 const STATUS_STYLES: Record<string, string> = {
@@ -19,35 +29,20 @@ const STATUS_STYLES: Record<string, string> = {
   paid: "bg-green-50 text-green-700",
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  pending: "Pending",
-  overdue: "Overdue",
-  partially_paid: "Partially Paid",
-  paid: "Paid",
-};
+// The API caps list endpoints at 100 rows per page.
+const CONTRACTS_LIMIT = 100;
 
-function formatPrice(n: number) {
-  return new Intl.NumberFormat("th-TH", {
-    style: "currency",
-    currency: "THB",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(n);
-}
-
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString("th-TH", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
-
-function isOverdue(inst: Installment) {
+function isOverdue(inst: ContractInstallment) {
   return (
     inst.status === "overdue" ||
-    (inst.status === "pending" && new Date(inst.dueDate) < new Date())
+    ((inst.status === "pending" || inst.status === "partially_paid") &&
+      new Date(inst.dueDate) < new Date())
   );
+}
+
+/** Contracts whose installments still count as debt. */
+function countsAsDebt(contract: ContractDetail) {
+  return contract.status !== "cancelled";
 }
 
 export default function CustomerFinancePage() {
@@ -55,7 +50,7 @@ export default function CustomerFinancePage() {
   const customerId = params.customerId;
 
   const [customer, setCustomer] = useState<Customer | null>(null);
-  const [sales, setSales] = useState<SaleWithInstallments[]>([]);
+  const [contracts, setContracts] = useState<ContractDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,14 +59,23 @@ export default function CustomerFinancePage() {
       setLoading(true);
       setError(null);
       try {
-        const [customerRes, salesRes] = await Promise.all([
+        // Installments belong to contracts: list the customer's contracts,
+        // then load each contract's detail (which includes its installments).
+        const [customerRes, contractsRes] = await Promise.all([
           apiFetch<{ data: Customer }>(`/customers/${customerId}`),
-          apiFetch<{ data: SaleWithInstallments[] }>(
-            `/sales?customer_id=${customerId}&include_installments=true`
+          apiFetch<PaginatedResponse<ContractListItem>>(
+            `/contracts?customer_id=${encodeURIComponent(customerId)}&limit=${CONTRACTS_LIMIT}`
           ),
         ]);
+        const details = await Promise.all(
+          (contractsRes.data ?? []).map((c) =>
+            apiFetch<{ data: ContractDetail }>(`/contracts/${c.id}`).then(
+              (r) => r.data
+            )
+          )
+        );
         setCustomer(customerRes.data);
-        setSales(salesRes.data ?? []);
+        setContracts(details);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to load customer data"
@@ -83,20 +87,17 @@ export default function CustomerFinancePage() {
     load();
   }, [customerId]);
 
-  // Aggregate all installments across all sales sorted by due date
-  const allInstallments = sales
-    .flatMap((sale) =>
-      (sale.installments ?? []).map((inst) => ({ ...inst, sale }))
-    )
-    .sort(
-      (a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()
-    );
+  // Aggregate installments across the customer's (non-cancelled) contracts
+  const allInstallments = contracts
+    .filter(countsAsDebt)
+    .flatMap((contract) => contract.installments ?? []);
 
-  const totalDebt = allInstallments.reduce(
-    (sum, i) => sum + (i.amountDue - i.amountPaid),
-    0
+  const totalDebt = sumMoney(allInstallments, (i) =>
+    Math.max(0, outstanding(i.amountDue, i.amountPaid))
   );
-  const overdueCount = allInstallments.filter(isOverdue).length;
+  const overdueCount = allInstallments.filter(
+    (i) => i.status !== "paid" && isOverdue(i)
+  ).length;
   const paidCount = allInstallments.filter((i) => i.status === "paid").length;
 
   return (
@@ -182,36 +183,48 @@ export default function CustomerFinancePage() {
             )}
 
             {/* Installment Schedule */}
-            {sales.length === 0 ? (
+            {contracts.length === 0 ? (
               <div className="bg-white rounded-xl border border-gray-200 px-5 py-12 text-center text-sm text-gray-400">
-                No installment sales found for this customer.
+                No installment contracts found for this customer.
               </div>
             ) : (
               <div className="space-y-6">
-                {sales.map((sale) => (
+                {contracts.map((contract) => (
                   <div
-                    key={sale.id}
+                    key={contract.id}
                     className="bg-white rounded-xl border border-gray-200 overflow-hidden"
                   >
-                    {/* Sale header */}
+                    {/* Contract header */}
                     <div className="px-6 py-4 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
                       <div>
                         <p className="text-sm font-semibold text-gray-900">
-                          {sale.motorcycle
-                            ? `${sale.motorcycle.brand} ${sale.motorcycle.model} (${sale.motorcycle.year})`
-                            : "Motorcycle"}
+                          {contract.contractNumber}
+                          {(contract.contractSales ?? []).length > 0 && (
+                            <span className="ml-2 font-normal text-gray-600">
+                              {contract.contractSales
+                                .map((cs) =>
+                                  cs.sale?.motorcycle
+                                    ? `${cs.sale.motorcycle.brand} ${cs.sale.motorcycle.model}${
+                                        cs.sale.motorcycle.year ? ` (${cs.sale.motorcycle.year})` : ""
+                                      }`
+                                    : "Motorcycle"
+                                )
+                                .join(", ")}
+                            </span>
+                          )}
                         </p>
                         <p className="text-xs text-gray-500 mt-0.5">
-                          Sale date: {formatDate(sale.saleDate)} &middot;{" "}
-                          {sale.numInstallments} installments &middot;{" "}
-                          {formatPrice(sale.totalPrice)}
+                          Start date: {formatDate(contract.startDate)} &middot;{" "}
+                          {contract.numInstallments} installments &middot;{" "}
+                          {formatPrice(contract.totalAmount)} &middot;{" "}
+                          {TH.contractStatus[contract.status] ?? contract.status}
                         </p>
                       </div>
                       <Link
-                        href={`/sales/${sale.id}`}
+                        href={`/contracts/${contract.id}`}
                         className="text-xs text-primary-600 hover:text-primary-700 font-medium"
                       >
-                        View Sale
+                        View Contract
                       </Link>
                     </div>
 
@@ -242,11 +255,11 @@ export default function CustomerFinancePage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {(sale.installments ?? [])
+                          {[...(contract.installments ?? [])]
                             .sort((a, b) => a.installmentNumber - b.installmentNumber)
                             .map((inst) => {
-                              const overdue = isOverdue(inst);
-                              const balance = inst.amountDue - inst.amountPaid;
+                              const overdue = inst.status !== "paid" && isOverdue(inst);
+                              const balance = outstanding(inst.amountDue, inst.amountPaid);
                               return (
                                 <tr
                                   key={inst.id}

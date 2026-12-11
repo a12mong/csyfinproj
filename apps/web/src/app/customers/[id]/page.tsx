@@ -144,17 +144,20 @@ export default function CustomerDetailPage() {
           return;
         }
         try {
-          const res = await apiFetch<{ isLineLinked: boolean; lineId: string | null; linePictureUrl: string | null }>(
-            `/customers/${params.id}/link-status`
+          // Poll the authenticated customer endpoint: the public link-status
+          // endpoint now requires the customer's link code and no longer
+          // returns the LINE ID.
+          const res = await apiFetch<{ data: CustomerWithDebtSummary }>(
+            `/customers/${params.id}`
           );
-          if (res.isLineLinked) {
+          if (res.data?.isLineLinked) {
             setCustomer((prev) =>
               prev
                 ? {
                     ...prev,
                     isLineLinked: true,
-                    lineId: res.lineId ?? undefined,
-                    linePictureUrl: res.linePictureUrl,
+                    lineId: res.data.lineId ?? undefined,
+                    linePictureUrl: res.data.linePictureUrl,
                   }
                 : null
             );
@@ -244,6 +247,11 @@ export default function CustomerDetailPage() {
       </DashboardLayout>
     );
   }
+
+  // The LIFF fallback link only works with the customer's short-lived link code.
+  const liffLinkPath = linkCode?.code
+    ? `/customers/link-line/${customer.id}?code=${encodeURIComponent(linkCode.code)}`
+    : null;
 
   return (
     <DashboardLayout>
@@ -478,27 +486,44 @@ export default function CustomerDetailPage() {
                   <p className="text-[11px] font-medium text-gray-400 mb-1">
                     วิธีสำรอง — LINE Login (LIFF):
                   </p>
-                  <a
-                    href={`/customers/link-line/${customer.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-block text-[11px] font-medium text-primary-600 hover:underline break-all bg-primary-50 px-2 py-1 rounded-lg transition-all"
-                  >
-                    {`${windowOrigin}/customers/link-line/${customer.id}`}
-                  </a>
+                  {liffLinkPath ? (
+                    <a
+                      href={liffLinkPath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block text-[11px] font-medium text-primary-600 hover:underline break-all bg-primary-50 px-2 py-1 rounded-lg transition-all"
+                    >
+                      {`${windowOrigin}${liffLinkPath}`}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={generateLinkCode}
+                      disabled={generatingCode}
+                      className="inline-block text-[11px] font-medium text-gray-500 bg-gray-50 px-2 py-1 rounded-lg hover:text-primary-600 disabled:opacity-50"
+                    >
+                      {generatingCode ? "กำลังสร้างรหัสเชื่อมต่อ…" : "ยังไม่มีรหัสเชื่อมต่อ — กดเพื่อสร้างรหัส"}
+                    </button>
+                  )}
                 </div>
               </div>
 
               <div className="shrink-0 flex flex-col items-center p-3 border border-gray-100 bg-gray-50/50 rounded-xl text-center space-y-2">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(
-                    linkCode?.oa_basic_id
-                      ? `https://line.me/R/oaMessage/${encodeURIComponent(linkCode.oa_basic_id)}/?${encodeURIComponent(`LINK ${linkCode.code}`)}`
-                      : `${windowOrigin}/customers/link-line/${customer.id}`
-                  )}`}
-                  alt="LINE Link QR Code"
-                  className="w-[150px] h-[150px] bg-white rounded-lg shadow-sm border border-gray-100"
-                />
+                {linkCode?.oa_basic_id || liffLinkPath ? (
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(
+                      linkCode?.oa_basic_id
+                        ? `https://line.me/R/oaMessage/${encodeURIComponent(linkCode.oa_basic_id)}/?${encodeURIComponent(`LINK ${linkCode.code}`)}`
+                        : `${windowOrigin}${liffLinkPath}`
+                    )}`}
+                    alt="LINE Link QR Code"
+                    className="w-[150px] h-[150px] bg-white rounded-lg shadow-sm border border-gray-100"
+                  />
+                ) : (
+                  <div className="w-[150px] h-[150px] flex items-center justify-center bg-white rounded-lg border border-dashed border-gray-200 text-[10px] text-gray-400">
+                    {generatingCode ? "กำลังสร้างรหัส…" : "ยังไม่มีรหัสเชื่อมต่อ"}
+                  </div>
+                )}
                 <p className="text-[10px] text-gray-400 font-medium max-w-[150px]">
                   {linkCode?.oa_basic_id
                     ? "สแกนด้วยกล้อง → เปิด LINE → กดส่ง"

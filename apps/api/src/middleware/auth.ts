@@ -6,6 +6,8 @@ export interface AuthPayload {
   sub: string;
   email: string;
   role: "admin" | "staff" | "viewer";
+  /** Assigned Role row (role tree). Filled from the DB by requireAuth. */
+  roleId?: string | null;
 }
 
 declare global {
@@ -43,15 +45,24 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     res.status(401).json({ error: "Invalid or expired token" });
     return;
   }
+  if (!payload || typeof payload.sub !== "string") {
+    res.status(401).json({ error: "Invalid or expired token" });
+    return;
+  }
 
-  // Verify the user account is still active
-  prisma.user.findUnique({ where: { id: payload.sub }, select: { active: true } })
+  // Verify the user account is still active, and take role/roleId from the
+  // DB rather than the token so a demotion takes effect immediately (the JWT
+  // can live for 8h). requireRole / requirePermission read req.user.role.
+  prisma.user.findUnique({
+    where: { id: payload.sub },
+    select: { active: true, role: true, roleId: true },
+  })
     .then((user) => {
       if (!user || !user.active) {
         res.status(401).json({ error: "Account is inactive or no longer exists" });
         return;
       }
-      req.user = payload;
+      req.user = { ...payload, role: user.role, roleId: user.roleId };
       next();
     })
     .catch(() => {

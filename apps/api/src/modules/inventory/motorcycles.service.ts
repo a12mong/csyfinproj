@@ -114,6 +114,21 @@ export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput)
     throw err;
   }
 
+  // "sold" belongs to the sales flow: a bike becomes sold when a sale is created
+  // and returns to stock when that sale is cancelled. Manual edits may only move
+  // an unsold bike between in_stock and reserved.
+  if (input.status !== undefined && input.status !== exists.status) {
+    if (input.status === "sold" || exists.status === "sold") {
+      const err = new Error(
+        exists.status === "sold"
+          ? "This motorcycle is sold. Cancel its sale to put it back in stock."
+          : "A motorcycle is marked sold by creating a sale for it."
+      ) as Error & { statusCode: number };
+      err.statusCode = 409;
+      throw err;
+    }
+  }
+
   const motorcycle = await prisma.motorcycle.update({
     where: { id },
     data: {

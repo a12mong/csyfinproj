@@ -22,6 +22,8 @@ export const createPaymentBodySchema = z
 export const verifyPaymentSchema = z.object({
   verified: z.boolean(),
   notes: z.string().optional(),
+  // Required when approving a slip that was saved without an amount (LINE slips)
+  amount: z.coerce.number().positive().max(9_999_999_999.99).optional(),
 });
 
 export const listPaymentsQuerySchema = z.object({

@@ -296,28 +296,59 @@ export async function updateDeliveryNote(
   }
 
   if (input.status === "cancelled") {
-    // Cancelling: only un-link motorcycles that have NOT been sold
-    await prisma.$transaction(async (tx) => {
-      for (const item of note.items) {
-        const unsoldMotorcycles = item.motorcycles.filter(
-          (m) => m.status !== "sold"
-        );
-        // Remove the delivery note item link from unsold motorcycles (do NOT delete them)
-        for (const m of unsoldMotorcycles) {
-          await tx.motorcycle.update({
-            where: { id: m.id },
-            data: { deliveryNoteItemId: null },
-          });
-        }
-      }
+    // Cancelling takes back the stock this note added. Creating the note put its
+    // motorcycles in stock and added its parts to add-on stock, so leaving them
+    // would keep goods that were never received sellable.
+    const conflict = (message: string) =>
+      Object.assign(new Error(message), { statusCode: 409 });
 
-      await tx.deliveryNote.update({
-        where: { id },
+    await prisma.$transaction(async (tx) => {
+      // Claim the note so a concurrent verify/cancel can't both go through
+      const claimed = await tx.deliveryNote.updateMany({
+        where: { id, status: "pending" },
         data: {
           status: "cancelled",
           ...(input.notes !== undefined && { notes: input.notes }),
         },
       });
+      if (claimed.count !== 1) {
+        throw conflict("This delivery note is no longer pending");
+      }
+
+      for (const item of note.items) {
+        for (const m of item.motorcycles) {
+          if (m.status !== "in_stock") {
+            throw conflict(
+              `Motorcycle ${m.chassisNumber} from this note is already ${m.status}; cancel its sale or reservation first`
+            );
+          }
+          const sales = await tx.sale.count({ where: { motorcycleId: m.id } });
+          if (sales > 0) {
+            // A cancelled sale still references the bike, so it can't be deleted
+            throw conflict(
+              `Motorcycle ${m.chassisNumber} from this note has sales history and can't be removed automatically`
+            );
+          }
+          await tx.motorcycle.delete({ where: { id: m.id } });
+        }
+
+        if (item.itemType === "part" || item.itemType === "accessory") {
+          const addon = await tx.addon.findFirst({
+            where: { name: item.description, type: item.itemType },
+          });
+          if (addon) {
+            const taken = await tx.addon.updateMany({
+              where: { id: addon.id, stockQty: { gte: item.quantity } },
+              data: { stockQty: { decrement: item.quantity } },
+            });
+            if (taken.count !== 1) {
+              throw conflict(
+                `Only ${addon.stockQty} of "${item.description}" left in stock; some from this note were already used`
+              );
+            }
+          }
+        }
+      }
     });
   } else {
     await prisma.deliveryNote.update({

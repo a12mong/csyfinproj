@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
-import { formatPrice, formatDate, TH, installmentStatusLabel, isAdvancePartial } from "@/lib/format";
+import { formatPrice, formatDate, TH, installmentStatusLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
 import type { SaleWithInstallments, Installment, Payment } from "@csyfinproj/shared";
 
 const API_BASE_URL =
@@ -113,15 +113,12 @@ export default function SaleDetailPage() {
   const isFinanceCompany = sale.paymentMethod === "finance_company";
   const isCash = sale.paymentMethod === "cash";
 
-  const paidCount = sale.installments.filter((i) => i.status === "paid").length;
-  const overdueCount = sale.installments.filter(
+  const paidCount = (sale.installments ?? []).filter((i) => i.status === "paid").length;
+  const overdueCount = (sale.installments ?? []).filter(
     (i) => i.status === "overdue"
   ).length;
-  const totalPaid = sale.installments.reduce(
-    (sum, i) => sum + i.amountPaid,
-    0
-  );
-  const remaining = sale.financeAmount - totalPaid;
+  const totalPaid = sumMoney(sale.installments ?? [], (i) => i.amountPaid);
+  const remaining = round2(toNum(sale.financeAmount) - totalPaid);
 
   return (
     <DashboardLayout>
@@ -395,7 +392,7 @@ export default function SaleDetailPage() {
                                 <p className="font-semibold text-gray-900">{formatPrice(Number(installment.amountPaid))}</p>
                                 {installment.status === "partially_paid" && (
                                   <p className="text-[10px] text-orange-600 font-medium">
-                                    (ขาด {formatPrice(Number(installment.amountDue) - Number(installment.amountPaid))})
+                                    (ขาด {formatPrice(outstanding(installment.amountDue, installment.amountPaid))})
                                   </p>
                                 )}
                               </div>
@@ -447,7 +444,7 @@ export default function SaleDetailPage() {
                               <InstallmentBadge status={installment.status} dueDate={installment.dueDate} />
                               {installment.status === "partially_paid" && (
                                 <span className="text-[10px] text-orange-600 mt-1 font-semibold">
-                                  ค้างจ่าย: {formatPrice(Number(installment.amountDue) - Number(installment.amountPaid))}
+                                  ค้างจ่าย: {formatPrice(outstanding(installment.amountDue, installment.amountPaid))}
                                 </span>
                               )}
                             </div>

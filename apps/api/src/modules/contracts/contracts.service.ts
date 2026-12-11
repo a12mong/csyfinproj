@@ -1,18 +1,21 @@
 import { prisma } from "../../lib/prisma.js";
 import type { CreateContractInput, UpdateContractInput, ListContractsQuery } from "./contracts.schemas.js";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+type Db = typeof prisma | Tx;
 
 /**
  * Generate a contract number in the format CTR-YYYYMM-NNN.
  * NNN auto-increments per month based on existing contracts.
  */
-async function generateContractNumber(): Promise<string> {
+async function generateContractNumber(db: Db = prisma): Promise<string> {
   const now = new Date();
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const prefix = `CTR-${year}${month}-`;
 
-  const lastContract = await prisma.contract.findFirst({
+  const lastContract = await db.contract.findFirst({
     where: { contractNumber: { startsWith: prefix } },
     orderBy: { contractNumber: "desc" },
   });
@@ -58,16 +61,22 @@ function computeEmiTotals(
 
 export async function createContract(input: CreateContractInput, userId: string) {
   // Resolve linked sales upfront (needed for auto-sum and party auto-creation)
+  const saleIds = Array.from(new Set(input.sale_ids ?? []));
   const linkedSales =
-    input.sale_ids && input.sale_ids.length > 0
+    saleIds.length > 0
       ? await prisma.sale.findMany({
-          where: { id: { in: input.sale_ids } },
+          where: { id: { in: saleIds } },
           include: {
             customer: true,
             invoiceCustomer: true,
+            contractSales: { include: { contract: { select: { status: true, contractNumber: true } } } },
           },
         })
       : [];
+
+  if (linkedSales.length !== saleIds.length) {
+    throw Object.assign(new Error("Some of the selected sales were not found"), { statusCode: 404 });
+  }
 
   // Contracts exist only for in-house installment sales (เช่าซื้อกับร้าน).
   // Finance-company sales are paid in full by the institution — no contract, no schedule.
@@ -81,10 +90,33 @@ export async function createContract(input: CreateContractInput, userId: string)
     );
   }
 
+  for (const sale of linkedSales) {
+    if (sale.status !== "active") {
+      throw Object.assign(
+        new Error(`Sale ${sale.id} is ${sale.status}; only active sales can be put on a contract`),
+        { statusCode: 409 }
+      );
+    }
+    // One live contract per sale — a second one would bill the customer twice
+    const live = sale.contractSales.find((cs) => cs.contract.status !== "cancelled");
+    if (live) {
+      throw Object.assign(
+        new Error(`This sale already has contract ${live.contract.contractNumber}`),
+        { statusCode: 409 }
+      );
+    }
+    if (sale.customerId !== input.customer_id && sale.buyerCustomerId !== input.customer_id) {
+      throw Object.assign(
+        new Error("The contract customer must be the buyer on the selected sales"),
+        { statusCode: 400 }
+      );
+    }
+  }
+
   // Auto-sum totalPrincipal from linked sales' financeAmount when not explicitly provided
   const resolvedPrincipal =
     input.total_principal ??
-    linkedSales.reduce((sum, s) => sum + Number(s.financeAmount), 0);
+    Math.round(linkedSales.reduce((sum, s) => sum + Number(s.financeAmount), 0) * 100) / 100;
 
   if (resolvedPrincipal <= 0) {
     throw Object.assign(
@@ -99,14 +131,58 @@ export async function createContract(input: CreateContractInput, userId: string)
     input.num_installments
   );
 
-  const contractNumber = await generateContractNumber();
-
   // Installment sales use the 2-party workflow: CSY + customer
   const installmentSale = linkedSales.find(
     (s) => s.paymentMethod === "installment"
   );
 
-  const contract = await prisma.contract.create({
+  // Everything below is one transaction: a failure part-way must not leave a
+  // contract with half a schedule. Retry a few times if two contracts were
+  // numbered at the same moment (unique contract_number).
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await prisma.$transaction(
+        (tx) => writeContract(tx, input, userId, { linkedSales, installmentSale, resolvedPrincipal, totalInterest, totalAmount }),
+        { maxWait: 10000, timeout: 60000 }
+      );
+    } catch (err) {
+      const isNumberClash =
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002" &&
+        String(err.meta?.["target"] ?? "").includes("contract_number");
+      if (!isNumberClash || attempt >= 3) throw err;
+    }
+  }
+}
+
+async function writeContract(
+  tx: Tx,
+  input: CreateContractInput,
+  userId: string,
+  ctx: {
+    linkedSales: Array<{
+      id: string;
+      customerId: string;
+      invoiceCustomerId: string | null;
+      customer: { name: string };
+      invoiceCustomer: { name: string; type: string } | null;
+    }>;
+    installmentSale?: {
+      id: string;
+      customerId: string;
+      invoiceCustomerId: string | null;
+      customer: { name: string };
+      invoiceCustomer: { name: string; type: string } | null;
+    };
+    resolvedPrincipal: number;
+    totalInterest: number;
+    totalAmount: number;
+  }
+) {
+  const { linkedSales, installmentSale, resolvedPrincipal, totalInterest, totalAmount } = ctx;
+  const contractNumber = await generateContractNumber(tx);
+
+  const contract = await tx.contract.create({
     data: {
       contractNumber,
       customerId: input.customer_id,
@@ -123,14 +199,10 @@ export async function createContract(input: CreateContractInput, userId: string)
   });
 
   // Link sales to this contract
-  if (linkedSales.length > 0) {
-    await Promise.all(
-      linkedSales.map((sale) =>
-        prisma.contractSale.create({
-          data: { contractId: contract.id, saleId: sale.id },
-        })
-      )
-    );
+  for (const sale of linkedSales) {
+    await tx.contractSale.create({
+      data: { contractId: contract.id, saleId: sale.id },
+    });
   }
 
   // Auto-create ContractParty records based on payment method
@@ -171,13 +243,15 @@ export async function createContract(input: CreateContractInput, userId: string)
       });
     }
 
-    await Promise.all(parties.map((p) => prisma.contractParty.create({ data: p })));
+    for (const p of parties) {
+      await tx.contractParty.create({ data: p });
+    }
   }
 
   // Generate installment schedule on contract creation
   let installments: object[] = [];
   if (input.generate_installments) {
-    installments = await generateInstallmentSchedule(contract.id, {
+    installments = await generateInstallmentSchedule(tx, contract.id, {
       principal: resolvedPrincipal,
       annualRate: input.interest_rate,
       numInstallments: input.num_installments,
@@ -186,7 +260,7 @@ export async function createContract(input: CreateContractInput, userId: string)
     });
   }
 
-  const result = await prisma.contract.findUnique({
+  const result = await tx.contract.findUnique({
     where: { id: contract.id },
     include: {
       customer: true,
@@ -197,6 +271,19 @@ export async function createContract(input: CreateContractInput, userId: string)
   });
 
   return { data: { ...result, installments } };
+}
+
+/**
+ * Due date for installment `n` (1-based): the same day of the month as the
+ * start date, n months later — clamped to the last day of shorter months, so a
+ * contract starting on Jan 31 is due Feb 28/29, Mar 31, Apr 30, ...
+ * Dates are date-only (@db.Date), so work in UTC to avoid timezone shifts.
+ */
+export function dueDateFor(startDate: Date, n: number): Date {
+  const y = startDate.getUTCFullYear();
+  const m = startDate.getUTCMonth() + n;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(startDate.getUTCDate(), lastDay)));
 }
 
 /**
@@ -213,6 +300,7 @@ export async function createContract(input: CreateContractInput, userId: string)
  * Special case: 0% interest → equal principal split.
  */
 async function generateInstallmentSchedule(
+  db: Db,
   contractId: string,
   options: {
     principal: number;
@@ -263,13 +351,12 @@ async function generateInstallmentSchedule(
 
   const installments = [];
   for (let i = 0; i < numInstallments; i++) {
-    const dueDate = new Date(startDate);
-    dueDate.setMonth(dueDate.getMonth() + i + 1);
+    const dueDate = dueDateFor(startDate, i + 1);
 
     const item = schedule[i]!;
     const amountDue = round2(item.principal + item.interest);
 
-    const installment = await prisma.installment.create({
+    const installment = await db.installment.create({
       data: {
         contractId,
         saleId: options.saleId || null,
@@ -390,6 +477,17 @@ export async function updateContract(id: string, input: UpdateContractInput) {
     throw Object.assign(new Error("Contract not found"), { statusCode: 404 });
   }
 
+  if (
+    input.status !== undefined &&
+    input.status !== contract.status &&
+    contract.status === "cancelled"
+  ) {
+    throw Object.assign(
+      new Error("A cancelled contract cannot be reopened. Create a new contract instead."),
+      { statusCode: 409 }
+    );
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
     const result = await tx.contract.update({
       where: { id },
@@ -433,7 +531,10 @@ export async function updateContract(id: string, input: UpdateContractInput) {
 export async function generateContractInstallments(id: string) {
   const contract = await prisma.contract.findUnique({
     where: { id },
-    include: { _count: { select: { installments: true } } },
+    include: {
+      _count: { select: { installments: true } },
+      contractSales: { include: { sale: { select: { id: true, paymentMethod: true } } } },
+    },
   });
 
   if (!contract) {
@@ -447,12 +548,23 @@ export async function generateContractInstallments(id: string) {
     );
   }
 
-  const installments = await generateInstallmentSchedule(contract.id, {
-    principal: Number(contract.totalPrincipal),
-    annualRate: Number(contract.interestRate),
-    numInstallments: contract.numInstallments,
-    startDate: contract.startDate,
-  });
+  // Keep the sale link, like createContract does, so LINE slips and reminders
+  // that look installments up through the sale still find them
+  const installmentSaleId = contract.contractSales.find(
+    (cs) => cs.sale.paymentMethod === "installment"
+  )?.sale.id;
+
+  const installments = await prisma.$transaction(
+    (tx) =>
+      generateInstallmentSchedule(tx, contract.id, {
+        principal: Number(contract.totalPrincipal),
+        annualRate: Number(contract.interestRate),
+        numInstallments: contract.numInstallments,
+        startDate: contract.startDate,
+        saleId: installmentSaleId,
+      }),
+    { maxWait: 10000, timeout: 60000 }
+  );
 
   return { data: installments };
 }

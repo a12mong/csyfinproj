@@ -26,7 +26,49 @@ import {
 import bcrypt from "bcryptjs";
 import { fakerTH, fakerEN } from "@faker-js/faker";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(); // also loads apps/api/.env into process.env (no DB connection yet)
+
+// ─── Safety guard ─────────────────────────────────────────────────────────────
+// This seed DELETES EVERY TABLE and creates accounts with well-known passwords.
+// Refuse to run against anything that may be a real database unless the
+// operator explicitly opts in with ALLOW_DESTRUCTIVE_SEED=yes.
+function assertSafeToSeed(): void {
+  if (process.env.ALLOW_DESTRUCTIVE_SEED === "yes") {
+    console.warn("⚠️  ALLOW_DESTRUCTIVE_SEED=yes — skipping the dev-database safety check.");
+    return;
+  }
+
+  const refuse = (reason: string): never => {
+    console.error(`\n🛑 Refusing to run prisma/seed.ts: ${reason}`);
+    console.error("   This seed wipes ALL data and creates accounts with known passwords.");
+    console.error("   For production use `pnpm seed:prod` (prisma/seed-prod.ts).");
+    console.error("   If this really is a disposable database, re-run with ALLOW_DESTRUCTIVE_SEED=yes.\n");
+    process.exit(1);
+  };
+
+  if (process.env.NODE_ENV === "production") {
+    refuse("NODE_ENV is \"production\".");
+  }
+
+  let host = "";
+  let dbName = "";
+  try {
+    const url = new URL(process.env.DATABASE_URL ?? "");
+    host = url.hostname.replace(/^\[|\]$/g, "");
+    dbName = decodeURIComponent(url.pathname.replace(/^\//, ""));
+  } catch {
+    refuse("DATABASE_URL is missing or not a valid URL.");
+  }
+
+  // A DB counts as dev/test when its name says so, or when it lives on this machine.
+  const looksLikeDevName = /(dev|test|local|demo|sandbox|seed)/i.test(dbName);
+  const isLocalHost = ["localhost", "127.0.0.1", "::1"].includes(host);
+  if (!looksLikeDevName && !isLocalHost) {
+    refuse(`database "${dbName}" on host "${host}" does not look like a dev/test database.`);
+  }
+}
+
+assertSafeToSeed();
 const faker = fakerTH;
 const fakerEn = fakerEN;
 

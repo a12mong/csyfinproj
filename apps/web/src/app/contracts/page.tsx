@@ -7,7 +7,7 @@ import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, confirm } from "@/lib/swal";
-import { formatPrice, formatDate, TH } from "@/lib/format";
+import { formatPrice, formatDate, TH, sumMoney } from "@/lib/format";
 import type {
   Customer,
   Sale,
@@ -62,6 +62,15 @@ interface AmortizationRow {
   amountDue: number;
 }
 
+
+/** Same as the API: same day each month, clamped to the end of shorter months (UTC, date-only). */
+function dueDateFor(startDate: Date, n: number): Date {
+  const y = startDate.getUTCFullYear();
+  const m = startDate.getUTCMonth() + n;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(startDate.getUTCDate(), lastDay)));
+}
+
 function computeAmortizationSchedule(
   principal: number,
   annualRate: number,
@@ -79,8 +88,7 @@ function computeAmortizationSchedule(
     for (let i = 1; i <= numInstallments; i++) {
       const p = i === numInstallments ? round2(remaining) : base;
       remaining = round2(remaining - p);
-      const due = new Date(startDate);
-      due.setMonth(due.getMonth() + i);
+      const due = dueDateFor(startDate, i);
       rows.push({ num: i, dueDate: due, principal: p, interest: 0, balance: remaining, amountDue: p });
     }
     return rows;
@@ -96,8 +104,7 @@ function computeAmortizationSchedule(
     let principalPart = i === numInstallments ? round2(remaining) : round2(emi - interest);
     remaining = round2(remaining - principalPart);
     const amountDue = i === numInstallments ? round2(principalPart + interest) : emi;
-    const due = new Date(startDate);
-    due.setMonth(due.getMonth() + i);
+    const due = dueDateFor(startDate, i);
     rows.push({ num: i, dueDate: due, principal: principalPart, interest, balance: remaining, amountDue });
   }
 
@@ -663,7 +670,7 @@ function NewContractForm({
 
           setSelectedSales([sale]);
           setTerms({
-            total_principal: String(sale.financeAmount),
+            total_principal: sale.financeAmount != null ? String(sale.financeAmount) : "",
             interest_rate: String(sale.interestRate ?? 0),
             num_installments: String(sale.numInstallments ?? 12),
             start_date: sale.saleDate ? new Date(sale.saleDate).toISOString().split("T")[0] : "",
@@ -683,10 +690,7 @@ function NewContractForm({
   const saleIds = selectedSales.map((s) => s.id);
 
   // Sum of finance amounts from selected sales
-  const suggestedPrincipal = selectedSales.reduce(
-    (sum, s) => sum + (s.financeAmount ?? 0),
-    0
-  );
+  const suggestedPrincipal = sumMoney(selectedSales, (s) => s.financeAmount);
 
   function toggleSale(sale: Sale) {
     setSelectedSales((prev) => {
@@ -860,7 +864,7 @@ function ContractsPageContent() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(currentPage) });
+        const params = new URLSearchParams({ page: String(currentPage), limit: String(PAGE_SIZE) });
         if (status) params.set("status", status);
         if (q) params.set("q", q);
         const res = await apiFetch<{ data: ContractListItem[]; total: number; page: number }>(

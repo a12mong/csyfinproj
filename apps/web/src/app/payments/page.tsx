@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
-import { confirm, toastSuccess, alertError } from "@/lib/swal";
+import { confirm, toastSuccess, alertError, promptAmount } from "@/lib/swal";
 import { useAuth } from "@/contexts/AuthContext";
 import type {
   Installment,
@@ -48,7 +48,7 @@ interface InstallmentWithRefs extends Installment {
 }
 type VerifiedFilter = "all" | "pending" | "verified";
 
-import { formatPrice, formatDate, TH, isAdvancePartial } from "@/lib/format";
+import { formatPrice, formatDate, TH, isAdvancePartial, todayLocalISO, sumMoney, outstanding } from "@/lib/format";
 
 const STATUS_STYLES: Record<string, string> = {
   pending: "bg-yellow-50 text-yellow-700",
@@ -111,7 +111,7 @@ function PaymentsContent() {
 
   const [amount, setAmount] = useState("");
   const [paymentDate, setPaymentDate] = useState(
-    new Date().toISOString().slice(0, 10)
+    todayLocalISO()
   );
   const [notes, setNotes] = useState("");
   const [slipFile, setSlipFile] = useState<File | null>(null);
@@ -124,7 +124,7 @@ function PaymentsContent() {
 
   // --- Payments Ledger ---
   const [payments, setPayments] = useState<PaymentWithInstallment[]>([]);
-  const [ledgerDate, setLedgerDate] = useState(new Date().toISOString().slice(0, 10));
+  const [ledgerDate, setLedgerDate] = useState(todayLocalISO());
   const [filterVerified, setFilterVerified] = useState<VerifiedFilter>("pending");
   const [verifyLoading, setVerifyLoading] = useState(true);
   const [verifyError, setVerifyError] = useState<string | null>(null);
@@ -230,7 +230,7 @@ function PaymentsContent() {
       const oldest = res.data[0];
       if (oldest) {
         setCustInstallmentId(oldest.id);
-        setAmount(String(oldest.amountDue - oldest.amountPaid));
+        setAmount(String(outstanding(oldest.amountDue, oldest.amountPaid)));
       }
     } catch (err) {
       alertError(err instanceof Error ? err.message : "Failed to load installments");
@@ -444,7 +444,19 @@ function PaymentsContent() {
     }
   }
 
-  async function handleVerify(paymentId: string, verified: boolean) {
+  async function handleVerify(paymentId: string, verified: boolean, currentAmount?: unknown) {
+    // Slips that came in through LINE have no amount yet — staff read it off the slip
+    let amount: number | undefined;
+    if (verified && Number(currentAmount) === 0) {
+      const entered = await promptAmount({
+        title: "ยอดเงินตามสลิป",
+        text: "สลิปนี้ส่งมาทาง LINE และยังไม่มียอดเงิน กรุณากรอกยอดตามสลิปก่อนอนุมัติ",
+        confirmText: "ถัดไป",
+      });
+      if (entered === null) return;
+      amount = entered;
+    }
+
     const confirmed = await confirm({
       title: verified ? "อนุมัติการชำระ?" : "ปฏิเสธการชำระ?",
       text: verified
@@ -459,7 +471,7 @@ function PaymentsContent() {
     try {
       await apiFetch(`/payments/${paymentId}/verify`, {
         method: "PATCH",
-        body: JSON.stringify({ verified }),
+        body: JSON.stringify(amount !== undefined ? { verified, amount } : { verified }),
       });
       toastSuccess(verified ? "อนุมัติและออกใบกำกับภาษีแล้ว" : "ปฏิเสธการชำระแล้ว");
       fetchPayments(filterVerified, ledgerDate);
@@ -663,9 +675,8 @@ function PaymentsContent() {
                                     ⚠ ลูกค้ามียอดคงค้างที่ถึงกำหนดแล้ว{" "}
                                     <strong>
                                       {formatPrice(
-                                        carried.reduce(
-                                          (s, i) => s + (i.amountDue - i.amountPaid),
-                                          0
+                                        sumMoney(carried, (i) =>
+                                          outstanding(i.amountDue, i.amountPaid)
                                         )
                                       )}
                                     </strong>{" "}
@@ -677,7 +688,7 @@ function PaymentsContent() {
                                             i.status === "partially_paid"
                                               ? " ค้างบางส่วน"
                                               : ""
-                                          } ค้าง ${formatPrice(i.amountDue - i.amountPaid)}`
+                                          } ค้าง ${formatPrice(outstanding(i.amountDue, i.amountPaid))}`
                                       )
                                       .join(" · ")}
                                     ) — เลือกได้ว่าจะตัดยอดงวดค้างก่อน หรือตัดงวดปัจจุบัน
@@ -689,7 +700,7 @@ function PaymentsContent() {
                                     {advance
                                       .map(
                                         (i) =>
-                                          `งวดที่ ${i.installmentNumber} จ่ายแล้ว ${formatPrice(i.amountPaid)} (คงเหลือ ${formatPrice(i.amountDue - i.amountPaid)})`
+                                          `งวดที่ ${i.installmentNumber} จ่ายแล้ว ${formatPrice(i.amountPaid)} (คงเหลือ ${formatPrice(outstanding(i.amountDue, i.amountPaid))})`
                                       )
                                       .join(" · ")}
                                   </div>
@@ -708,7 +719,7 @@ function PaymentsContent() {
                                 (i) => i.id === e.target.value
                               );
                               if (inst) {
-                                setAmount(String(inst.amountDue - inst.amountPaid));
+                                setAmount(String(outstanding(inst.amountDue, inst.amountPaid)));
                               }
                             }}
                             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
@@ -717,7 +728,7 @@ function PaymentsContent() {
                               <option key={inst.id} value={inst.id}>
                                 งวดที่ {inst.installmentNumber} — ครบกำหนด{" "}
                                 {formatDate(inst.dueDate)} — ค้าง{" "}
-                                {formatPrice(inst.amountDue - inst.amountPaid)}
+                                {formatPrice(outstanding(inst.amountDue, inst.amountPaid))}
                                 {inst.status === "partially_paid"
                                   ? isAdvancePartial(inst.status, inst.dueDate)
                                     ? " · ชำระล่วงหน้าแล้ว"
@@ -756,7 +767,7 @@ function PaymentsContent() {
                           {payerName ? `${payerName} — ` : ""}
                           {contractNo ? `${contractNo} — ` : ""}
                           งวดที่ {inst.installmentNumber} — ครบกำหนด {formatDate(inst.dueDate)} — ค้าง{" "}
-                          {formatPrice(inst.amountDue - inst.amountPaid)}
+                          {formatPrice(outstanding(inst.amountDue, inst.amountPaid))}
                           {inst.status === "overdue" ? " ⚠ เกินกำหนด" : ""}
                         </option>
                       );
@@ -776,7 +787,7 @@ function PaymentsContent() {
                     ยอดค้าง:{" "}
                     <span className="font-medium text-red-600">
                       {formatPrice(
-                        selectedInstallment.amountDue - selectedInstallment.amountPaid
+                        outstanding(selectedInstallment.amountDue, selectedInstallment.amountPaid)
                       )}
                     </span>{" "}
                     &middot; สถานะ:{" "}
@@ -840,7 +851,7 @@ function PaymentsContent() {
                       {contractInstallments.map((inst) => (
                         <option key={inst.id} value={inst.id}>
                           งวดที่ {inst.installmentNumber} — ครบกำหนด {formatDate(inst.dueDate)} — ค้าง{" "}
-                          {formatPrice(inst.amountDue - inst.amountPaid)}
+                          {formatPrice(outstanding(inst.amountDue, inst.amountPaid))}
                           {inst.status === "overdue" ? " ⚠ เกินกำหนด" : ""}
                         </option>
                       ))}
@@ -896,7 +907,7 @@ function PaymentsContent() {
                       {saleContractInstallments.map((inst) => (
                         <option key={inst.id} value={inst.id}>
                           งวดที่ {inst.installmentNumber} — ครบกำหนด {formatDate(inst.dueDate)} — ค้าง{" "}
-                          {formatPrice(inst.amountDue - inst.amountPaid)}
+                          {formatPrice(outstanding(inst.amountDue, inst.amountPaid))}
                         </option>
                       ))}
                     </select>
@@ -1010,7 +1021,7 @@ function PaymentsContent() {
                     {inst && (
                       <p>
                         งวดที่ <strong>{inst.installmentNumber}</strong> · ค้างชำระ{" "}
-                        <strong>{formatPrice(inst.amountDue - inst.amountPaid)}</strong> · รับชำระ{" "}
+                        <strong>{formatPrice(outstanding(inst.amountDue, inst.amountPaid))}</strong> · รับชำระ{" "}
                         <strong className="text-primary-700">
                           {amount ? formatPrice(Number(amount)) : "—"}
                         </strong>
@@ -1122,10 +1133,12 @@ function PaymentsContent() {
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                               payment.verified
                                 ? "bg-green-50 text-green-700"
-                                : "bg-amber-50 text-amber-700"
+                                : payment.rejectedAt
+                                  ? "bg-red-50 text-red-700"
+                                  : "bg-amber-50 text-amber-700"
                             }`}
                           >
-                            {payment.verified ? "ตรวจสอบแล้ว" : "รออนุมัติ"}
+                            {payment.verified ? "ตรวจสอบแล้ว" : payment.rejectedAt ? "ปฏิเสธแล้ว" : "รออนุมัติ"}
                           </span>
                         </div>
                         
@@ -1188,10 +1201,10 @@ function PaymentsContent() {
                       </div>
 
                       {/* Verify controls for pending payments */}
-                      {!payment.verified && canApprove && (
+                      {!payment.verified && !payment.rejectedAt && canApprove && (
                         <div className="flex gap-2 shrink-0 self-start">
                           <button
-                            onClick={() => handleVerify(payment.id, true)}
+                            onClick={() => handleVerify(payment.id, true, payment.amount)}
                             disabled={verifyingId === payment.id}
                             className="px-3 py-1.5 text-xs font-semibold rounded-md bg-green-50 text-green-700 hover:bg-green-100 disabled:opacity-50 transition-colors border border-green-200 shadow-sm"
                           >

@@ -56,11 +56,11 @@ async function buildSummary() {
     prisma.payment.aggregate({
       _sum: { amount: true },
       _count: true,
-      where: { paymentDate: { gte: startOfToday, lte: endOfToday } },
+      where: { paymentDate: { gte: startOfToday, lte: endOfToday }, rejectedAt: null },
     }),
     prisma.payment.aggregate({
       _sum: { amount: true },
-      where: { paymentDate: { gte: startOfMonth, lte: endOfMonth } },
+      where: { paymentDate: { gte: startOfMonth, lte: endOfMonth }, rejectedAt: null },
     }),
     prisma.installment.aggregate({
       _sum: { amountDue: true, amountPaid: true },
