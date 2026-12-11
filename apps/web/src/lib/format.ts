@@ -142,3 +142,43 @@ export const TH = {
     pending: "รอส่ง",
   } as Record<string, string>,
 } as const;
+
+// ─── Number / date helpers ────────────────────────────────────────────────────
+
+/**
+ * Coerce an API value to a number. Prisma Decimal fields arrive as JSON
+ * strings (e.g. "1500"), so `sum + x` would concatenate text without this.
+ * null / undefined / non-numeric values become 0.
+ */
+export function toNum(v: unknown): number {
+  if (v == null || v === "") return 0;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Round a money amount to 2 decimals (avoids floating-point drift in sums). */
+export function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** Sum money values (numbers or Decimal strings) and round to 2 decimals. */
+export function sumMoney<T>(items: readonly T[], pick: (item: T) => unknown): number {
+  return round2(items.reduce((sum, item) => sum + toNum(pick(item)), 0));
+}
+
+/**
+ * Today's date as YYYY-MM-DD in the browser's local time zone.
+ * `new Date().toISOString().slice(0, 10)` uses UTC, which is still "yesterday"
+ * before 07:00 in Thailand (UTC+7).
+ */
+export function todayLocalISO(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/** Outstanding amount of an installment (amountDue − amountPaid), rounded to 2 decimals. */
+export function outstanding(amountDue: unknown, amountPaid: unknown): number {
+  return round2(toNum(amountDue) - toNum(amountPaid));
+}

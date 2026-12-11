@@ -1,5 +1,10 @@
 import Swal from "sweetalert2";
 
+// Titles always go through `titleText` (rendered as plain text). SweetAlert2
+// renders `title` as HTML, and titles often contain user-entered names.
+// Only the explicit `html` option of confirm() is rendered as HTML — callers
+// must escape any user data they put there.
+
 // ─── Base theme ──────────────────────────────────────────────────────────────
 
 const base = Swal.mixin({
@@ -18,7 +23,7 @@ const base = Swal.mixin({
 
 export async function confirmDelete(itemName = "รายการนี้"): Promise<boolean> {
   const result = await base.fire({
-    title: "ยืนยันการลบ?",
+    titleText: "ยืนยันการลบ?",
     text: `"${itemName}" จะถูกลบอย่างถาวร`,
     icon: "warning",
     showCancelButton: true,
@@ -41,7 +46,7 @@ export async function confirm(options: {
   icon?: "warning" | "question" | "info";
 }): Promise<boolean> {
   const result = await base.fire({
-    title: options.title,
+    titleText: options.title,
     text: options.text,
     html: options.html,
     icon: options.icon ?? "question",
@@ -61,7 +66,7 @@ export function toastSuccess(message: string): void {
     toast: true,
     position: "top-end",
     icon: "success",
-    title: message,
+    titleText: message,
     showConfirmButton: false,
     timer: 3000,
     timerProgressBar: true,
@@ -75,7 +80,7 @@ export function toastSuccess(message: string): void {
 
 export function alertError(message: string): void {
   base.fire({
-    title: "เกิดข้อผิดพลาด",
+    titleText: "เกิดข้อผิดพลาด",
     text: message,
     icon: "error",
     confirmButtonText: "ตกลง",
@@ -86,9 +91,36 @@ export function alertError(message: string): void {
 
 export function alertInfo(title: string, text?: string): void {
   base.fire({
-    title,
+    titleText: title,
     text,
     icon: "info",
     confirmButtonText: "ตกลง",
   });
+}
+
+// ─── Amount prompt ───────────────────────────────────────────────────────────
+
+/** Ask for a money amount. Resolves to the number, or null if cancelled. */
+export async function promptAmount(options: {
+  title: string;
+  text?: string;
+  confirmText?: string;
+}): Promise<number | null> {
+  const result = await base.fire({
+    titleText: options.title,
+    text: options.text,
+    input: "number",
+    inputAttributes: { min: "0.01", step: "0.01" },
+    showCancelButton: true,
+    confirmButtonText: options.confirmText ?? "ยืนยัน",
+    cancelButtonText: "ยกเลิก",
+    reverseButtons: true,
+    inputValidator: (value) => {
+      const n = Number(value);
+      if (!value || !Number.isFinite(n) || n <= 0) return "กรุณาระบุยอดเงินที่มากกว่า 0";
+      return null;
+    },
+  });
+  if (!result.isConfirmed) return null;
+  return Math.round(Number(result.value) * 100) / 100;
 }

@@ -1,8 +1,9 @@
-import express, { type Application } from "express";
+import express, { type Application, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
-import { resolve } from "path";
+import { resolve, extname } from "path";
+import { MulterError } from "multer";
 import { authRouter } from "./modules/auth/auth.router.js";
 import { motorcyclesRouter } from "./modules/inventory/motorcycles.router.js";
 import { customersRouter } from "./modules/customers/customers.router.js";
@@ -24,6 +25,7 @@ import { auditTap, startAuditRetentionJob } from "./lib/audit.js";
 import { pdpaResponseMask } from "./middleware/pdpa.js";
 import { financeRouter } from "./modules/finance/finance.router.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.router.js";
+import { requireAuth } from "./middleware/auth.js";
 
 const app: Application = express();
 const PORT = process.env.PORT || 4000;
@@ -45,11 +47,24 @@ app.use(cors({
     if (!origin || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
-      callback(new Error("Not allowed by CORS"));
+      // Answer without CORS headers (browser blocks it) instead of throwing a 500
+      callback(null, false);
     }
   },
   credentials: true,
 }));
+
+// cors() lets a disallowed-origin request continue (just without CORS headers).
+// Stop it here with a clean 403 so cross-site requests that need no preflight
+// (e.g. a multipart form POST carrying the auth cookie) never reach a handler.
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const origin = req.headers.origin;
+  if (origin && !allowedOrigins.includes(origin)) {
+    res.status(403).json({ error: "Origin not allowed" });
+    return;
+  }
+  next();
+});
 
 app.use(cookieParser());
 
@@ -58,9 +73,28 @@ app.use("/api/v1/webhooks/line", lineWebhookRouter);
 
 app.use(express.json());
 
-// Serve uploaded slip images
+// Serve uploaded slip images — only to signed-in staff (the web app's <img>
+// requests carry the HttpOnly auth cookie). Files are served with headers that
+// stop a browser from rendering them as an active document on our origin.
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "./uploads";
-app.use("/uploads", express.static(resolve(UPLOAD_DIR)));
+const INLINE_UPLOAD_EXTENSIONS = new Set([".jpg", ".jpeg", ".png"]);
+app.use(
+  "/uploads",
+  requireAuth,
+  express.static(resolve(UPLOAD_DIR), {
+    dotfiles: "deny",
+    index: false,
+    redirect: false,
+    setHeaders: (res, filePath) => {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'");
+      res.setHeader("Cache-Control", "private, no-store");
+      if (!INLINE_UPLOAD_EXTENSIONS.has(extname(filePath).toLowerCase())) {
+        res.setHeader("Content-Disposition", "attachment");
+      }
+    },
+  })
+);
 
 // Health check
 app.get("/api/health", (_req, res) => {
@@ -90,6 +124,43 @@ app.use("/api/v1/roles", rolesRouter);
 app.use("/api/v1/audit-logs", auditRouter);
 app.use("/api/v1/finance", financeRouter);
 app.use("/api/v1/dashboard", dashboardRouter);
+
+// Final error handler: never leak internal error messages for 5xx.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const e = (err ?? {}) as { status?: unknown; statusCode?: unknown; message?: unknown; code?: unknown };
+
+  let status = 500;
+  let message = "Internal server error";
+
+  if (err instanceof MulterError) {
+    status = 400;
+    message = err.code === "LIMIT_FILE_SIZE" ? "File too large" : "Invalid file upload";
+  } else {
+    const candidate = Number(e.statusCode ?? e.status);
+    if (Number.isInteger(candidate) && candidate >= 400 && candidate < 500) {
+      status = candidate;
+      // 4xx errors raised by our code / body parsers carry client-safe messages
+      message = typeof e.message === "string" && e.message ? e.message : "Bad request";
+    }
+  }
+
+  if (status >= 500) {
+    console.error("[API] Unhandled error:", err);
+  }
+
+  if (res.headersSent) {
+    _next(err); // let Express close the connection
+    return;
+  }
+  res.status(status).json({ error: message });
+});
+
+// A stray rejected promise must not take the whole API down (Node >= 15
+// terminates the process on unhandled rejections by default).
+process.on("unhandledRejection", (reason) => {
+  console.error("[API] Unhandled promise rejection:", reason);
+});
 
 startAuditRetentionJob();
 

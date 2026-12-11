@@ -1,4 +1,4 @@
-import { Router, type IRouter, type Request, type Response } from "express";
+import express, { Router, type IRouter, type Request, type Response } from "express";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -11,24 +11,36 @@ export const lineWebhookRouter: IRouter = Router();
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "./uploads";
 const LINE_CHANNEL_SECRET = process.env.LINE_CHANNEL_SECRET;
 const LINE_CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN;
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const MAX_LINE_IMAGE_BYTES = 10 * 1024 * 1024;
+
+/** Max events handled per webhook request (LINE normally sends only a few). */
+const MAX_EVENTS_PER_REQUEST = 50;
+
+/** LINE message IDs are numeric strings. */
+const LINE_MESSAGE_ID_RE = /^\d{1,32}$/;
 
 /**
  * Validate the X-Line-Signature header against the raw request body.
- * Returns true if signature is valid or if no channel secret is configured (dev mode).
+ * Returns false for a missing or malformed signature; never throws.
+ * Callers must handle the "no channel secret configured" case themselves.
  */
-function validateLineSignature(rawBody: Buffer, signature: string | undefined): boolean {
-  if (!LINE_CHANNEL_SECRET) {
-    console.warn("[LINE Webhook] LINE_CHANNEL_SECRET not set — skipping signature validation");
-    return true;
-  }
-  if (!signature) return false;
+export function validateLineSignature(
+  rawBody: Buffer,
+  signature: string | undefined,
+  channelSecret: string
+): boolean {
+  if (!signature || typeof signature !== "string") return false;
 
-  const expected = crypto
-    .createHmac("sha256", LINE_CHANNEL_SECRET)
-    .update(rawBody)
-    .digest("base64");
+  const expected = Buffer.from(
+    crypto.createHmac("sha256", channelSecret).update(rawBody).digest("base64"),
+    "utf8"
+  );
+  const received = Buffer.from(signature, "utf8");
 
-  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+  // timingSafeEqual throws a RangeError when lengths differ — compare first.
+  if (expected.length !== received.length) return false;
+  return crypto.timingSafeEqual(expected, received);
 }
 
 /**
@@ -38,6 +50,11 @@ function validateLineSignature(rawBody: Buffer, signature: string | undefined): 
 async function downloadLineImage(messageId: string): Promise<string | undefined> {
   if (!LINE_CHANNEL_ACCESS_TOKEN) {
     console.warn("[LINE Webhook] LINE_CHANNEL_ACCESS_TOKEN not set — cannot download image");
+    return undefined;
+  }
+
+  if (!LINE_MESSAGE_ID_RE.test(messageId)) {
+    console.warn("[LINE Webhook] Ignoring image with malformed message id");
     return undefined;
   }
 
@@ -55,7 +72,24 @@ async function downloadLineImage(messageId: string): Promise<string | undefined>
     }
 
     const buffer = Buffer.from(await response.arrayBuffer());
-    const filename = `line-${messageId}-${Date.now()}.jpg`;
+    if (buffer.length > MAX_LINE_IMAGE_BYTES) {
+      console.warn(`[LINE Webhook] Image for message ${messageId} too large (${buffer.length} bytes)`);
+      return undefined;
+    }
+    // Only store real JPEG/PNG content, with an extension chosen by us.
+    let ext: string;
+    if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      ext = ".jpg";
+    } else if (
+      buffer.length >= 4 &&
+      buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47
+    ) {
+      ext = ".png";
+    } else {
+      console.warn(`[LINE Webhook] Content for message ${messageId} is not a JPEG/PNG image — not stored`);
+      return undefined;
+    }
+    const filename = `line-${messageId}-${Date.now()}${ext}`;
     const filePath = path.join(UPLOAD_DIR, filename);
 
     if (!fs.existsSync(UPLOAD_DIR)) {
@@ -176,85 +210,96 @@ interface LineWebhookPayload {
  */
 lineWebhookRouter.post(
   "/",
-  // Parse raw body for signature validation — must come before express.json()
-  (req: Request, res: Response, next) => {
-    // If body is already a Buffer (from express.raw upstream), proceed
-    if (Buffer.isBuffer(req.body)) {
-      next();
-      return;
-    }
-    // Otherwise use inline raw parser
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
-      (req as Request & { rawBody: Buffer }).rawBody = Buffer.concat(chunks);
-      try {
-        req.body = JSON.parse((req as Request & { rawBody: Buffer }).rawBody.toString("utf8"));
-      } catch {
-        req.body = {};
-      }
-      next();
-    });
-    req.on("error", () => {
-      res.status(400).json({ error: "Failed to read request body" });
-    });
-  },
+  // Size-limited raw body parser: the signature is computed over the exact bytes.
+  // (This router is mounted before express.json() in index.ts.)
+  express.raw({ type: "*/*", limit: "1mb" }),
   async (req: Request, res: Response) => {
-    const rawBody: Buffer =
-      (req as Request & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body));
+    try {
+      const rawBody: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
 
-    const signature = req.headers["x-line-signature"] as string | undefined;
-
-    if (!validateLineSignature(rawBody, signature)) {
-      res.status(401).json({ error: "Invalid signature" });
-      return;
-    }
-
-    const payload = req.body as LineWebhookPayload;
-
-    if (!payload?.events || !Array.isArray(payload.events)) {
-      // Webhook verification call from LINE (empty events)
-      res.status(200).json({ ok: true });
-      return;
-    }
-
-    for (const event of payload.events) {
-      if (event.type !== "message") continue;
-
-      const lineUserId = event.source?.userId;
-      if (!lineUserId) continue;
-
-      // Text messages: account-link codes ("LINK A1B2C3")
-      if (event.message.type === "text" && event.message.text) {
-        await handleLinkTextMessage(event.message.text, lineUserId, event.replyToken);
-        continue;
-      }
-
-      // Image messages: payment slips
-      if (event.message.type !== "image") continue;
-
-      const messageId = event.message.id;
-
-      // Download the slip image in the background
-      const slipImageUrl = await downloadLineImage(messageId);
-
-      const result = await createLinePayment({
-        lineUserId,
-        lineMessageId: messageId,
-        slipImageUrl,
-      });
-
-      if (result) {
-        console.log(
-          `[LINE Webhook] Auto-created payment ${result.data.id} for customer ${result.customer.id} installment ${result.installment.id}`
-        );
+      if (!LINE_CHANNEL_SECRET) {
+        if (IS_PRODUCTION) {
+          console.error("[LINE Webhook] LINE_CHANNEL_SECRET not set — rejecting webhook in production");
+          res.status(503).json({ error: "LINE webhook is not configured" });
+          return;
+        }
+        console.warn("[LINE Webhook] LINE_CHANNEL_SECRET not set — skipping signature validation (dev only)");
       } else {
+        const signatureHeader = req.headers["x-line-signature"];
+        const signature = Array.isArray(signatureHeader) ? undefined : signatureHeader;
+        if (!validateLineSignature(rawBody, signature, LINE_CHANNEL_SECRET)) {
+          res.status(401).json({ error: "Invalid signature" });
+          return;
+        }
+      }
+
+      let payload: LineWebhookPayload | undefined;
+      try {
+        payload = JSON.parse(rawBody.toString("utf8")) as LineWebhookPayload;
+      } catch {
+        res.status(400).json({ error: "Invalid JSON body" });
+        return;
+      }
+
+      if (!payload?.events || !Array.isArray(payload.events)) {
+        // Webhook verification call from LINE (empty events)
+        res.status(200).json({ ok: true });
+        return;
+      }
+
+      const events = payload.events.slice(0, MAX_EVENTS_PER_REQUEST);
+      if (payload.events.length > MAX_EVENTS_PER_REQUEST) {
         console.warn(
-          `[LINE Webhook] No matching customer or installment for LINE user ${lineUserId}`
+          `[LINE Webhook] Received ${payload.events.length} events — processing only the first ${MAX_EVENTS_PER_REQUEST}`
         );
       }
-    }
 
-    res.status(200).json({ ok: true });
+      for (const event of events) {
+        if (!event || event.type !== "message" || !event.message) continue;
+
+        const lineUserId = event.source?.userId;
+        if (!lineUserId || typeof lineUserId !== "string") continue;
+
+        // Text messages: account-link codes ("LINK A1B2C3")
+        if (event.message.type === "text" && typeof event.message.text === "string") {
+          await handleLinkTextMessage(event.message.text, lineUserId, event.replyToken);
+          continue;
+        }
+
+        // Image messages: payment slips
+        if (event.message.type !== "image") continue;
+
+        const messageId = event.message.id;
+        if (typeof messageId !== "string" || !LINE_MESSAGE_ID_RE.test(messageId)) {
+          console.warn("[LINE Webhook] Ignoring image event with malformed message id");
+          continue;
+        }
+
+        const slipImageUrl = await downloadLineImage(messageId);
+
+        const result = await createLinePayment({
+          lineUserId,
+          lineMessageId: messageId,
+          slipImageUrl,
+        });
+
+        if (result) {
+          console.log(
+            `[LINE Webhook] Auto-created payment ${result.data.id} for customer ${result.customer.id} installment ${result.installment.id}`
+          );
+        } else {
+          console.warn(
+            `[LINE Webhook] No matching customer or installment for LINE user ${lineUserId}`
+          );
+        }
+      }
+
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      console.error("[LINE Webhook] Error handling webhook:", err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Internal server error" });
+      }
+    }
   }
 );
