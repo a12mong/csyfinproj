@@ -16,7 +16,8 @@ export async function listPayments(query: ListPaymentsQuery) {
     where.contractId = contract_id;
   }
   if (contract_number) {
-    where.contract = { contractNumber: { contains: contract_number, mode: "insensitive" } };
+    // MySQL collations are already case-insensitive; Prisma rejects `mode` on MySQL
+    where.contract = { contractNumber: { contains: contract_number } };
   }
   if (sale_id) {
     where.OR = [
@@ -30,6 +31,8 @@ export async function listPayments(query: ListPaymentsQuery) {
   }
   if (verified !== undefined) {
     where.verified = verified;
+    // "Pending" means not yet approved AND not rejected
+    if (verified === false) where.rejectedAt = null;
   }
   if (date) {
     const startOfDay = new Date(`${date}T00:00:00`);
@@ -85,6 +88,9 @@ export async function recordPayment(input: CreatePaymentInput) {
     if (!sale) {
       throw Object.assign(new Error("Sale not found"), { statusCode: 404 });
     }
+    if (sale.status === "cancelled") {
+      throw Object.assign(new Error("Cannot record a payment on a cancelled sale"), { statusCode: 409 });
+    }
 
     const payment = await prisma.payment.create({
       data: {
@@ -121,6 +127,22 @@ export async function recordPayment(input: CreatePaymentInput) {
     );
   }
 
+  if (contractId) {
+    const contract = await prisma.contract.findUnique({
+      where: { id: contractId },
+      select: { status: true },
+    });
+    if (!contract) {
+      throw Object.assign(new Error("Contract not found"), { statusCode: 404 });
+    }
+    if (contract.status !== "active") {
+      throw Object.assign(
+        new Error(`Cannot record a payment on a ${contract.status} contract`),
+        { statusCode: 409 }
+      );
+    }
+  }
+
   const result = await prisma.$transaction(async (tx) => {
     if (contractId) {
       const openInstallments = await tx.installment.findMany({
@@ -144,6 +166,9 @@ export async function recordPayment(input: CreatePaymentInput) {
 
       let remainingAmount = round2(input.amount);
       const paymentsCreated = [];
+      // amountPaid after this payment, per installment — the excess step below
+      // must build on these, not on the values read before the loop
+      const paidAfter = new Map<string, number>();
 
       for (const inst of openInstallments) {
         if (remainingAmount <= 0) break;
@@ -171,6 +196,7 @@ export async function recordPayment(input: CreatePaymentInput) {
         });
 
         const totalPaid = round2(paid + applyAmount);
+        paidAfter.set(inst.id, totalPaid);
         const newStatus =
           totalPaid >= due
             ? "paid"
@@ -207,7 +233,9 @@ export async function recordPayment(input: CreatePaymentInput) {
             },
           });
 
-          const totalPaid = round2(Number(lastInst.amountPaid) + remainingAmount);
+          const totalPaid = round2(
+            (paidAfter.get(lastInst.id) ?? Number(lastInst.amountPaid)) + remainingAmount
+          );
           await tx.installment.update({
             where: { id: lastInst.id },
             data: {
@@ -309,6 +337,68 @@ export async function recordPayment(input: CreatePaymentInput) {
   return { data: result };
 }
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function installmentStatusFor(paid: number, due: number) {
+  return paid >= due ? "paid" : paid > 0 ? "partially_paid" : "pending";
+}
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/** Close the contract (and its installment sales) once nothing is left open. */
+async function completeContractIfSettled(tx: Tx, contractId: string) {
+  const openLeft = await tx.installment.count({
+    where: { contractId, status: { in: ["pending", "overdue", "partially_paid"] } },
+  });
+  if (openLeft === 0) {
+    await tx.contract.update({ where: { id: contractId }, data: { status: "completed" } });
+    await tx.sale.updateMany({
+      where: { contractSales: { some: { contractId } }, paymentMethod: "installment" },
+      data: { status: "completed" },
+    });
+  }
+}
+
+/**
+ * Take a rejected payment's amount back off its installment, and reopen the
+ * contract / sale that the payment had closed.
+ */
+async function reverseInstallmentPayment(tx: Tx, installmentId: string, amount: number) {
+  const inst = await tx.installment.findUnique({ where: { id: installmentId } });
+  if (!inst) return;
+
+  const newPaid = Math.max(0, round2(Number(inst.amountPaid) - amount));
+  const status = installmentStatusFor(newPaid, Number(inst.amountDue));
+  await tx.installment.update({
+    where: { id: installmentId },
+    data: { amountPaid: newPaid, status, ...(status !== "paid" && { paidAt: null }) },
+  });
+
+  if (status === "paid") return;
+
+  if (inst.contractId) {
+    const reopened = await tx.contract.updateMany({
+      where: { id: inst.contractId, status: "completed" },
+      data: { status: "active" },
+    });
+    if (reopened.count > 0) {
+      await tx.sale.updateMany({
+        where: {
+          contractSales: { some: { contractId: inst.contractId } },
+          paymentMethod: "installment",
+          status: "completed",
+        },
+        data: { status: "active" },
+      });
+    }
+  } else if (inst.saleId) {
+    await tx.sale.updateMany({
+      where: { id: inst.saleId, status: "completed" },
+      data: { status: "active" },
+    });
+  }
+}
+
 export async function verifyPayment(id: string, input: VerifyPaymentInput, userId: string) {
   const payment = await prisma.payment.findUnique({
     where: { id },
@@ -343,88 +433,179 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
   if (!payment) {
     throw Object.assign(new Error("Payment not found"), { statusCode: 404 });
   }
+  if (payment.rejectedAt) {
+    throw Object.assign(new Error("This payment has already been rejected"), { statusCode: 409 });
+  }
 
-  const result = await prisma.$transaction(async (tx) => {
-    const updated = await tx.payment.update({
-      where: { id },
-      data: {
-        verified: input.verified,
-        verifiedByUserId: input.verified ? userId : null,
-      },
+  // ── Reject ────────────────────────────────────────────────────────────────
+  if (!input.verified) {
+    if (payment.verified) {
+      throw Object.assign(
+        new Error("This payment is already approved and its tax invoice issued; it cannot be rejected"),
+        { statusCode: 409 }
+      );
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      // Claim the payment so a double click cannot reverse the amount twice
+      const claimed = await tx.payment.updateMany({
+        where: { id, verified: false, rejectedAt: null },
+        data: {
+          rejectedAt: new Date(),
+          ...(input.notes && {
+            notes: payment.notes ? `${payment.notes}\n[Rejected] ${input.notes}` : `[Rejected] ${input.notes}`,
+          }),
+        },
+      });
+      if (claimed.count !== 1) {
+        throw Object.assign(new Error("This payment was already approved or rejected"), { statusCode: 409 });
+      }
+
+      const amount = Number(payment.amount);
+      if (payment.installmentId && amount > 0) {
+        await reverseInstallmentPayment(tx, payment.installmentId, amount);
+      }
+
+      return tx.payment.findUniqueOrThrow({ where: { id } });
     });
 
-    if (input.verified) {
-      // Determine invoice type
-      let invoiceType: "motorcycle" | "commission" | "installment" | "addon" | "down_payment" = "installment";
-      let sale = payment.sale || payment.installment?.sale;
-      if (!sale) {
-        const contract = payment.contract || payment.installment?.contract;
-        if (contract && contract.contractSales && contract.contractSales.length > 0) {
-          sale = contract.contractSales[0].sale;
-        }
-      }
+    return { data: result };
+  }
 
-      if (payment.addonId) {
-        invoiceType = "addon";
-      } else if (payment.saleId) {
-        if (sale?.paymentMethod === "finance_company") {
-          if (sale.commissionAmount && Number(payment.amount) === Number(sale.commissionAmount)) {
-            invoiceType = "commission";
-          } else if (sale.downPayment && Number(payment.amount) === Number(sale.downPayment)) {
-            invoiceType = "down_payment";
-          } else {
-            invoiceType = "motorcycle";
-          }
-        } else if (sale?.paymentMethod === "installment") {
+  // ── Approve ───────────────────────────────────────────────────────────────
+  if (payment.verified) {
+    // Already approved: don't issue a second tax invoice or receipt
+    return { data: payment };
+  }
+
+  // Slips that arrive through LINE are saved with amount 0 — staff enter the
+  // real amount when they approve, and only then is it applied to the installment
+  const needsAmount = Number(payment.amount) === 0;
+  if (needsAmount && !input.amount) {
+    throw Object.assign(
+      new Error("Enter the slip amount before approving this payment"),
+      { statusCode: 400 }
+    );
+  }
+  if (needsAmount && !payment.installmentId) {
+    throw Object.assign(
+      new Error("This payment is not linked to an installment"),
+      { statusCode: 422 }
+    );
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    let finalAmount = Number(payment.amount);
+
+    if (needsAmount) {
+      finalAmount = round2(input.amount!);
+      const inst = await tx.installment.findUniqueOrThrow({ where: { id: payment.installmentId! } });
+      const outstanding = round2(Number(inst.amountDue) - Number(inst.amountPaid));
+      if (finalAmount > outstanding) {
+        throw Object.assign(
+          new Error(
+            `The amount is more than this installment's outstanding balance (${outstanding.toFixed(2)}). Record the extra as a new payment instead.`
+          ),
+          { statusCode: 400 }
+        );
+      }
+    }
+
+    const claimed = await tx.payment.updateMany({
+      where: { id, verified: false, rejectedAt: null },
+      data: {
+        verified: true,
+        verifiedByUserId: userId,
+        ...(needsAmount && { amount: finalAmount }),
+      },
+    });
+    if (claimed.count !== 1) {
+      throw Object.assign(new Error("This payment was already approved or rejected"), { statusCode: 409 });
+    }
+
+    if (needsAmount) {
+      const inst = await tx.installment.findUniqueOrThrow({ where: { id: payment.installmentId! } });
+      const newPaid = round2(Number(inst.amountPaid) + finalAmount);
+      const status = installmentStatusFor(newPaid, Number(inst.amountDue));
+      await tx.installment.update({
+        where: { id: inst.id },
+        data: { amountPaid: newPaid, status, ...(status === "paid" && { paidAt: new Date() }) },
+      });
+      if (inst.contractId) {
+        await completeContractIfSettled(tx, inst.contractId);
+      }
+    }
+
+    const updated = await tx.payment.findUniqueOrThrow({ where: { id } });
+
+    // Determine invoice type
+    let invoiceType: "motorcycle" | "commission" | "installment" | "addon" | "down_payment" = "installment";
+    let sale = payment.sale || payment.installment?.sale;
+    if (!sale) {
+      const contract = payment.contract || payment.installment?.contract;
+      if (contract && contract.contractSales && contract.contractSales.length > 0) {
+        sale = contract.contractSales[0].sale;
+      }
+    }
+
+    if (payment.addonId) {
+      invoiceType = "addon";
+    } else if (payment.saleId) {
+      if (sale?.paymentMethod === "finance_company") {
+        if (sale.commissionAmount && Number(payment.amount) === Number(sale.commissionAmount)) {
+          invoiceType = "commission";
+        } else if (sale.downPayment && Number(payment.amount) === Number(sale.downPayment)) {
           invoiceType = "down_payment";
-        } else if (sale?.paymentMethod === "cash") {
+        } else {
           invoiceType = "motorcycle";
         }
+      } else if (sale?.paymentMethod === "installment") {
+        invoiceType = "down_payment";
+      } else if (sale?.paymentMethod === "cash") {
+        invoiceType = "motorcycle";
       }
+    }
 
-      // Resolve correct customer ID for the tax invoice
-      let customerId = payment.contract?.customerId || payment.installment?.sale?.customerId || payment.sale?.customerId;
-      if (!customerId && sale) {
+    // Resolve correct customer ID for the tax invoice
+    let customerId = payment.contract?.customerId || payment.installment?.sale?.customerId || payment.sale?.customerId;
+    if (!customerId && sale) {
+      customerId = sale.buyerCustomerId || sale.customerId;
+    }
+    
+    if (sale) {
+      if (sale.paymentMethod === "finance_company") {
+        if (invoiceType === "down_payment" || invoiceType === "addon") {
+          // Down payment and addons are paid by the actual buyer customer
+          customerId = sale.buyerCustomerId || sale.customerId;
+        } else {
+          // Motorcycle payout and commission are paid by the finance company
+          customerId = sale.invoiceCustomerId || sale.customerId;
+        }
+      } else {
+        // Cash and installment: invoices are paid by the buyer customer
         customerId = sale.buyerCustomerId || sale.customerId;
       }
-      
-      if (sale) {
-        if (sale.paymentMethod === "finance_company") {
-          if (invoiceType === "down_payment" || invoiceType === "addon") {
-            // Down payment and addons are paid by the actual buyer customer
-            customerId = sale.buyerCustomerId || sale.customerId;
-          } else {
-            // Motorcycle payout and commission are paid by the finance company
-            customerId = sale.invoiceCustomerId || sale.customerId;
-          }
-        } else {
-          // Cash and installment: invoices are paid by the buyer customer
-          customerId = sale.buyerCustomerId || sale.customerId;
-        }
-      }
-
-      if (!customerId) {
-        throw new Error("Could not resolve customer for tax invoice");
-      }
-
-      await createTaxInvoice(tx, {
-        saleId: sale?.id ?? null,
-        paymentId: payment.id,
-        customerId,
-        type: invoiceType,
-        totalAmount: Number(payment.amount),
-      });
     }
+
+    if (!customerId) {
+      throw new Error("Could not resolve customer for tax invoice");
+    }
+
+    await createTaxInvoice(tx, {
+      saleId: sale?.id ?? null,
+      paymentId: payment.id,
+      customerId,
+      type: invoiceType,
+      totalAmount: finalAmount,
+    });
 
     return updated;
   });
 
-  if (input.verified) {
-    try {
-      await sendPaymentConfirmation(id);
-    } catch (err) {
-      console.error("[verifyPayment] Notification trigger failed:", err);
-    }
+  try {
+    await sendPaymentConfirmation(id);
+  } catch (err) {
+    console.error("[verifyPayment] Notification trigger failed:", err);
   }
 
   return { data: result };
@@ -474,11 +655,22 @@ export async function createLinePayment(options: {
     return null;
   }
 
-  // Find the oldest pending/overdue installment for this customer
+  // LINE may redeliver the same event — don't create a second payment for it
+  const existing = await prisma.payment.findFirst({ where: { lineMessageId } });
+  if (existing) {
+    return null;
+  }
+
+  // Find the oldest open installment for this customer. Installments now hang off
+  // contracts (sale_id is null there), so look through both links, and skip
+  // contracts / sales that are no longer active.
   const installment = await prisma.installment.findFirst({
     where: {
-      sale: { customerId: customer.id },
       status: { in: ["pending", "overdue", "partially_paid"] },
+      OR: [
+        { contract: { customerId: customer.id, status: "active" } },
+        { contractId: null, sale: { customerId: customer.id, status: "active" } },
+      ],
     },
     orderBy: { dueDate: "asc" },
   });
@@ -490,6 +682,7 @@ export async function createLinePayment(options: {
   const payment = await prisma.payment.create({
     data: {
       installmentId: installment.id,
+      contractId: installment.contractId,
       amount: 0,
       paymentDate: new Date(),
       paymentChannel: "line",

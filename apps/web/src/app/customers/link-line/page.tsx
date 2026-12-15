@@ -27,11 +27,16 @@ function LinkLineRedirectHandler() {
         await liff.init({ liffId });
         
         if (liffState) {
-          // Clean the state to get the customer ID (remove leading slashes)
-          const cleanId = liffState.replace(/^\/+/, "");
-          if (cleanId) {
+          // liff.state is the sub-path the LIFF URL was opened with, e.g.
+          // "/<customerId>?code=ABC123". Keep only the customer ID and the
+          // link code — the link page needs the code to talk to the API.
+          const stateUrl = new URL(liffState.replace(/^\/*/, "/"), window.location.origin);
+          const customerId = stateUrl.pathname.replace(/^\/+|\/+$/g, "");
+          const linkCode = stateUrl.searchParams.get("code");
+          if (customerId && /^[A-Za-z0-9-]+$/.test(customerId)) {
             setStatusText("Redirecting back to your link page...");
-            router.replace(`/customers/link-line/${cleanId}`);
+            const query = linkCode ? `?code=${encodeURIComponent(linkCode)}` : "";
+            router.replace(`/customers/link-line/${encodeURIComponent(customerId)}${query}`);
             return;
           }
         }

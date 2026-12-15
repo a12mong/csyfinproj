@@ -285,6 +285,8 @@ model Payment {
   verifiedByUserId String?        @map("verified_by_user_id") @db.VarChar(36)
   lineMessageId    String?        @map("line_message_id") @db.VarChar(255)
   notes            String?        @db.Text
+  // Set when staff reject the slip; its amount has been taken back off the installments
+  rejectedAt       DateTime?      @map("rejected_at")
   createdAt        DateTime       @default(now()) @map("created_at")
 
   installment Installment? @relation(fields: [installmentId], references: [id])

@@ -6,7 +6,7 @@ import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
-import { formatPrice, formatDate, TH } from "@/lib/format";
+import { formatPrice, formatDate, TH, sumMoney, toNum, round2 } from "@/lib/format";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
 
@@ -207,10 +207,7 @@ export default function ReceivingDetailPage() {
   }
 
   const isPending = note.status === "pending";
-  const totalValue = note.items.reduce(
-    (sum, it) => sum + it.quantity * it.unit_cost,
-    0
-  );
+  const totalValue = sumMoney(note.items, (it) => toNum(it.quantity) * toNum(it.unit_cost));
 
   return (
     <DashboardLayout>
@@ -325,7 +322,7 @@ export default function ReceivingDetailPage() {
                   </div>
                   <div className="text-right shrink-0 ml-4">
                     <p className="text-sm font-semibold text-gray-900">
-                      {formatPrice(item.quantity * item.unit_cost)}
+                      {formatPrice(round2(toNum(item.quantity) * toNum(item.unit_cost)))}
                     </p>
                     <p className="text-xs text-gray-400">
                       {item.quantity} × {formatPrice(item.unit_cost)}

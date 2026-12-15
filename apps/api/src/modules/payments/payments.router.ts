@@ -13,7 +13,7 @@ import {
   getPaymentDetail,
 } from "./payments.service.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
-import { uploadSlip } from "../../lib/upload.js";
+import { uploadSlip, verifyUploadedFiles } from "../../lib/upload.js";
 import { generateInvoiceHtml } from "./invoices-print.js";
 import { prisma } from "../../lib/prisma.js";
 
@@ -58,6 +58,8 @@ paymentsRouter.post(
       next();
     });
   },
+  // Check the saved file's bytes really are a JPG/PNG/PDF
+  verifyUploadedFiles,
   async (req: Request, res: Response) => {
     const parsed = createPaymentBodySchema.safeParse(req.body);
     if (!parsed.success) {

@@ -45,6 +45,20 @@ const testQueries = [
   { sql: "TRUNCATE TABLE users", expected: false },
   { sql: "SELECT * FROM users; DROP TABLE customers;", expected: false },
   { sql: "SELECT * FROM users INTO OUTFILE '/tmp/users.txt'", expected: false },
+  // MySQL executable comments / optimizer hints
+  { sql: "SELECT 1 /*!UPDATE users SET active = 0*/", expected: false },
+  { sql: "/*!50000 UPDATE users SET active = 0 */", expected: false },
+  { sql: "SELECT /*+ MAX_EXECUTION_TIME(1) */ 1", expected: false },
+  // Sensitive columns
+  { sql: "SELECT password_hash FROM users", expected: false },
+  { sql: "SELECT `id_card_number` FROM customers", expected: false },
+  { sql: "SELECT line_link_code FROM customers", expected: false },
+  // Dangerous functions
+  { sql: "SELECT SLEEP(10)", expected: false },
+  { sql: "SELECT BENCHMARK(100000000, MD5('x'))", expected: false },
+  { sql: "SELECT LOAD_FILE('/etc/passwd')", expected: false },
+  // Keywords hidden inside comment-like text in strings
+  { sql: "SELECT '/*'; UPDATE users SET active = 0; SELECT '*/'", expected: false },
 ];
 
 console.log("\n--- Testing query safety filter ---");
@@ -68,9 +82,9 @@ if (allTestsPassed) {
 
 async function testConnection() {
   console.log("\n--- Testing Database Connection ---");
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = process.env.MCP_DATABASE_URL || process.env.DATABASE_URL;
   if (!databaseUrl) {
-    console.error("❌ DATABASE_URL not found!");
+    console.error("❌ MCP_DATABASE_URL / DATABASE_URL not found!");
     return;
   }
 

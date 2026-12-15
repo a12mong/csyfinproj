@@ -7,7 +7,7 @@ import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
-import { formatPrice, formatDate, TH } from "@/lib/format";
+import { formatPrice, formatDate, TH, sumMoney, toNum, round2 } from "@/lib/format";
 import type {
   Customer,
   Motorcycle,
@@ -741,20 +741,22 @@ function StepAddons({
   onChangeBillingOption: (id: string, option: "pay_separately" | "included_in_finance" | "free_gift") => void;
   paymentMethod: string;
 }) {
-  const totalAddonsPrice = addons
+  const totalAddonsPrice = round2(addons
     .filter((a) => selected.includes(a.id))
     .reduce((sum, a) => {
       const option = billingOptions[a.id] || "pay_separately";
-      return option === "free_gift" ? sum : sum + Number(a.price);
-    }, 0);
+      return option === "free_gift" ? sum : sum + toNum(a.price);
+    }, 0));
 
-  const paySeparatelyTotal = addons
-    .filter((a) => selected.includes(a.id) && (billingOptions[a.id] || "pay_separately") === "pay_separately")
-    .reduce((sum, a) => sum + Number(a.price), 0);
+  const paySeparatelyTotal = sumMoney(
+    addons.filter((a) => selected.includes(a.id) && (billingOptions[a.id] || "pay_separately") === "pay_separately"),
+    (a) => a.price
+  );
 
-  const includedInFinanceTotal = addons
-    .filter((a) => selected.includes(a.id) && (billingOptions[a.id] || "pay_separately") === "included_in_finance")
-    .reduce((sum, a) => sum + Number(a.price), 0);
+  const includedInFinanceTotal = sumMoney(
+    addons.filter((a) => selected.includes(a.id) && (billingOptions[a.id] || "pay_separately") === "included_in_finance"),
+    (a) => a.price
+  );
 
   return (
     <div>
@@ -912,10 +914,11 @@ function StepConfirm({
   const downPayment = parseFloat(pricing.down_payment) || 0;
 
   const baseFinanceAmount = Math.max(0, netPrice - downPayment);
-  const addonsFinanceAmount = addons
-    .filter((a) => addonIds.includes(a.id) && (addonBillingOptions[a.id] || "pay_separately") === "included_in_finance")
-    .reduce((sum, a) => sum + Number(a.price), 0);
-  const totalFinanceAmount = baseFinanceAmount + addonsFinanceAmount;
+  const addonsFinanceAmount = sumMoney(
+    addons.filter((a) => addonIds.includes(a.id) && (addonBillingOptions[a.id] || "pay_separately") === "included_in_finance"),
+    (a) => a.price
+  );
+  const totalFinanceAmount = round2(baseFinanceAmount + addonsFinanceAmount);
 
   return (
     <div>
@@ -1462,7 +1465,10 @@ function SalesPageInner() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(currentPage) });
+        const params = new URLSearchParams({
+          page: String(currentPage),
+          limit: String(PAGE_SIZE),
+        });
         if (status) params.set("status", status);
         if (method) params.set("payment_method", method);
         const res = await apiFetch<PaginatedResponse<Sale>>(`/sales?${params}`);
@@ -1617,7 +1623,7 @@ function SalesPageInner() {
                         {formatPrice(sale.downPayment)}
                       </td>
                       <td className="px-5 py-3 text-right text-gray-600">
-                        {sale.paymentMethod !== "cash" && sale.financeAmount > 0
+                        {sale.paymentMethod !== "cash" && toNum(sale.financeAmount) > 0
                           ? formatPrice(sale.financeAmount)
                           : "—"}
                       </td>

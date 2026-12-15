@@ -43,8 +43,14 @@ export async function createSale(input: CreateSaleInput, userId: string) {
     if (!motorcycle) {
       throw Object.assign(new Error("Motorcycle not found"), { statusCode: 404 });
     }
-    if (motorcycle.status === "sold") {
-      throw Object.assign(new Error("Motorcycle is already sold"), { statusCode: 400 });
+    // Claim the motorcycle atomically: two sales started at the same time must
+    // not both pass a read-then-write status check
+    const claimed = await tx.motorcycle.updateMany({
+      where: { id: input.motorcycle_id, status: { in: ["in_stock", "reserved"] } },
+      data: { status: "sold" },
+    });
+    if (claimed.count !== 1) {
+      throw Object.assign(new Error("Motorcycle is already sold"), { statusCode: 409 });
     }
 
     // Resolve Finance Company customer if payment method is finance_company and name is provided
@@ -101,16 +107,17 @@ export async function createSale(input: CreateSaleInput, userId: string) {
 
       for (const addon of addons) {
         if (addon.type === "part" || addon.type === "accessory") {
-          if (addon.stockQty < 1) {
+          // Conditional decrement so concurrent sales can't push stock below zero
+          const taken = await tx.addon.updateMany({
+            where: { id: addon.id, stockQty: { gte: 1 } },
+            data: { stockQty: { decrement: 1 } },
+          });
+          if (taken.count !== 1) {
             throw Object.assign(
               new Error(`Addon "${addon.name}" is out of stock`),
               { statusCode: 400 }
             );
           }
-          await tx.addon.update({
-            where: { id: addon.id },
-            data: { stockQty: { decrement: 1 } },
-          });
         }
         const details = addonDetailsMap.get(addon.id)!;
         saleAddons.push({ addon, billingOption: details.billingOption });
@@ -421,26 +428,67 @@ export async function getSaleDetail(id: string) {
 export async function updateSale(id: string, input: UpdateSaleInput) {
   const sale = await prisma.sale.findUnique({
     where: { id },
+    include: {
+      contractSales: { include: { contract: { select: { id: true, status: true, contractNumber: true } } } },
+    },
   });
 
   if (!sale) {
     throw Object.assign(new Error("Sale not found"), { statusCode: 404 });
   }
 
-  const updated = await prisma.sale.update({
-    where: { id },
-    data: {
-      ...(input.status && { status: input.status }),
-      ...(input.notes && { notes: input.notes }),
-    },
-    include: {
-      customer: { select: { id: true, name: true, phone: true, type: true } },
-      invoiceCustomer: { select: { id: true, name: true, phone: true, type: true } },
-      buyerCustomer: { select: { id: true, name: true, phone: true, type: true } },
-      motorcycle: true,
-      installments: { orderBy: { installmentNumber: "asc" } },
-      saleAddons: { include: { addon: true } },
-    },
+  const nextStatus = input.status && input.status !== sale.status ? input.status : undefined;
+
+  if (nextStatus) {
+    if (sale.status === "cancelled") {
+      throw Object.assign(
+        new Error("A cancelled sale cannot be reopened. Create a new sale instead."),
+        { statusCode: 409 }
+      );
+    }
+    const activeContract = sale.contractSales.find((cs) => cs.contract.status === "active")?.contract;
+    if (nextStatus === "cancelled" && activeContract) {
+      throw Object.assign(
+        new Error(`Cancel contract ${activeContract.contractNumber} before cancelling this sale`),
+        { statusCode: 409 }
+      );
+    }
+    if (nextStatus === "completed") {
+      const openInstallments = await prisma.installment.count({
+        where: {
+          status: { in: ["pending", "overdue", "partially_paid"] },
+          OR: [{ saleId: id }, ...(activeContract ? [{ contractId: activeContract.id }] : [])],
+        },
+      });
+      if (openInstallments > 0) {
+        throw Object.assign(
+          new Error("This sale still has unpaid installments"),
+          { statusCode: 409 }
+        );
+      }
+    }
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (nextStatus === "cancelled") {
+      await releaseCancelledSale(tx, sale.id, sale.motorcycleId);
+    }
+
+    return tx.sale.update({
+      where: { id },
+      data: {
+        ...(nextStatus && { status: nextStatus }),
+        ...(input.notes !== undefined && { notes: input.notes }),
+      },
+      include: {
+        customer: { select: { id: true, name: true, phone: true, type: true } },
+        invoiceCustomer: { select: { id: true, name: true, phone: true, type: true } },
+        buyerCustomer: { select: { id: true, name: true, phone: true, type: true } },
+        motorcycle: true,
+        installments: { orderBy: { installmentNumber: "asc" } },
+        saleAddons: { include: { addon: true } },
+      },
+    });
   });
 
   return {
@@ -449,4 +497,42 @@ export async function updateSale(id: string, input: UpdateSaleInput) {
       addons: updated.saleAddons.map((sa) => sa.addon),
     },
   };
+}
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/**
+ * Undo what creating the sale reserved: put the motorcycle back in stock,
+ * return part/accessory add-ons to stock, and reject the sale's payments that
+ * were never approved. Approved payments (with tax invoices) are left as they
+ * are — refunds / credit notes are handled outside the system.
+ */
+async function releaseCancelledSale(tx: Tx, saleId: string, motorcycleId: string) {
+  const otherLiveSale = await tx.sale.count({
+    where: { motorcycleId, id: { not: saleId }, status: { not: "cancelled" } },
+  });
+  if (otherLiveSale === 0) {
+    await tx.motorcycle.updateMany({
+      where: { id: motorcycleId, status: "sold" },
+      data: { status: "in_stock" },
+    });
+  }
+
+  const saleAddons = await tx.saleAddon.findMany({
+    where: { saleId },
+    include: { addon: { select: { id: true, type: true } } },
+  });
+  for (const sa of saleAddons) {
+    if (sa.addon.type === "part" || sa.addon.type === "accessory") {
+      await tx.addon.update({
+        where: { id: sa.addon.id },
+        data: { stockQty: { increment: 1 } },
+      });
+    }
+  }
+
+  await tx.payment.updateMany({
+    where: { saleId, verified: false, rejectedAt: null },
+    data: { rejectedAt: new Date() },
+  });
 }

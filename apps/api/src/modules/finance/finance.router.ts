@@ -173,6 +173,7 @@ financeRouter.get("/daily-summary", requirePermission("finance", "view"), async 
           gte: startOfDay,
           lte: endOfDay,
         },
+        rejectedAt: null,
       },
       include: {
         contract: { include: { customer: { select: { name: true } } } },

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
-import { formatPrice, formatDate } from "@/lib/format";
+import { formatPrice, formatDate, sumMoney } from "@/lib/format";
 import type { UpcomingDue, ReminderChannel } from "../types";
 
 function escapeHtml(s: string) {
@@ -77,7 +77,7 @@ export default function DueTab({
       )
       .join("");
 
-    const totalAmount = selected.reduce((s, i) => s + i.remaining, 0);
+    const totalAmount = sumMoney(selected, (i) => i.remaining);
     const html = `
       <div style="text-align:left;font-size:13px;max-height:320px;overflow-y:auto;">
         <p style="margin-bottom:8px;">ส่งแจ้งเตือนผ่านช่องทาง <b>${bulkChannel.toUpperCase()}</b> จำนวน <b>${selected.length}</b> รายการ รวม <b>${formatPrice(totalAmount)}</b></p>

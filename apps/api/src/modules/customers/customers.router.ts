@@ -1,11 +1,11 @@
 import { Router, type IRouter } from "express";
 import { createCustomerSchema, updateCustomerSchema } from "./customers.schemas.js";
-import { createCustomer, listCustomers, getCustomerDetail, updateCustomer, linkCustomerLine, unlinkCustomerLine, generateLineLinkCode } from "./customers.service.js";
+import { createCustomer, listCustomers, getCustomerDetail, updateCustomer, linkCustomerLine, unlinkCustomerLine, generateLineLinkCode, findCustomerByLinkCode } from "./customers.service.js";
 import { requireAuth, requirePermission, requireRole, resolveUserPermissions } from "../../middleware/auth.js";
 import { getSetting } from "../settings/settings.service.js";
 import { maskIdCard } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
-import { uploadCustomerDocs, SECURE_UPLOAD_DIR } from "../../lib/upload.js";
+import { uploadCustomerDocs, SECURE_UPLOAD_DIR, verifyUploadedFiles } from "../../lib/upload.js";
 import sharp from "sharp";
 import path from "path";
 import fs from "fs";
@@ -15,36 +15,45 @@ import type { Request } from "express";
 
 export const customersRouter: IRouter = Router();
 
-// GET /api/v1/customers/:id/link-status (public)
+// GET /api/v1/customers/:id/link-status?code=XXXXXX (public, needs the link code)
 customersRouter.get("/:id/link-status", async (req, res) => {
   try {
-    const result = await getCustomerDetail(req.params["id"] as string);
+    const code = typeof req.query["code"] === "string" ? req.query["code"] : undefined;
+    const customer = await findCustomerByLinkCode(req.params["id"] as string, code);
     res.json({
-      name: result.data.name,
-      isLineLinked: result.data.isLineLinked,
-      lineId: result.data.lineId,
-      linePictureUrl: result.data.linePictureUrl,
+      name: customer.name,
+      isLineLinked: customer.isLineLinked,
+      linePictureUrl: customer.linePictureUrl,
     });
   } catch (err: unknown) {
     const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    const status = e.statusCode ?? 500;
+    res.status(status).json({ error: status < 500 ? e.message : "Internal server error" });
   }
 });
 
-// POST /api/v1/customers/:id/link-line (public)
+// POST /api/v1/customers/:id/link-line (public, needs the link code)
 customersRouter.post("/:id/link-line", async (req, res) => {
   try {
-    const lineId = req.body.lineId as string | undefined;
-    const linePictureUrl = req.body.linePictureUrl as string | undefined;
-    if (!lineId || !lineId.trim()) {
-      res.status(400).json({ error: "LINE ID is required" });
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+    const lineId = str(body["lineId"])?.trim();
+    if (!lineId || !/^U[0-9a-f]{32}$/i.test(lineId)) {
+      res.status(400).json({ error: "A valid LINE user ID is required" });
       return;
     }
-    const result = await linkCustomerLine(req.params["id"] as string, lineId.trim(), linePictureUrl);
-    res.json({ success: true, data: result.data });
+    const pictureUrl = str(body["linePictureUrl"]);
+    await linkCustomerLine(req.params["id"] as string, lineId, {
+      code: str(body["code"]),
+      idToken: str(body["idToken"]),
+      // Only keep LINE's own profile image URLs
+      linePictureUrl: pictureUrl && /^https:\/\/[a-z0-9.-]+\.line-scdn\.net\//i.test(pictureUrl) ? pictureUrl : undefined,
+    });
+    res.json({ success: true });
   } catch (err: unknown) {
     const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    const status = e.statusCode ?? 500;
+    res.status(status).json({ error: status < 500 ? e.message : "Internal server error" });
   }
 });
 
@@ -144,6 +153,7 @@ customersRouter.post(
     { name: "id_card_image", maxCount: 1 },
     { name: "id_card_selfie", maxCount: 1 },
   ]),
+  verifyUploadedFiles,
   async (req, res) => {
     try {
       const files = req.files as Record<string, Express.Multer.File[]> | undefined;

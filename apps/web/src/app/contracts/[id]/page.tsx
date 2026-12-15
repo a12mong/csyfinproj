@@ -6,7 +6,7 @@ import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, confirm } from "@/lib/swal";
-import { formatPrice, formatDate, TH, installmentStatusLabel, isAdvancePartial } from "@/lib/format";
+import { formatPrice, formatDate, TH, installmentStatusLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
 import type { ContractDetail, ContractInstallment, ContractParty } from "@csyfinproj/shared";
 
 // ─── Status configs ────────────────────────────────────────────────────────────
@@ -197,7 +197,13 @@ export default function ContractDetailPage() {
   }
 
   const paidInstallments = contract.installments.filter((i) => i.status === "paid").length;
-  const totalPaid = contract.payments.reduce((sum, p) => sum + p.amount, 0);
+  // Only verified payments count as paid; Decimal amounts arrive as strings.
+  const totalPaid = sumMoney(
+    (contract.payments ?? []).filter((p) => p.verified === true),
+    (p) => p.amount
+  );
+  const totalAmount = toNum(contract.totalAmount);
+  const remainingAmount = Math.max(0, round2(totalAmount - totalPaid));
 
   // Determine if installments have amortization data
   const hasAmortizationData = contract.installments.some(
@@ -285,14 +291,14 @@ export default function ContractDetailPage() {
                 <InfoRow
                   label="ชำระแล้วรวม"
                   value={
-                    <span className={totalPaid >= contract.totalAmount ? "text-green-700" : ""}>
+                    <span className={totalPaid >= totalAmount ? "text-green-700" : ""}>
                       {formatPrice(totalPaid)}
                     </span>
                   }
                 />
                 <InfoRow
                   label="คงเหลือ"
-                  value={formatPrice(Math.max(0, contract.totalAmount - totalPaid))}
+                  value={formatPrice(remainingAmount)}
                 />
                 {contract.notes && <InfoRow label="หมายเหตุ" value={contract.notes} />}
                 <InfoRow
@@ -457,7 +463,7 @@ export default function ContractDetailPage() {
                                           : "text-orange-600"
                                       }`}
                                     >
-                                      (คงเหลือ {formatPrice(Number(inst.amountDue) - Number(inst.amountPaid))})
+                                      (คงเหลือ {formatPrice(outstanding(inst.amountDue, inst.amountPaid))})
                                     </p>
                                   )}
                                 </div>
@@ -526,7 +532,7 @@ export default function ContractDetailPage() {
                                         : "text-orange-600"
                                     }`}
                                   >
-                                    คงเหลือ: {formatPrice(Number(inst.amountDue) - Number(inst.amountPaid))}
+                                    คงเหลือ: {formatPrice(outstanding(inst.amountDue, inst.amountPaid))}
                                   </span>
                                 )}
                               </div>

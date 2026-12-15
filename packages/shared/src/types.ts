@@ -107,6 +107,8 @@ export interface Payment {
   slipImageUrl?: string;
   verified: boolean;
   verifiedByUserId?: string | null;
+  /** Set when staff rejected the slip */
+  rejectedAt?: string | null;
   lineMessageId?: string;
   notes?: string | null;
   contract?: { id: string; contractNumber: string; customer?: { id: string; name: string } } | null;

@@ -7,8 +7,9 @@ export const createContractSchema = z
     customer_id: z.string().uuid(),
     // Optional when sale_ids are provided — auto-summed from linked sales' financeAmount
     total_principal: z.number().positive().optional(),
-    interest_rate: z.number().nonnegative(),
-    num_installments: z.number().int().positive(),
+    // Annual rate in percent; the column holds at most 999.99
+    interest_rate: z.number().nonnegative().max(100),
+    num_installments: z.number().int().positive().max(120),
     start_date: z.string().date(),
     notes: z.string().optional(),
     sale_ids: z.array(z.string().uuid()).optional().default([]),

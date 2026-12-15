@@ -1,3 +1,4 @@
+import { randomInt } from "crypto";
 import { prisma } from "../../lib/prisma.js";
 import { SECURE_UPLOAD_DIR } from "../../lib/upload.js";
 import path from "path";
@@ -138,25 +139,74 @@ export async function updateCustomer(id: string, input: UpdateCustomerInput) {
   return { data: updated };
 }
 
-export async function linkCustomerLine(id: string, lineId: string, linePictureUrl?: string) {
-  const customer = await prisma.customer.findUnique({
-    where: { id },
+/**
+ * Look up a customer for the public LIFF link page. The customer id alone is
+ * not enough (it appears in URLs): the caller must also present the customer's
+ * current, unexpired link code that staff generated.
+ */
+export async function findCustomerByLinkCode(id: string, code: string | undefined) {
+  const invalid = () =>
+    Object.assign(new Error("This link has expired or is invalid. Please ask the shop for a new link."), {
+      statusCode: 403,
+    });
+  if (!code || !code.trim()) throw invalid();
+
+  const customer = await prisma.customer.findFirst({
+    where: {
+      id,
+      lineLinkCode: code.trim().toUpperCase(),
+      lineLinkCodeExpiresAt: { gt: new Date() },
+    },
   });
+  if (!customer) throw invalid();
+  return customer;
+}
 
-  if (!customer) {
-    throw Object.assign(new Error("Customer not found"), { statusCode: 404 });
+/**
+ * When LINE_LOGIN_CHANNEL_ID is configured, check the LIFF ID token with LINE
+ * and make sure it belongs to the LINE user being linked.
+ */
+async function assertLiffIdTokenMatches(idToken: string | undefined, lineId: string) {
+  const channelId = process.env.LINE_LOGIN_CHANNEL_ID;
+  if (!channelId) return;
+  if (!idToken) {
+    throw Object.assign(new Error("Please open this link in the LINE app"), { statusCode: 400 });
   }
+  const res = await fetch("https://api.line.me/oauth2/v2.1/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ id_token: idToken, client_id: channelId }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { sub?: string };
+  if (!res.ok || body.sub !== lineId) {
+    throw Object.assign(new Error("Could not verify your LINE account"), { statusCode: 403 });
+  }
+}
 
-  const updated = await prisma.customer.update({
-    where: { id },
+export async function linkCustomerLine(
+  id: string,
+  lineId: string,
+  options: { code?: string; idToken?: string; linePictureUrl?: string }
+) {
+  const customer = await findCustomerByLinkCode(id, options.code);
+  await assertLiffIdTokenMatches(options.idToken, lineId);
+
+  // Only succeed if the code is still the one we checked (single use)
+  const result = await prisma.customer.updateMany({
+    where: { id: customer.id, lineLinkCode: customer.lineLinkCode },
     data: {
       lineId,
       isLineLinked: true,
-      linePictureUrl: linePictureUrl || null,
+      linePictureUrl: options.linePictureUrl || null,
+      lineLinkCode: null,
+      lineLinkCodeExpiresAt: null,
     },
   });
+  if (result.count !== 1) {
+    throw Object.assign(new Error("This link has already been used"), { statusCode: 409 });
+  }
 
-  return { data: updated };
+  return { data: { success: true } };
 }
 
 // Unambiguous alphabet (no 0/O/1/I/L) for link codes typed or scanned by customers
@@ -167,7 +217,8 @@ const LINK_CODE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 function randomLinkCode(): string {
   let code = "";
   for (let i = 0; i < LINK_CODE_LENGTH; i++) {
-    code += LINK_CODE_ALPHABET[Math.floor(Math.random() * LINK_CODE_ALPHABET.length)];
+    // The code is the only thing guarding the public link page, so use a CSPRNG
+    code += LINK_CODE_ALPHABET[randomInt(LINK_CODE_ALPHABET.length)];
   }
   return code;
 }
