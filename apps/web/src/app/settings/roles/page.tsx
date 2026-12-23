@@ -220,6 +220,22 @@ export default function RolesSettingsPage() {
 
   async function handleSaveMatrix() {
     if (!selectedRole || !matrix) return;
+    // Every right on a page needs "view": without it the page doesn't open
+    const unseen = meta.filter(
+      ({ page, actions }) =>
+        !matrix[`${page}.view`] && actions.some((action) => action !== "view" && matrix[`${page}.${action}`])
+    );
+    if (unseen.length > 0) {
+      const names = unseen.map(({ page }) => PAGE_LABELS[page] ?? page).join(", ");
+      const ok = await confirm({
+        title: "มีหน้าที่ให้แก้ไขแต่ไม่ให้ดู",
+        text: `${names} ผู้ใช้บทบาทนี้จะเปิดหน้าเหล่านี้ไม่ได้ ต้องการบันทึกแบบนี้หรือไม่`,
+        confirmText: "บันทึกแบบนี้",
+        cancelText: "กลับไปแก้",
+        icon: "warning",
+      });
+      if (!ok) return;
+    }
     setSaving(true);
     try {
       const entries = meta.flatMap((pm) =>
@@ -384,7 +400,7 @@ export default function RolesSettingsPage() {
 
               {!selectedRole ? (
                 <div className="px-5 py-12 text-center text-sm text-gray-400">
-                  คลิก role จากรายการด้านซ้าย
+                  คลิกเลือกบทบาทจากรายการ
                 </div>
               ) : selectedRole.isSystem ? (
                 <div className="px-5 py-12 text-center text-sm text-gray-500">
