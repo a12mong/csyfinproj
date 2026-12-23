@@ -220,9 +220,32 @@ describe("PATCH /contracts/:id", () => {
     expect((await postPayment(admin, { contract_id: contract.id, amount: 200 })).status).toBe(201);
     const { data } = (await first.json()) as any;
     expect((await call("PATCH", `/api/v1/payments/${data.id}/verify`, admin, { verified: true })).status).toBe(200);
-    const res = await call("PATCH", `${API}/${contract.id}`, staff, { status: "cancelled" });
+    const res = await call("PATCH", `${API}/${contract.id}`, admin, { status: "cancelled" });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ pending_payments: 1, approved_amount: 300 });
+  });
+
+  it("lets only the admin cancel a contract that received money", async () => {
+    const cancel = (id: string, token: string) => call("PATCH", `${API}/${id}`, token, { status: "cancelled" });
+    const paid = await factories.createContractDeal(admin);
+    const payment = ((await (await postPayment(admin, { contract_id: paid.contract.id, amount: 300 })).json()) as any).data;
+    await call("PATCH", `/api/v1/payments/${payment.id}/verify`, admin, { verified: true });
+    const refused = await cancel(paid.contract.id, staff);
+    expect([refused.status, refused.body.error]).toEqual([403, "สัญญานี้รับเงินแล้ว ยกเลิกได้เฉพาะผู้ดูแลระบบ"]);
+    expect((await call("PATCH", `${API}/${paid.contract.id}`, staff, { notes: "โทรแล้ว" })).status).toBe(200);
+    expect((await cancel(paid.contract.id, admin)).status).toBe(200);
+
+    // Recorded but not approved: staff may
+    const waiting = await factories.createContractDeal(admin);
+    await postPayment(admin, { contract_id: waiting.contract.id, amount: 300 });
+    expect((await cancel(waiting.contract.id, staff)).status).toBe(200);
+  });
+
+  it("closed by hand, leaves a sale open whose down payment is not approved", async () => {
+    const { contract, sale } = await factories.createContractDeal(admin, { sale: { down_payment: 5000 } });
+    await prisma.installment.updateMany({ where: { contractId: contract.id }, data: { status: "paid", amountPaid: 2000 } });
+    expect((await call("PATCH", `${API}/${contract.id}`, staff, { status: "completed" })).status).toBe(200);
+    expect(await statusOf(sale.id)).toBe("active");
   });
 
   it("clears the note when it is emptied", async () => {
@@ -235,7 +258,38 @@ describe("PATCH /contracts/:id", () => {
   });
 });
 
+describe("POST /contracts/:id/generate-installments", () => {
+  it("writes the schedule once, however many people ask together", async () => {
+    const { contract } = await factories.createContractDeal(admin, { contract: { generate_installments: false } });
+    const generate = () => call("POST", `${API}/${contract.id}/generate-installments`, staff);
+    const results = await parallel(4, generate);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
+    expect(await prisma.installment.count({ where: { contractId: contract.id } })).toBe(10);
+  });
+
+  it("refuses a cancelled contract", async () => {
+    const { contract } = await factories.createContractDeal(admin, { contract: { generate_installments: false } });
+    await prisma.contract.update({ where: { id: contract.id }, data: { status: "cancelled" } });
+    const res = await call("POST", `${API}/${contract.id}/generate-installments`, staff);
+    expect([res.status, res.body.error]).toEqual([409, "สร้างตารางค่างวดได้เฉพาะสัญญาที่กำลังผ่อน"]);
+    expect(await prisma.installment.count({ where: { contractId: contract.id } })).toBe(0);
+  });
+});
+
 describe("GET /contracts", () => {
+  it("finds a phone number however it was typed or saved", async () => {
+    const dashed = await factories.createContractDeal(admin, {
+      customer: await factories.createCustomer({ phone: "080-000-0456" }),
+    });
+    const plain = await factories.createContractDeal(admin, {
+      customer: await factories.createCustomer({ phone: "0800000789" }),
+    });
+    const find = async (q: string) =>
+      (await call("GET", `${API}?q=${encodeURIComponent(q)}`, admin)).body.data.map((c: any) => c.id);
+    for (const q of ["0800000456", "080 000 0456", "080-000-0456"]) expect(await find(q)).toEqual([dashed.contract.id]);
+    expect(await find("080-000-0789")).toEqual([plain.contract.id]);
+  });
+
   it("finds by number, customer name and phone, and takes several statuses", async () => {
     const customer = await factories.createCustomer({ name: "ทดสอบ ค้นหา", phone: "0800000123" });
     const a = await factories.createContractDeal(admin, { customer });
@@ -303,6 +357,37 @@ describe("printed contracts", () => {
       expect(text).not.toContain("onclick");
     }
     expect(await html(body.data.id, "cover", admin)).toContain("118,500.00 บาท");
+  });
+
+  it("says how much of the down payment is really received", async () => {
+    const { contract, sale } = await factories.createContractDeal(admin, { sale: { down_payment: 5000 } });
+    const down = await prisma.payment.findFirstOrThrow({ where: { saleId: sale.id } });
+    expect(await html(contract.id, "cover", admin)).toMatch(/เงินดาวน์ตามสัญญา:.*5,000\.00 บาท \(ชำระแล้ว 0\.00 บาท\)/);
+    const before = await html(contract.id, "full", admin);
+    expect(before).toContain("ตกลงชำระเงินดาวน์จำนวน <strong>5,000.00 บาท");
+    expect(before).not.toContain("ได้ชำระเงินดาวน์ไว้");
+
+    await call("PATCH", `/api/v1/payments/${down.id}/verify`, admin, { verified: true });
+    expect(await html(contract.id, "cover", admin)).toMatch(/เงินดาวน์ชำระแล้ว:.*5,000\.00 บาท/);
+    expect(await html(contract.id, "full", admin)).toContain("ได้ชำระเงินดาวน์ไว้ในวันทำสัญญานี้จำนวน <strong>5,000.00 บาท");
+  });
+
+  it("marks a cancelled contract, on its pages and on the invoices of its payments", async () => {
+    const { contract } = await factories.createContractDeal(admin);
+    const payment = ((await (await postPayment(admin, { contract_id: contract.id, amount: 300 })).json()) as any).data;
+    await call("PATCH", `/api/v1/payments/${payment.id}/verify`, admin, { verified: true });
+    const invoice = await prisma.taxInvoice.findFirstOrThrow({ where: { paymentId: payment.id } });
+    const printed = async () => [
+      await html(contract.id, "cover", admin),
+      await html(contract.id, "full", admin),
+      await (await makeRequest("GET", `/api/v1/payments/invoices/${invoice.id}/print`, admin)).text(),
+    ];
+    for (const page of await printed()) expect(page).not.toContain("ถูกยกเลิกแล้ว");
+    await call("PATCH", `${API}/${contract.id}`, admin, { status: "cancelled" });
+    const [cover, full, receipt] = await printed();
+    expect(cover).toContain("สัญญานี้ถูกยกเลิกแล้ว");
+    expect(full).toContain("สัญญานี้ถูกยกเลิกแล้ว");
+    expect(receipt).toContain("สัญญาของใบกำกับนี้ถูกยกเลิกแล้ว");
   });
 
   it("includes the down payment in the price of a declining-balance contract", async () => {

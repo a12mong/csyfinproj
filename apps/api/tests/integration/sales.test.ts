@@ -578,7 +578,8 @@ describe("Sales Integration Tests", () => {
       const motorcycle = await factories.createMotorcycle();
       const token = generateToken({ email: user.email, role: "admin" }, user.id);
 
-      const sale = await factories.createSale(customer.id, motorcycle.id, user.id);
+      // A down payment would have to be approved first
+      const sale = await factories.createSale(customer.id, motorcycle.id, user.id, { downPayment: 0 as never });
 
       const response = await makeRequest("PATCH", `/api/v1/sales/${sale.id}`, token, {
         status: "completed",

@@ -19,6 +19,8 @@ import { previewScheduleEdit, editSchedule } from "./schedule-edit.service.js";
 import { generateCoverPageHtml, generateFullAgreementHtml } from "./contracts-print.js";
 import { parsePaging, sendError } from "../../lib/http-error.js";
 import { esc } from "../../lib/html.js";
+import { prisma } from "../../lib/prisma.js";
+import { saleReceivables } from "../../lib/sale-receivables.js";
 import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
 
 export const contractsRouter: IRouter = Router();
@@ -125,7 +127,9 @@ function print(render: typeof generateCoverPageHtml) {
       const { data } = await getContractDetail(req.params["id"] as string);
       // Whoever makes contracts needs the number on the paper; people who only look don't
       const fullId = (await userCan(req, "customers.view_pii")) || (await userCan(req, "contracts.edit"));
-      res.send(render(data, { maskId: !fullId }));
+      const receivables = await Promise.all(data.contractSales.map((cs) => saleReceivables(prisma, cs.saleId)));
+      const downPaid = receivables.flat().reduce((sum, r) => sum + (r.purpose === "down_payment" ? r.approved : 0), 0);
+      res.send(render(data, { maskId: !fullId, downPaid }));
     } catch (err: unknown) {
       const { statusCode, message } = err as { statusCode?: number; message?: string };
       if (!statusCode) console.error("[contracts] print:", err);
@@ -149,7 +153,9 @@ contractsRouter.patch("/:id", requireAuth, requirePermission("contracts", "edit"
   }
 
   try {
-    const result = await updateContract(req.params["id"] as string, parsed.data);
+    const result = await updateContract(req.params["id"] as string, parsed.data, {
+      isAdmin: req.user!.role === "admin",
+    });
     res.json(result);
   } catch (err: unknown) {
     sendError(res, err);

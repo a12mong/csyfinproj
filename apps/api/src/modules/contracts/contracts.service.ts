@@ -2,8 +2,13 @@ import { Prisma, type ContractStatus, type SaleStatus } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
-import { lockContract, lockSales, type Tx } from "../../lib/locks.js";
-import { OPEN_INSTALLMENT_STATUSES } from "../../lib/sale-receivables.js";
+import { lockContract, lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
+import {
+  LIVE_CONTRACT_STATUSES,
+  OPEN_INSTALLMENT_STATUSES,
+  approvedOnContract,
+  ofContract,
+} from "../../lib/sale-receivables.js";
 import type {
   CreateContractInput,
   UpdateContractInput,
@@ -17,7 +22,12 @@ import {
   type Schedule,
 } from "./installment-schedule.js";
 import { scheduleLockReason, termsOf } from "./schedule-edit.service.js";
-import { assessContract, defaultLateFeeTerms, lateFeeColumns } from "../late-fees/late-fees.service.js";
+import {
+  assessContract,
+  completeSalesOfContract,
+  defaultLateFeeTerms,
+  lateFeeColumns,
+} from "../late-fees/late-fees.service.js";
 import { toTerms } from "../late-fees/late-fees.schemas.js";
 
 type Db = typeof prisma | Tx;
@@ -256,6 +266,13 @@ export function previewSchedule(input: PreviewScheduleInput) {
   };
 }
 
+/** Customers whose phone contains the digits, however it was typed: 081-555-0001 or 081 555 0001. */
+async function customersByPhoneDigits(digits: string): Promise<string[]> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM customers WHERE REPLACE(REPLACE(phone, '-', ''), ' ', '') LIKE ${`%${digits}%`}`;
+  return rows.map((r) => r.id);
+}
+
 export async function listContracts(query: ListContractsQuery, { page, limit, skip }: Paging) {
   const { customer_id, sale_id, status, q } = query;
   const where: Prisma.ContractWhereInput = {};
@@ -275,6 +292,8 @@ export async function listContracts(query: ListContractsQuery, { page, limit, sk
       { customer: { name: { contains: q } } },
       { customer: { phone: { contains: q } } },
     ];
+    const digits = q.replace(/[\s-]/g, "");
+    if (/^\d{4,}$/.test(digits)) where.OR.push({ customerId: { in: await customersByPhoneDigits(digits) } });
   }
 
   const [data, total] = await Promise.all([
@@ -355,7 +374,7 @@ export async function getContractDetail(id: string) {
 
 /** Payments recorded for the contract that nobody approved or rejected yet. */
 const waitingPayments = (contractId: string): Prisma.PaymentWhereInput => ({
-  OR: [{ contractId }, { installment: { contractId } }],
+  ...ofContract(contractId),
   verified: false,
   rejectedAt: null,
 });
@@ -373,11 +392,15 @@ async function assertSettled(tx: Tx, contractId: string) {
   );
 }
 
-async function changeStatus(tx: Tx, id: string, from: ContractStatus, to: ContractStatus) {
+async function changeStatus(tx: Tx, id: string, from: ContractStatus, to: ContractStatus, user: { isAdmin: boolean }) {
   if (from === "cancelled") throw httpError(409, "สัญญาที่ยกเลิกแล้วเปิดใหม่ไม่ได้ กรุณาสร้างสัญญาใหม่");
   if (to === "completed") await assertSettled(tx, id);
   if (to === "defaulted" && from !== "active") {
     throw httpError(409, "ตั้งเป็นผิดนัดชำระได้เฉพาะสัญญาที่กำลังผ่อนอยู่");
+  }
+  // Cannot be undone, and the money must be given back: same rule as for a sale
+  if (to === "cancelled" && !user.isAdmin && (await approvedOnContract(tx, id)) > 0) {
+    throw httpError(403, "สัญญานี้รับเงินแล้ว ยกเลิกได้เฉพาะผู้ดูแลระบบ");
   }
 
   // Linked installment sales follow the contract. Cancelling the contract makes
@@ -390,14 +413,15 @@ async function changeStatus(tx: Tx, id: string, from: ContractStatus, to: Contra
   if (to === "active" && (await tx.sale.count({ where: { ...linked, status: "cancelled" } })) > 0) {
     throw httpError(409, "รายการขายของสัญญานี้ถูกยกเลิกแล้ว เปิดสัญญาใหม่ไม่ได้");
   }
+  if (to === "completed") return completeSalesOfContract(tx, id);
   await tx.sale.updateMany({ where: { ...linked, status: { not: "cancelled" } }, data: { status: to === "cancelled" ? "active" : to } });
 }
 
-export async function updateContract(id: string, input: UpdateContractInput) {
-  return prisma.$transaction(async (tx) => {
+export async function updateContract(id: string, input: UpdateContractInput, user: { isAdmin: boolean }) {
+  const change = async (tx: Tx) => {
     const contract = await lockContract(tx, id);
     const changesStatus = input.status !== undefined && input.status !== contract.status;
-    if (changesStatus) await changeStatus(tx, id, contract.status, input.status!);
+    if (changesStatus) await changeStatus(tx, id, contract.status, input.status!, user);
 
     const updated = await tx.contract.update({
       where: { id },
@@ -413,44 +437,37 @@ export async function updateContract(id: string, input: UpdateContractInput) {
     if (!changesStatus || input.status !== "cancelled") return { data: updated };
 
     // What is left to do by hand: waiting payments to reject, approved money to give back
-    const approved = await tx.payment.aggregate({
-      where: { OR: [{ contractId: id }, { installment: { contractId: id } }], verified: true },
-      _sum: { amount: true },
-    });
     return {
       data: updated,
       pending_payments: await tx.payment.count({ where: waitingPayments(id) }),
-      approved_amount: Number(approved._sum.amount ?? 0),
+      approved_amount: await approvedOnContract(tx, id),
     };
-  });
+  };
+  return retryOnDeadlock(() => prisma.$transaction(change));
 }
 
 export async function generateContractInstallments(id: string) {
-  const contract = await prisma.contract.findUnique({
-    where: { id },
-    include: {
-      _count: { select: { installments: true } },
-      contractSales: { include: { sale: { select: { id: true, paymentMethod: true } } } },
-    },
-  });
-
-  if (!contract) {
-    throw httpError(404, "ไม่พบสัญญา");
-  }
-
-  if (contract._count.installments > 0) {
-    throw httpError(409, "สัญญานี้มีตารางค่างวดแล้ว");
-  }
-
-  // Keep the sale link, like createContract does, so LINE slips and reminders
-  // that look installments up through the sale still find them
-  const installmentSaleId = contract.contractSales.find(
-    (cs) => cs.sale.paymentMethod === "installment"
-  )?.sale.id;
-
   const installments = await prisma.$transaction(
-    (tx) =>
-      insertSchedule(tx, contract.id, buildSchedule(termsOf(contract)), installmentSaleId),
+    async (tx) => {
+      // Two people may press at once: the second waits here, then finds the schedule
+      const { status } = await lockContract(tx, id);
+      if (!LIVE_CONTRACT_STATUSES.includes(status)) {
+        throw httpError(409, "สร้างตารางค่างวดได้เฉพาะสัญญาที่กำลังผ่อน");
+      }
+      const contract = await tx.contract.findUniqueOrThrow({
+        where: { id },
+        include: {
+          _count: { select: { installments: true } },
+          contractSales: { include: { sale: { select: { id: true, paymentMethod: true } } } },
+        },
+      });
+      if (contract._count.installments > 0) throw httpError(409, "สัญญานี้มีตารางค่างวดแล้ว");
+
+      // Keep the sale link, like createContract does, so LINE slips and reminders
+      // that look installments up through the sale still find them
+      const saleId = contract.contractSales.find((cs) => cs.sale.paymentMethod === "installment")?.sale.id;
+      return insertSchedule(tx, id, buildSchedule(termsOf(contract)), saleId);
+    },
     { maxWait: 10000, timeout: 60000 }
   );
 

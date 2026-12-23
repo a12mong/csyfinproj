@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import type { z } from "zod";
-import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import { requireAnyPermission, requireAuth, requirePermission } from "../../middleware/auth.js";
 import { sendError } from "../../lib/http-error.js";
 import { computeLateFee, describeLateFee } from "./late-fee.js";
 import {
@@ -81,7 +81,8 @@ lateFeesRouter.get(
 // GET /api/v1/late-fees/contracts/:id?as_of=YYYY-MM-DD
 lateFeesRouter.get(
   "/contracts/:id",
-  canView,
+  // Whoever takes the money must see what is owed
+  requireAnyPermission("contracts.view", "payments.edit"),
   handle(asOfSchema, "query", (q, req) => getContractLateFees(idOf(req), q.as_of ? day(q.as_of) : undefined))
 );
 

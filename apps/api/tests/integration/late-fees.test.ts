@@ -103,6 +103,17 @@ describe("Late fees", () => {
     expect((await fees(byStaff.body.data.id)).terms).toMatchObject(PER_YEAR);
   });
 
+  it("shows what is owed to those who take the money, and nothing more", async () => {
+    const { id } = await contractDue([-20], PER_DAY);
+    const role = await factories.createRole(["payments.view", "payments.edit"]);
+    const user = await factories.createUser({ roleId: role.id });
+    const cashier = generateToken({ email: user.email, role: "staff" }, user.id);
+    const seen = await call("GET", `/late-fees/contracts/${id}`, undefined, cashier);
+    expect([seen.status, seen.body.data.outstanding]).toEqual([200, 50]);
+    expect((await call("GET", "/late-fees/default", undefined, cashier)).status).toBe(403);
+    expect((await call("PUT", `/late-fees/contracts/${id}`, { terms: null, from: null }, cashier)).status).toBe(403);
+  });
+
   it("refuses terms that make no sense", async () => {
     for (const bad of [
       { ...PER_DAY, value: 0 },

@@ -3,10 +3,12 @@ import type { Addon, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
-import { lockSales, type Tx } from "../../lib/locks.js";
+import { lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import {
   LIVE_CONTRACT_STATUSES,
   OPEN_INSTALLMENT_STATUSES,
+  approvedOnContract,
+  downPaymentSettled,
   effectivePurpose,
   saleReceivables,
   type PaymentPurpose,
@@ -360,7 +362,7 @@ export async function getSaleDetail(id: string) {
   const contracts = sale.contractSales.map((cs) => cs.contract);
   const linkedContract = contracts.find((c) => c.status !== "cancelled") ?? null;
 
-  const [contractInstallments, taxInvoices, receivables, approved] = await Promise.all([
+  const [contractInstallments, taxInvoices, receivables, approved, cancelledContracts] = await Promise.all([
     linkedContract
       ? prisma.installment.findMany({
           where: { contractId: linkedContract.id },
@@ -380,6 +382,15 @@ export async function getSaleDetail(id: string) {
     }),
     saleReceivables(prisma, id),
     approvedAmount(prisma, id),
+    Promise.all(
+      contracts
+        .filter((c) => c.status === "cancelled")
+        .map(async (c) => ({
+          id: c.id,
+          contractNumber: c.contractNumber,
+          approvedAmount: await approvedOnContract(prisma, c.id),
+        }))
+    ),
   ]);
 
   const { contractSales: _contractSales, saleAddons, payments, ...fields } = sale;
@@ -388,9 +399,7 @@ export async function getSaleDetail(id: string) {
       ...fields,
       installments: [...sale.installments, ...contractInstallments],
       linkedContract,
-      cancelledContracts: contracts
-        .filter((c) => c.status === "cancelled")
-        .map(({ id, contractNumber }) => ({ id, contractNumber })),
+      cancelledContracts,
       addons: saleAddons.map((sa) => ({
         ...sa.addon,
         priceAtSale: Number(sa.priceAtSale),
@@ -419,21 +428,6 @@ export async function getSaleDetail(id: string) {
 }
 
 // ─── Change / cancel ──────────────────────────────────────────────────────────
-
-/**
- * Approving one of the sale's payments holds that payment and then needs the
- * sale for the tax invoice: the reverse of a cancel. MySQL ends one of the two;
- * run again, the cancel waits for the approval and sees its money.
- */
-async function retryOnDeadlock<T>(run: () => Promise<T>, attempts = 3): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await run();
-    } catch (err) {
-      if ((err as { code?: string }).code !== "P2034" || attempt >= attempts) throw err;
-    }
-  }
-}
 
 export async function updateSale(id: string, input: UpdateSaleInput, user: { id: string; isAdmin: boolean }) {
   const cancelling = input.status === "cancelled";
@@ -483,6 +477,9 @@ export async function updateSale(id: string, input: UpdateSaleInput, user: { id:
           },
         });
         if (openInstallments > 0) throw httpError(409, "รายการขายนี้ยังมีงวดที่ค้างชำระ");
+        if (sale!.paymentMethod === "installment" && !(await downPaymentSettled(tx, id))) {
+          throw httpError(409, "ยังไม่ได้รับเงินดาวน์ครบ (รวมที่รออนุมัติ) ปิดรายการขายไม่ได้");
+        }
       }
     }
 
@@ -498,6 +495,9 @@ export async function updateSale(id: string, input: UpdateSaleInput, user: { id:
     });
     return { updated, approved };
   };
+  // Approving one of the sale's payments holds that payment and then needs the
+  // sale for the tax invoice: the reverse of a cancel. Run again, the cancel
+  // waits for the approval and sees its money.
   const result = await retryOnDeadlock(() => prisma.$transaction(change));
 
   return {

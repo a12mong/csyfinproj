@@ -1,9 +1,9 @@
 import type { Contract, Prisma } from "@prisma/client";
 import { todayInBangkok } from "../../lib/dates.js";
 import { httpError } from "../../lib/http-error.js";
-import { lockContract, type Tx } from "../../lib/locks.js";
+import { lockContract, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import { prisma } from "../../lib/prisma.js";
-import { LIVE_CONTRACT_STATUSES, OPEN_INSTALLMENT_STATUSES } from "../../lib/sale-receivables.js";
+import { LIVE_CONTRACT_STATUSES, OPEN_INSTALLMENT_STATUSES, downPaymentSettled } from "../../lib/sale-receivables.js";
 import {
   LEGAL_CAP_RATE,
   applyFeeCredit,
@@ -119,7 +119,7 @@ export async function applyDefaultToContracts(from: Date) {
 }
 
 export async function saveContractTerms(id: string, terms: LateFeeTermsInput | null, from: Date | null) {
-  await prisma.$transaction(async (tx) => {
+  const save = async (tx: Tx) => {
     const contract = await lockContract(tx, id);
     if (!LIVE_CONTRACT_STATUSES.includes(contract.status)) {
       throw httpError(409, "ตั้งค่าปรับได้เฉพาะสัญญาที่ยังไม่ปิด");
@@ -127,7 +127,8 @@ export async function saveContractTerms(id: string, terms: LateFeeTermsInput | n
     await tx.contract.update({ where: { id }, data: lateFeeColumns(terms && toTerms(terms), from, true) });
     // Taking the fee away can settle a contract that only the fee kept open
     await completeContractIfSettled(tx, id);
-  });
+  };
+  await retryOnDeadlock(() => prisma.$transaction(save));
   return getContractLateFees(id);
 }
 
@@ -254,7 +255,7 @@ export async function waiveLateFee(
   input: { installment_id: string; amount: number; reason: string },
   userId: string
 ) {
-  await prisma.$transaction(async (tx) => {
+  const waive = async (tx: Tx) => {
     const contract = await lockContract(tx, contractId);
     if (!LIVE_CONTRACT_STATUSES.includes(contract.status)) {
       throw httpError(409, "ยกเว้นค่าปรับได้เฉพาะสัญญาที่ยังไม่ปิด");
@@ -274,8 +275,29 @@ export async function waiveLateFee(
       },
     });
     await completeContractIfSettled(tx, contractId);
-  });
+  };
+  await retryOnDeadlock(() => prisma.$transaction(waive));
   return getContractLateFees(contractId);
+}
+
+/**
+ * Close the contract's installment sales whose down payment is approved in full.
+ * The others stay as they are: approving the down payment closes them.
+ */
+export async function completeSalesOfContract(tx: Tx, contractId: string) {
+  const sales = await tx.sale.findMany({
+    where: {
+      contractSales: { some: { contractId } },
+      paymentMethod: "installment",
+      status: { notIn: ["cancelled", "completed"] },
+    },
+    select: { id: true },
+    orderBy: { id: "asc" },
+  });
+  for (const { id } of sales) {
+    if (!(await downPaymentSettled(tx, id))) continue;
+    await tx.sale.updateMany({ where: { id, status: { not: "cancelled" } }, data: { status: "completed" } });
+  }
 }
 
 /**
@@ -297,10 +319,7 @@ export async function completeContractIfSettled(tx: Tx, contractId: string) {
   if (contract.installments.length === 0 || !running || outstanding > 0) return;
 
   await tx.contract.update({ where: { id: contractId }, data: { status: "completed" } });
-  await tx.sale.updateMany({
-    where: { contractSales: { some: { contractId } }, paymentMethod: "installment", status: { not: "cancelled" } },
-    data: { status: "completed" },
-  });
+  await completeSalesOfContract(tx, contractId);
 }
 
 /** Undo completeContractIfSettled after a payment that closed the contract is rejected. */

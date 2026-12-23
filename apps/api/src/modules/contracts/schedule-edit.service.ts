@@ -1,7 +1,7 @@
 import type { Contract, Installment, Payment } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { httpError } from "../../lib/http-error.js";
-import { lockContract } from "../../lib/locks.js";
+import { lockContract, retryOnDeadlock } from "../../lib/locks.js";
 import type { EditScheduleInput, PreviewScheduleEditInput } from "./contracts.schemas.js";
 import {
   buildSchedule,
@@ -110,7 +110,7 @@ export async function editSchedule(
 ) {
   const today = todayInBangkok();
 
-  const updated = await prisma.$transaction(
+  const save = () => prisma.$transaction(
     async (tx) => {
       // Hold the contract row so a payment can't be recorded, and nobody else can
       // edit, between the checks and the writes (recordPayment takes the same lock)
@@ -219,5 +219,5 @@ export async function editSchedule(
     { maxWait: 10000, timeout: 60000 }
   );
 
-  return { data: updated };
+  return { data: await retryOnDeadlock(save) };
 }

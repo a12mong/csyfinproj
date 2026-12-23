@@ -8,6 +8,8 @@ import { rateLabel, type InterestMethod } from "./installment-schedule.js";
 export interface PrintOptions {
   /** Hide the middle of the customer's ID card number */
   maskId: boolean;
+  /** Down payment approved so far, over every linked sale */
+  downPaid: number;
 }
 
 function formatCurrency(val: number) {
@@ -41,6 +43,15 @@ const PRINT_BUTTON = `
         <button type="button" data-print style="padding: 10px 20px; background: #0284c7; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">พิมพ์เอกสาร (Print)</button>
       </div>
       <script src="/api/v1/static/print.js"></script>`;
+
+const cancelledBox = (contract: any) =>
+  contract.status === "cancelled"
+    ? `
+      <div style="border: 2px solid #dc2626; color: #dc2626; padding: 8px 12px; margin-bottom: 15px; text-align: center; font-weight: bold;">สัญญานี้ถูกยกเลิกแล้ว</div>`
+    : "";
+
+const isDownPaid = (contract: any, { downPaid }: PrintOptions) =>
+  Math.round(downPaid * 100) >= Math.round(downPaymentOf(contract) * 100);
 
 function motorcycleGrid(m: any): string {
   return `
@@ -87,7 +98,7 @@ export function generateCoverPageHtml(contract: any, options: PrintOptions): str
         }
       </style>
     </head>
-    <body>${PRINT_BUTTON}
+    <body>${PRINT_BUTTON}${cancelledBox(contract)}
 
       <div class="header">
         <h1>ใบปะหน้าสัญญาเช่าซื้อรถจักรยานยนต์</h1>
@@ -116,7 +127,11 @@ export function generateCoverPageHtml(contract: any, options: PrintOptions): str
       <div class="section-title">เงื่อนไขการชำระเงินและค่างวด</div>
       <div class="grid">
         <div><span class="label">ราคารถเงินสดเต็มจำนวน:</span> <span class="value">${sales.length > 0 ? formatCurrency(cashPriceOf(contract)) : "-"} บาท</span></div>
-        <div><span class="label">เงินดาวน์ชำระแล้ว:</span> <span class="value">${sales.length > 0 ? formatCurrency(downPaymentOf(contract)) : "-"} บาท</span></div>
+        ${
+          isDownPaid(contract, options)
+            ? `<div><span class="label">เงินดาวน์ชำระแล้ว:</span> <span class="value">${sales.length > 0 ? formatCurrency(downPaymentOf(contract)) : "-"} บาท</span></div>`
+            : `<div><span class="label">เงินดาวน์ตามสัญญา:</span> <span class="value">${formatCurrency(downPaymentOf(contract))} บาท (ชำระแล้ว ${formatCurrency(options.downPaid)} บาท)</span></div>`
+        }
         <div><span class="label">ยอดจัดเช่าซื้อ (เงินต้น):</span> <span class="value">${formatCurrency(Number(contract.totalPrincipal))} บาท</span></div>
         <div><span class="label">อัตราดอกเบี้ย:</span> <span class="value">${esc(rateLabel(contract.interestMethod as InterestMethod, Number(contract.interestRate)))}</span></div>
         <div><span class="label">จำนวนงวดผ่อนชำระ:</span> <span class="value">${esc(contract.numInstallments)} งวด</span></div>
@@ -192,7 +207,7 @@ export function generateFullAgreementHtml(contract: any, options: PrintOptions):
         }
       </style>
     </head>
-    <body>${PRINT_BUTTON}
+    <body>${PRINT_BUTTON}${cancelledBox(contract)}
 
       <div class="title">หนังสือสัญญาเช่าซื้อรถจักรยานยนต์</div>
       
@@ -208,7 +223,7 @@ export function generateFullAgreementHtml(contract: any, options: PrintOptions):
       </div>
 
       <div class="section-text">
-        <strong>ข้อ 2. มูลค่าสัญญาและการชำระเงิน:</strong> คู่สัญญาตกลงราคาเช่าซื้อทรัพย์สินเป็นจำนวนเงินรวมทั้งสิ้น <strong>${formatCurrency(hirePurchasePriceOf(contract))} บาท</strong> โดยผู้เช่าซื้อได้ชำระเงินดาวน์ไว้ในวันทำสัญญานี้จำนวน <strong>${sales.length > 0 ? formatCurrency(downPayment) : "-"} บาท</strong> และตกลงจะชำระยอดจัดเช่าซื้อที่เหลือจำนวน <strong>${formatCurrency(Number(contract.totalPrincipal))} บาท</strong> พร้อมดอกเบี้ยเป็นงวดๆ ทั้งหมด <strong>${esc(contract.numInstallments)} งวด</strong> ค่างวดละ <strong>${contract.installments?.[0] ? formatCurrency(Number(contract.installments[0].amountDue)) : "-"} บาท</strong> ตามรายละเอียดตารางท้ายสัญญานี้
+        <strong>ข้อ 2. มูลค่าสัญญาและการชำระเงิน:</strong> คู่สัญญาตกลงราคาเช่าซื้อทรัพย์สินเป็นจำนวนเงินรวมทั้งสิ้น <strong>${formatCurrency(hirePurchasePriceOf(contract))} บาท</strong> โดยผู้เช่าซื้อ${isDownPaid(contract, options) ? "ได้ชำระเงินดาวน์ไว้ในวันทำสัญญานี้จำนวน" : "ตกลงชำระเงินดาวน์จำนวน"} <strong>${sales.length > 0 ? formatCurrency(downPayment) : "-"} บาท</strong> และตกลงจะชำระยอดจัดเช่าซื้อที่เหลือจำนวน <strong>${formatCurrency(Number(contract.totalPrincipal))} บาท</strong> พร้อมดอกเบี้ยเป็นงวดๆ ทั้งหมด <strong>${esc(contract.numInstallments)} งวด</strong> ค่างวดละ <strong>${contract.installments?.[0] ? formatCurrency(Number(contract.installments[0].amountDue)) : "-"} บาท</strong> ตามรายละเอียดตารางท้ายสัญญานี้
       </div>
 
       <div class="section-text">

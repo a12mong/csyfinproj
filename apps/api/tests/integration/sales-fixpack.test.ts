@@ -250,7 +250,41 @@ describe("Other changes to a sale", () => {
   });
 });
 
+describe("A sale and its down payment", () => {
+  it("is not completed by hand before the down payment is approved", async () => {
+    const { sale, contract } = await factories.createContractDeal(admin, { sale: { down_payment: 5000 } });
+    await prisma.contract.update({ where: { id: contract.id }, data: { status: "cancelled" } });
+    const complete = () => call("PATCH", `/sales/${sale.id}`, admin, { status: "completed" });
+    const refused = await complete();
+    expect([refused.status, refused.body.error]).toEqual([
+      409,
+      "ยังไม่ได้รับเงินดาวน์ครบ (รวมที่รออนุมัติ) ปิดรายการขายไม่ได้",
+    ]);
+    const [down] = await paymentsOf(sale.id);
+    await call("PATCH", `/payments/${down!.id}/verify`, admin, { verified: true });
+    expect((await complete()).status).toBe(200);
+  });
+});
+
 describe("Reading sales", () => {
+  it("says what was received on a cancelled contract", async () => {
+    const { sale, contract } = await factories.createContractDeal(admin);
+    const inst = await prisma.installment.findFirstOrThrow({ where: { contractId: contract.id } });
+    const row = { amount: 700, paymentDate: new Date(), installmentId: inst.id, purpose: "installment" };
+    await prisma.payment.createMany({
+      data: [
+        { ...row, contractId: contract.id, verified: true },
+        { ...row, verified: true }, // hangs only on the installment
+        { ...row, contractId: contract.id, verified: false },
+      ],
+    });
+    expect((await call("PATCH", `/contracts/${contract.id}`, admin, { status: "cancelled" })).status).toBe(200);
+    const { body } = await call("GET", `/sales/${sale.id}`, staff);
+    expect(body.data.cancelledContracts).toEqual([
+      { id: contract.id, contractNumber: contract.contractNumber, approvedAmount: 1400 },
+    ]);
+  });
+
   it("shows only the schedule of the contract in force", async () => {
     const { sale, contract, customer } = await factories.createContractDeal(admin);
     const before = await call("GET", `/sales/${sale.id}`, admin);
@@ -262,7 +296,7 @@ describe("Reading sales", () => {
     expect(without.body.data.linkedContract).toBeNull();
     expect(without.body.data.installments).toEqual([]);
     expect(without.body.data.cancelledContracts).toEqual([
-      { id: contract.id, contractNumber: contract.contractNumber },
+      { id: contract.id, contractNumber: contract.contractNumber, approvedAmount: 0 },
     ]);
 
     const next = await call("POST", "/contracts", admin, {
