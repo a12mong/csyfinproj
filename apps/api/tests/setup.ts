@@ -30,14 +30,17 @@ afterEach(async () => {
   // Clean up test data after each test
   await testPrisma.taxInvoice.deleteMany({});
   await testPrisma.notificationLog.deleteMany({});
+  await testPrisma.taxInvoice.deleteMany({});
   await testPrisma.saleAddon.deleteMany({});
   await testPrisma.payment.deleteMany({});
   await testPrisma.installment.deleteMany({});
   await testPrisma.contractSale.deleteMany({});
   await testPrisma.contract.deleteMany({});
   await testPrisma.sale.deleteMany({});
-  await testPrisma.addon.deleteMany({});
   await testPrisma.motorcycle.deleteMany({});
+  await testPrisma.deliveryNoteItem.deleteMany({});
+  await testPrisma.deliveryNote.deleteMany({});
+  await testPrisma.addon.deleteMany({});
   await testPrisma.customer.deleteMany({});
   await testPrisma.user.deleteMany({});
 });
