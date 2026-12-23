@@ -14,11 +14,13 @@ import {
   todayLocalISO,
   TH,
 } from "@/lib/format";
+import { paymentState } from "@/lib/paymentStatus";
 import type { CustomerDetail } from "@/app/customers/[id]/types";
 import type {
   ContractListItem,
   ContractDetail,
   ContractInstallment,
+  ContractPayment,
   PaginatedResponse,
 } from "@csyfinproj/shared";
 
@@ -32,7 +34,13 @@ const isLive = (contract: ContractDetail) => contract.status === "active" || con
 const isOverdue = (inst: ContractInstallment, today: string) =>
   inst.status !== "paid" && inst.dueDate.slice(0, 10) < today;
 
+/** An installment is marked paid when the money is recorded; it counts once that is approved. */
+const isPaidUnapproved = (inst: ContractInstallment & { payments?: ContractPayment[] }) =>
+  inst.status === "paid" &&
+  (inst.payments ?? []).some((p) => !p.isLateFee && paymentState(p) === "pending");
+
 function statusStyle(inst: ContractInstallment, today: string): string {
+  if (isPaidUnapproved(inst)) return "bg-yellow-50 text-yellow-700";
   if (inst.status === "paid") return "bg-green-50 text-green-700";
   if (isOverdue(inst, today)) return "bg-red-50 text-red-700";
   if (inst.dueDate.slice(0, 10) === today) return "bg-amber-50 text-amber-700";
@@ -84,7 +92,8 @@ export default function CustomerFinancePage() {
   }, [customerId]);
 
   const liveInstallments = contracts.filter(isLive).flatMap((contract) => contract.installments ?? []);
-  const paidCount = liveInstallments.filter((i) => i.status === "paid").length;
+  const waitingCount = liveInstallments.filter(isPaidUnapproved).length;
+  const paidCount = liveInstallments.filter((i) => i.status === "paid").length - waitingCount;
   const lateFeeOf = (contractId: string) =>
     customer?.contracts.find((c) => c.id === contractId)?.late_fee_outstanding ?? 0;
 
@@ -179,6 +188,9 @@ export default function CustomerFinancePage() {
                     <p className="text-xl font-bold text-green-600 mt-0.5">
                       {paidCount} / {liveInstallments.length} งวด
                     </p>
+                    {waitingCount > 0 && (
+                      <p className="text-xs text-yellow-700">รออนุมัติอีก {waitingCount} งวด</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -311,7 +323,7 @@ export default function CustomerFinancePage() {
                                       <span
                                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusStyle(inst, today)}`}
                                       >
-                                        {installmentLabel(inst, today)}
+                                        {isPaidUnapproved(inst) ? "จ่ายครบ รออนุมัติ" : installmentLabel(inst, today)}
                                       </span>
                                     ) : (
                                       <span className="text-xs text-gray-400">—</span>
