@@ -67,6 +67,7 @@ export default function EditScheduleForm({
           first_due_date: firstDue,
           monthly_amount: monthly,
           reason: reason.trim(),
+          expected_updated_at: contract.updatedAt,
         }),
       });
       toastSuccess("แก้ตารางค่างวดแล้ว");

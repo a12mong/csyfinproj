@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, Suspense } from "react";
+import { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -17,14 +17,16 @@ import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, confirm } from "@/lib/swal";
 import { usePreview } from "@/lib/usePreview";
 import { useSummaryShown } from "@/lib/useSummaryShown";
-import { formatPrice, formatDate, TH, sumMoney, interestRateLabel, todayLocalISO } from "@/lib/format";
+import { formatPrice, formatDate, TH, round2, sumMoney, interestRateLabel, todayLocalISO, toNum } from "@/lib/format";
 import type {
   Customer,
+  Motorcycle,
   Sale,
   ContractListItem,
   InterestMethod,
   PaginatedResponse,
   SavedLateFeeTerms,
+  Schedule,
 } from "@csyfinproj/shared";
 
 // ─── Customer type badge ──────────────────────────────────────────────────────
@@ -103,12 +105,28 @@ const ROUNDING_OPTIONS = [
   { value: "10", label: "ปัดขึ้นทีละ 10 บาท" },
 ];
 
+const isInstallmentCount = (s: string) => /^\d+$/.test(s.trim()) && Number(s) >= 1 && Number(s) <= 120;
+
+const MIN_START_DATE = "2000-01-01";
+const MAX_DAYS_AHEAD = 366;
+
+/** A year typed in the Buddhist era (2569) as the Gregorian one. */
+const gregorianDate = (iso: string) =>
+  iso.replace(/^\d+/, (year) => (Number(year) >= 2400 ? String(Number(year) - 543) : year));
+
+/** The preview the summary and the confirm button rely on. */
+interface SchedulePreview {
+  data: Schedule | null;
+  error: string | null;
+  loading: boolean;
+}
+
 /** Preview path for the current terms, or null while they are incomplete. */
 function previewPath(form: TermsForm): string | null {
   const principal = parseFloat(form.total_principal);
   const rate = parseFloat(form.interest_rate);
   const n = Number(form.num_installments);
-  if (!(principal > 0) || !(rate >= 0) || !Number.isInteger(n) || n < 1 || n > 120) return null;
+  if (!(principal > 0) || !(rate >= 0) || !isInstallmentCount(form.num_installments)) return null;
   if (rate > methodOf(form.interest_method).maxRate) return null;
   const params = new URLSearchParams({
     total_principal: String(principal),
@@ -123,6 +141,8 @@ function previewPath(form: TermsForm): string | null {
 }
 
 // ─── Step indicator ───────────────────────────────────────────────────────────
+
+const LATE_FEE_UNSET_TEXT = "ยังไม่กำหนด (ร้านยังไม่ได้ตั้งค่าปรับเริ่มต้น)";
 
 const STEPS = ["ลูกค้า", "เลือกรายการขาย", "เงื่อนไข", "ตรวจสอบ"];
 
@@ -242,6 +262,8 @@ function StepCustomer({
 
 // ─── Step 2 — Link Sales ──────────────────────────────────────────────────────
 
+type SaleOption = Sale & { motorcycle?: Motorcycle };
+
 function StepSales({
   customerId,
   selectedIds,
@@ -251,17 +273,39 @@ function StepSales({
   selectedIds: string[];
   onToggleSale: (sale: Sale) => void;
 }) {
-  const [sales, setSales] = useState<Sale[]>([]);
+  const [sales, setSales] = useState<SaleOption[]>([]);
+  const [contractedCount, setContractedCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let stale = false;
     setLoading(true);
-    apiFetch<PaginatedResponse<Sale>>(
-      `/sales?customer_id=${customerId}&payment_method=installment&status=active&limit=50`
-    )
-      .then((res) => setSales(res.data))
-      .catch(() => setSales([]))
-      .finally(() => setLoading(false));
+    setError(null);
+    Promise.all([
+      apiFetch<PaginatedResponse<SaleOption>>(
+        `/sales?customer_id=${customerId}&payment_method=installment&status=active&limit=50`
+      ),
+      apiFetch<PaginatedResponse<{ contractSales: Array<{ sale: { id: string } }> }>>(
+        `/contracts?customer_id=${customerId}&status=active,completed,defaulted&limit=100`
+      ),
+    ])
+      .then(([saleRes, contractRes]) => {
+        if (stale) return;
+        const contracted = new Set(contractRes.data.flatMap((c) => c.contractSales.map((cs) => cs.sale.id)));
+        const free = saleRes.data.filter((s) => !contracted.has(s.id));
+        setSales(free);
+        setContractedCount(saleRes.data.length - free.length);
+      })
+      .catch((err) => {
+        if (stale) return;
+        setSales([]);
+        setError(err instanceof Error ? err.message : "โหลดรายการขายไม่สำเร็จ");
+      })
+      .finally(() => !stale && setLoading(false));
+    return () => {
+      stale = true;
+    };
   }, [customerId]);
 
   return (
@@ -274,9 +318,13 @@ function StepSales({
         Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="h-12 bg-gray-100 rounded-lg animate-pulse mb-2" />
         ))
+      ) : error ? (
+        <p className="text-sm text-red-600 py-4 text-center">{error}</p>
       ) : sales.length === 0 ? (
         <p className="text-sm text-gray-400 py-4 text-center">
-          ไม่พบรายการขายแบบผ่อนที่กำลังผ่อนของลูกค้ารายนี้
+          {contractedCount > 0
+            ? "รายการขายแบบผ่อนของลูกค้ารายนี้มีสัญญาครบแล้ว"
+            : "ไม่พบรายการขายแบบผ่อนที่กำลังผ่อนของลูกค้ารายนี้"}
         </p>
       ) : (
         <div className="space-y-1.5 max-h-52 overflow-y-auto">
@@ -306,10 +354,15 @@ function StepSales({
                     </div>
                     <div>
                       <p className="text-sm font-medium text-gray-900">
-                        {formatDate(sale.saleDate)}
-                        {sale.numInstallments ? ` · ${sale.numInstallments} งวด` : ""}
+                        {sale.motorcycle
+                          ? `${sale.motorcycle.brand} ${sale.motorcycle.model} ${sale.motorcycle.color}`
+                          : formatDate(sale.saleDate)}
                       </p>
+                      {sale.motorcycle && (
+                        <p className="text-xs text-gray-600">ตัวถัง {sale.motorcycle.chassisNumber}</p>
+                      )}
                       <p className="text-xs text-gray-500">
+                        ขายเมื่อ {formatDate(sale.saleDate)} ·{" "}
                         ยอดจัด: {formatPrice(sale.financeAmount)} · ราคารวม: {formatPrice(sale.totalPrice)}
                       </p>
                     </div>
@@ -319,6 +372,9 @@ function StepSales({
             );
           })}
         </div>
+      )}
+      {!loading && sales.length > 0 && contractedCount > 0 && (
+        <p className="mt-2 text-xs text-gray-500">ไม่แสดงรายการขายที่มีสัญญาแล้ว {contractedCount} รายการ</p>
       )}
       {selectedIds.length > 0 && (
         <p className="mt-2 text-xs text-primary-600 font-medium">
@@ -346,12 +402,17 @@ function StepTerms({
   onChange,
   errors,
   suggestedPrincipal,
+  preview,
   lateFee,
+  lateFeeUnset,
   defaultLateFeeText,
   onLateFeeChange,
 }: {
+  preview: SchedulePreview;
   /** null when this user can't change the late fee, or the default isn't loaded */
   lateFee: LateFeeForm | null;
+  /** The shop has no default and nobody chose for this contract yet */
+  lateFeeUnset: boolean;
   defaultLateFeeText: string;
   onLateFeeChange: (f: LateFeeForm) => void;
   form: TermsForm;
@@ -363,7 +424,7 @@ function StepTerms({
     onChange({ ...form, [field]: value });
 
   const method = methodOf(form.interest_method);
-  const { data: schedule, error: previewError, loading } = usePreview(previewPath(form));
+  const { data: schedule, error: previewError, loading } = preview;
   const last = schedule?.rows[schedule.rows.length - 1];
 
   return (
@@ -468,6 +529,7 @@ function StepTerms({
             type="number"
             min={1}
             max={120}
+            step={1}
             value={form.num_installments}
             onChange={(e) => set("num_installments", e.target.value)}
             placeholder="12"
@@ -511,7 +573,7 @@ function StepTerms({
         </select>
       </div>
 
-      {previewError && <p className="text-sm text-red-600">{previewError}</p>}
+      {previewError && Object.keys(errors).length === 0 && <p className="text-sm text-red-600">{previewError}</p>}
       {schedule && last && (
         <div
           className={`rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm space-y-1 transition-opacity ${
@@ -540,7 +602,12 @@ function StepTerms({
       )}
 
       {lateFee ? (
-        <LateFeeFields form={lateFee} onChange={onLateFeeChange} exampleAmount={schedule?.monthlyAmount} />
+        <LateFeeFields
+          form={lateFee}
+          unset={lateFeeUnset}
+          onChange={onLateFeeChange}
+          exampleAmount={schedule?.monthlyAmount}
+        />
       ) : (
         <p className="text-sm text-gray-600">ค่าปรับชำระล่าช้า: {defaultLateFeeText}</p>
       )}
@@ -566,18 +633,23 @@ function StepPreview({
   form,
   saleCount,
   downPayment,
+  salesPrincipal,
+  preview,
   lateFeeText,
 }: {
+  preview: SchedulePreview;
   lateFeeText: string;
   customer: Customer;
   form: TermsForm;
   saleCount: number;
   /** Down payment over the linked sales */
   downPayment: number;
+  /** Amount financed over the linked sales */
+  salesPrincipal: number;
 }) {
-  const principal = parseFloat(form.total_principal) || 0;
-  const n = parseInt(form.num_installments) || 0;
-  const { data: schedule, error: previewError } = usePreview(previewPath(form));
+  const principal = toNum(form.total_principal);
+  const n = toNum(form.num_installments);
+  const { data: schedule, error: previewError, loading } = preview;
   const isFlat = form.interest_method === "flat_monthly";
 
   const previewRows = schedule?.rows.slice(0, 6) ?? [];
@@ -649,7 +721,16 @@ function StepPreview({
         </div>
       </div>
 
+      {saleCount > 0 && Math.abs(principal - salesPrincipal) > 1 && (
+        <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 mb-3">
+          ยอดจัดไม่ตรงกับยอดจัดของรายการขาย (สัญญา {formatPrice(principal)} รายการขาย {formatPrice(salesPrincipal)})
+          ตรวจให้แน่ใจก่อนยืนยัน
+        </p>
+      )}
       {previewError && <p className="text-sm text-red-600 mb-3">{previewError}</p>}
+      {!previewError && (loading || !schedule) && (
+        <p className="text-sm text-gray-500 mb-3">กำลังคำนวณตารางค่างวด…</p>
+      )}
       {previewRows.length > 0 && (
         <div>
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
@@ -747,18 +828,23 @@ function NewContractForm({
   // The shop's default; until it loads nothing is sent and the API applies the default itself
   const [lateFee, setLateFee] = useState<LateFeeForm | null>(null);
   const [defaultLateFeeText, setDefaultLateFeeText] = useState("ตามค่าเริ่มต้นของร้าน");
+  // Without a shop default, "no late fee" must be chosen: a contract nobody
+  // decided on can still get the default once the shop sets one
+  const [lateFeeUnset, setLateFeeUnset] = useState(false);
 
   useEffect(() => {
     apiFetch<{ data: { terms: SavedLateFeeTerms | null } }>("/late-fees/default")
       .then((res) => {
         setLateFee(toLateFeeForm(res.data.terms));
-        setDefaultLateFeeText(res.data.terms?.text ?? "ไม่คิด");
+        setLateFeeUnset(res.data.terms === null);
+        setDefaultLateFeeText(res.data.terms?.text ?? LATE_FEE_UNSET_TEXT);
       })
       .catch(() => {});
   }, []);
 
   const editedLateFee = canSetLateFee ? lateFee : null;
   const lateFeeProblem = editedLateFee && lateFeeError(editedLateFee);
+  const preview = usePreview(step >= 3 ? previewPath(terms) : null);
 
   // Load prefilled customer and sale if provided in query params
   useEffect(() => {
@@ -805,8 +891,10 @@ function NewContractForm({
 
   function validateTerms(): boolean {
     const errors: Partial<Record<keyof TermsForm, string>> = {};
-    if (!terms.total_principal || parseFloat(terms.total_principal) <= 0) {
+    if (!(Number(terms.total_principal) > 0)) {
       errors.total_principal = "กรุณากรอกเงินต้นที่ถูกต้อง";
+    } else if (round2(Number(terms.total_principal)) !== Number(terms.total_principal)) {
+      errors.total_principal = "ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง";
     }
     const { maxRate, rateUnit } = methodOf(terms.interest_method);
     const rate = Number(terms.interest_rate);
@@ -817,11 +905,20 @@ function NewContractForm({
     } else if (!/^\d*\.?\d{0,2}$/.test(terms.interest_rate.trim())) {
       errors.interest_rate = "ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง";
     }
-    if (!terms.num_installments || parseInt(terms.num_installments) < 1) {
-      errors.num_installments = "กรุณากรอกจำนวนงวดที่ถูกต้อง";
+    if (!isInstallmentCount(terms.num_installments)) {
+      errors.num_installments = "จำนวนงวดต้องเป็นจำนวนเต็ม 1 ถึง 120";
     }
-    if (!terms.start_date) {
+    const startDate = gregorianDate(terms.start_date);
+    const latest = new Date();
+    latest.setDate(latest.getDate() + MAX_DAYS_AHEAD);
+    if (!startDate) {
       errors.start_date = "กรุณาเลือกวันที่เริ่มสัญญา";
+    } else if (startDate < MIN_START_DATE) {
+      errors.start_date = "วันที่ย้อนหลังเกินกำหนด กรุณาตรวจปี";
+    } else if (startDate > todayLocalISO(latest)) {
+      errors.start_date = `วันที่ล่วงหน้าได้ไม่เกิน ${MAX_DAYS_AHEAD} วัน กรุณาตรวจปี`;
+    } else if (startDate !== terms.start_date) {
+      setTerms({ ...terms, start_date: startDate });
     }
     setTermsErrors(errors);
     return Object.keys(errors).length === 0 && !lateFeeProblem;
@@ -832,9 +929,12 @@ function NewContractForm({
     setStep((s) => s + 1);
   }
 
+  // What the summary shows is what gets saved, so it must have loaded
+  const canConfirm = step === 4 && summaryShown && !submitting && !!preview.data && !preview.loading && !preview.error;
+
   async function handleSubmit() {
     // Only the confirm button under the summary may create the contract
-    if (step !== 4 || !summaryShown || submitting || !customer) return;
+    if (!canConfirm || !customer) return;
     const ok = await confirm({
       title: "สร้างสัญญา?",
       text: "ระบบจะสร้างตารางผ่อนชำระ ดำเนินการต่อหรือไม่?",
@@ -851,13 +951,13 @@ function NewContractForm({
         interest_method: terms.interest_method,
         interest_rate: parseFloat(terms.interest_rate),
         installment_rounding: Number(terms.installment_rounding),
-        num_installments: parseInt(terms.num_installments),
+        num_installments: Number(terms.num_installments),
         start_date: terms.start_date,
         generate_installments: true,
       };
       if (saleIds.length > 0) body.sale_ids = saleIds;
       if (terms.notes.trim()) body.notes = terms.notes.trim();
-      if (editedLateFee) body.late_fee = fromLateFeeForm(editedLateFee);
+      if (editedLateFee && !lateFeeUnset) body.late_fee = fromLateFeeForm(editedLateFee);
 
       const res = await apiFetch<{ data: { id: string } }>("/contracts", {
         method: "POST",
@@ -900,9 +1000,14 @@ function NewContractForm({
           }}
           errors={termsErrors}
           suggestedPrincipal={suggestedPrincipal}
+          preview={preview}
           lateFee={editedLateFee}
+          lateFeeUnset={lateFeeUnset}
           defaultLateFeeText={defaultLateFeeText}
-          onLateFeeChange={setLateFee}
+          onLateFeeChange={(next) => {
+            setLateFee(next);
+            setLateFeeUnset(false);
+          }}
         />
       )}
       {step === 4 && customer && (
@@ -911,7 +1016,9 @@ function NewContractForm({
           form={terms}
           saleCount={saleIds.length}
           downPayment={sumMoney(selectedSales, (s) => s.downPayment)}
-          lateFeeText={editedLateFee ? lateFeeSummary(editedLateFee) : defaultLateFeeText}
+          salesPrincipal={suggestedPrincipal}
+          preview={preview}
+          lateFeeText={editedLateFee && !lateFeeUnset ? lateFeeSummary(editedLateFee) : defaultLateFeeText}
         />
       )}
 
@@ -955,7 +1062,7 @@ function NewContractForm({
             key="confirm"
             type="button"
             onClick={handleSubmit}
-            disabled={submitting || !summaryShown}
+            disabled={!canConfirm}
             className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
           >
             {submitting ? "กำลังสร้าง…" : "ยืนยันสร้างสัญญา"}
@@ -983,31 +1090,39 @@ function ContractsPageContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showNewModal, setShowNewModal] = useState(false);
+  const { hasPermission, hasAction } = useAuth();
+  const canEdit = hasPermission("contracts", "canEdit");
 
   // Auto-open modal when arriving via ?open=new
   useEffect(() => {
-    if (openParam === "new") {
+    if (openParam === "new" && canEdit) {
       setShowNewModal(true);
     }
-  }, [openParam]);
+  }, [openParam, canEdit]);
 
+  const latestFetch = useRef(0);
   const fetchContracts = useCallback(
     async (currentPage: number, status: string, q: string) => {
+      const fetchId = ++latestFetch.current;
       setLoading(true);
       setError(null);
       try {
         const params = new URLSearchParams({ page: String(currentPage), limit: String(PAGE_SIZE) });
         if (status) params.set("status", status);
-        if (q) params.set("q", q);
+        if (q.trim()) params.set("q", q.trim());
         const res = await apiFetch<{ data: ContractListItem[]; total: number; page: number }>(
           `/contracts?${params}`
         );
+        // An answer to an earlier search must not replace a newer one
+        if (fetchId !== latestFetch.current) return;
         setContracts(res.data);
         setTotal(res.total);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลสัญญาได้");
+        if (fetchId === latestFetch.current) {
+          setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลสัญญาได้");
+        }
       } finally {
-        setLoading(false);
+        if (fetchId === latestFetch.current) setLoading(false);
       }
     },
     []
@@ -1046,18 +1161,22 @@ function ContractsPageContent() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Link
-              href="/contracts/import"
-              className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              นำเข้าสัญญาเดิม
-            </Link>
-            <button
-              onClick={() => setShowNewModal(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-            >
-              <span>+</span> สร้างสัญญา
-            </button>
+            {(canEdit || hasAction("contracts", "import")) && (
+              <Link
+                href="/contracts/import"
+                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                {hasAction("contracts", "import") ? "นำเข้าสัญญาเดิม" : "เติมข้อมูลสัญญาเดิม"}
+              </Link>
+            )}
+            {canEdit && (
+              <button
+                onClick={() => setShowNewModal(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+              >
+                <span>+</span> สร้างสัญญา
+              </button>
+            )}
           </div>
         </div>
 
@@ -1082,10 +1201,10 @@ function ContractsPageContent() {
         <div className="mb-6">
           <input
             type="text"
-            placeholder="ค้นหาเลขที่สัญญา…"
+            placeholder="ค้นหาเลขที่สัญญา ชื่อ หรือเบอร์โทร…"
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
-            className="rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 w-56"
+            className="rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 w-72"
           />
         </div>
 
@@ -1125,12 +1244,14 @@ function ContractsPageContent() {
                   <tr>
                     <td colSpan={7} className="px-5 py-12 text-center text-sm text-gray-400">
                       ไม่พบสัญญา{" "}
-                      <button
-                        onClick={() => setShowNewModal(true)}
-                        className="text-primary-600 hover:underline"
-                      >
-                        สร้างสัญญาใหม่?
-                      </button>
+                      {canEdit && (
+                        <button
+                          onClick={() => setShowNewModal(true)}
+                          className="text-primary-600 hover:underline"
+                        >
+                          สร้างสัญญาใหม่?
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ) : (

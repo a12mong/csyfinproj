@@ -99,11 +99,14 @@ export default function LateFeeFields({
   form,
   onChange,
   exampleAmount = EXAMPLE_AMOUNT,
+  unset = false,
 }: {
   form: LateFeeForm;
   onChange: (form: LateFeeForm) => void;
   /** Installment amount the worked example uses */
   exampleAmount?: number;
+  /** Nobody has chosen yet: no type is shown as picked, and picking "none" counts as a choice */
+  unset?: boolean;
 }) {
   const set = (patch: Partial<LateFeeForm>) => onChange({ ...form, ...patch });
   const error = lateFeeError(form);
@@ -136,14 +139,14 @@ export default function LateFeeFields({
           <button
             key={t.value}
             type="button"
-            aria-pressed={form.type === t.value}
+            aria-pressed={!unset && form.type === t.value}
             onClick={() =>
-              t.value !== form.type &&
+              (unset || t.value !== form.type) &&
               // The number means something else in the other unit, so it is cleared
               set({ type: t.value, value: "", period: t.value === "fixed" ? "day" : "year" })
             }
             className={`rounded-lg border px-2 py-2 text-sm font-medium transition-colors ${
-              form.type === t.value
+              !unset && form.type === t.value
                 ? "border-primary-500 bg-primary-50 text-primary-700"
                 : "border-gray-200 text-gray-600 hover:border-gray-300"
             }`}
@@ -152,6 +155,12 @@ export default function LateFeeFields({
           </button>
         ))}
       </div>
+
+      {unset && (
+        <p className="text-xs text-gray-500">
+          ร้านยังไม่ได้ตั้งค่าปรับเริ่มต้น ถ้าไม่เลือก ร้านยังใส่ค่าปรับให้สัญญานี้ภายหลังได้
+        </p>
+      )}
 
       {form.type !== "none" && (
         <>
