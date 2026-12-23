@@ -2,6 +2,11 @@ import { prisma } from "../../lib/prisma.js";
 import type { CreatePaymentInput, VerifyPaymentInput, ListPaymentsQuery } from "./payments.schemas.js";
 import { createTaxInvoice } from "./invoices.service.js";
 import { sendPaymentConfirmation } from "../notifications/notifications.service.js";
+import {
+  assessContract,
+  completeContractIfSettled,
+  reopenContract,
+} from "../late-fees/late-fees.service.js";
 
 export async function listPayments(query: ListPaymentsQuery) {
   const { installment_id, contract_id, contract_number, sale_id, payment_channel, verified, date, page, limit } = query;
@@ -119,6 +124,10 @@ export async function recordPayment(input: CreatePaymentInput) {
     }
     contractId = inst.contractId ?? undefined;
   }
+  const lateFeeAmount = Math.round((input.late_fee_amount ?? 0) * 100) / 100;
+  if (lateFeeAmount > 0 && !contractId) {
+    throw Object.assign(new Error("Late fees can only be paid on a contract"), { statusCode: 400 });
+  }
 
   if (!contractId && !targetInstallmentId) {
     throw Object.assign(
@@ -156,7 +165,7 @@ export async function recordPayment(input: CreatePaymentInput) {
         orderBy: { dueDate: "asc" },
       });
 
-      if (openInstallments.length === 0) {
+      if (openInstallments.length === 0 && input.amount > 0) {
         throw Object.assign(
           new Error("No open installments found for this contract"),
           { statusCode: 422 }
@@ -252,26 +261,40 @@ export async function recordPayment(input: CreatePaymentInput) {
         }
       }
 
-      // ปิดสัญญาอัตโนมัติเมื่อไม่มีงวดค้างชำระเหลือ (ผ่อนครบ = ปิดสัญญา + ปิดรายการขาย)
-      const openLeft = await tx.installment.count({
-        where: {
-          contractId,
-          status: { in: ["pending", "overdue", "partially_paid"] },
-        },
-      });
-      if (openLeft === 0) {
-        await tx.contract.update({
-          where: { id: contractId },
-          data: { status: "completed" },
-        });
-        await tx.sale.updateMany({
-          where: {
-            contractSales: { some: { contractId } },
-            paymentMethod: "installment",
-          },
-          data: { status: "completed" },
-        });
+      if (lateFeeAmount > 0) {
+        const { lines, outstanding } = await assessContract(tx, contractId, paymentDate);
+        if (lateFeeAmount > outstanding) {
+          throw Object.assign(
+            new Error(`ค่าปรับที่ค้าง ณ วันที่ชำระมี ${outstanding.toFixed(2)} บาท รับเกินจากนี้ไม่ได้`),
+            { statusCode: 400 }
+          );
+        }
+        let left = lateFeeAmount;
+        for (const line of lines) {
+          if (left <= 0) break;
+          const applied = Math.min(left, line.outstanding);
+          if (applied <= 0) continue;
+          left = round2(left - applied);
+          paymentsCreated.push(
+            await tx.payment.create({
+              data: {
+                installmentId: line.installment_id,
+                contractId,
+                amount: applied,
+                paymentDate,
+                paymentChannel: input.payment_channel ?? "cash",
+                slipImageUrl: input.slip_image,
+                notes: input.notes,
+                verified: false,
+                isLateFee: true,
+              },
+            })
+          );
+        }
       }
+
+      // ปิดสัญญาอัตโนมัติเมื่อไม่มีงวดค้างชำระและค่าปรับเหลือ (ผ่อนครบ = ปิดสัญญา + ปิดรายการขาย)
+      await completeContractIfSettled(tx, contractId);
 
       return paymentsCreated[0];
     } else {
@@ -348,20 +371,6 @@ function installmentStatusFor(paid: number, due: number) {
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
-/** Close the contract (and its installment sales) once nothing is left open. */
-async function completeContractIfSettled(tx: Tx, contractId: string) {
-  const openLeft = await tx.installment.count({
-    where: { contractId, status: { in: ["pending", "overdue", "partially_paid"] } },
-  });
-  if (openLeft === 0) {
-    await tx.contract.update({ where: { id: contractId }, data: { status: "completed" } });
-    await tx.sale.updateMany({
-      where: { contractSales: { some: { contractId } }, paymentMethod: "installment" },
-      data: { status: "completed" },
-    });
-  }
-}
-
 /**
  * Take a rejected payment's amount back off its installment, and reopen the
  * contract / sale that the payment had closed.
@@ -380,20 +389,7 @@ async function reverseInstallmentPayment(tx: Tx, installmentId: string, amount: 
   if (status === "paid") return;
 
   if (inst.contractId) {
-    const reopened = await tx.contract.updateMany({
-      where: { id: inst.contractId, status: "completed" },
-      data: { status: "active" },
-    });
-    if (reopened.count > 0) {
-      await tx.sale.updateMany({
-        where: {
-          contractSales: { some: { contractId: inst.contractId } },
-          paymentMethod: "installment",
-          status: "completed",
-        },
-        data: { status: "active" },
-      });
-    }
+    await reopenContract(tx, inst.contractId);
   } else if (inst.saleId) {
     await tx.sale.updateMany({
       where: { id: inst.saleId, status: "completed" },
@@ -465,7 +461,10 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
       }
 
       const amount = Number(payment.amount);
-      if (payment.installmentId && amount > 0) {
+      if (payment.isLateFee) {
+        // The installment never counted this money; only a contract it closed changes
+        if (payment.contractId) await reopenContract(tx, payment.contractId);
+      } else if (payment.installmentId && amount > 0) {
         await reverseInstallmentPayment(tx, payment.installmentId, amount);
       }
 
@@ -541,6 +540,9 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
 
     const updated = await tx.payment.findUniqueOrThrow({ where: { id } });
 
+    // A late fee is a penalty, not part of the price: no tax invoice for it
+    if (payment.isLateFee) return updated;
+
     // Determine invoice type
     let invoiceType: "motorcycle" | "commission" | "installment" | "addon" | "down_payment" = "installment";
     let sale = payment.sale || payment.installment?.sale;
@@ -604,6 +606,9 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
 
     return updated;
   });
+
+  // The confirmation is worded as a tax invoice, so it doesn't fit a late fee
+  if (payment.isLateFee) return { data: result };
 
   try {
     await sendPaymentConfirmation(id);

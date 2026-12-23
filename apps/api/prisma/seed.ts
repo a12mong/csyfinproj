@@ -159,6 +159,7 @@ async function main() {
   staffPerms["inventory.view_selling_price"] = true;
   staffPerms["customers.view_pii"] = false;
   staffPerms["contracts.edit_schedule"] = false;
+  staffPerms["contracts.late_fee"] = false;
   staffPerms["contracts.import"] = false;
   staffPerms["finance.send_reminder"] = true;
   staffPerms["payments.approve_payment"] = true;
@@ -172,6 +173,7 @@ async function main() {
   viewerPerms["inventory.view_selling_price"] = true;
   viewerPerms["customers.view_pii"] = false;
   viewerPerms["contracts.edit_schedule"] = false;
+  viewerPerms["contracts.late_fee"] = false;
   viewerPerms["contracts.import"] = false;
   viewerPerms["finance.send_reminder"] = false;
   viewerPerms["payments.approve_payment"] = false;

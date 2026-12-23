@@ -63,6 +63,8 @@ export interface UpcomingDueItem {
   installment_number: number;
   due_date: string;
   remaining: number;
+  /** Late fee owed on this installment as of today */
+  late_fee: number;
   status: string;
   bucket: "overdue" | "today" | "upcoming";
   contract_id: string | null;

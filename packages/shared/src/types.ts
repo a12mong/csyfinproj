@@ -120,6 +120,8 @@ export interface Payment {
   rejectedAt?: string | null;
   lineMessageId?: string;
   notes?: string | null;
+  /** Pays a late fee, not the installment */
+  isLateFee?: boolean;
   contract?: { id: string; contractNumber: string; customer?: { id: string; name: string } } | null;
 }
 
@@ -269,6 +271,8 @@ export interface ContractPayment {
   paymentChannel: "cash" | "bank_transfer" | "line";
   slipImageUrl?: string | null;
   notes?: string | null;
+  /** Pays a late fee, not the installment */
+  isLateFee?: boolean;
   verified: boolean;
   verifiedBy?: { id: string; name: string } | null;
 }
@@ -305,4 +309,44 @@ export interface ContractDetail extends Contract {
   contractParties: ContractParty[];
   /** Why the schedule can no longer be edited; null while it still can */
   scheduleLockReason?: string | null;
+}
+
+// ─── Late fees ────────────────────────────────────────────────────────────────
+
+export interface LateFeeTerms {
+  /** percent of the overdue amount, or a fixed number of baht */
+  type: "percent" | "fixed";
+  value: number;
+  /** once = one time per late installment */
+  period: "day" | "month" | "year" | "once";
+  grace_days: number;
+  /** Ceiling in % per year of the overdue amount; null = none */
+  cap_rate: number | null;
+  round_down: boolean;
+}
+
+/** The terms as the API returns them, with their wording */
+export type SavedLateFeeTerms = LateFeeTerms & { text: string };
+
+export interface LateFeeLine {
+  installment_id: string;
+  installment_number: number;
+  due_date: string;
+  days_late: number;
+  fee: number;
+  paid: number;
+  waived: number;
+  outstanding: number;
+  /** The ceiling lowered this fee */
+  capped: boolean;
+}
+
+/** Response of GET /late-fees/contracts/:id */
+export interface ContractLateFees {
+  as_of: string;
+  terms: SavedLateFeeTerms | null;
+  /** First due date that is charged; null = all */
+  from: string | null;
+  lines: LateFeeLine[];
+  outstanding: number;
 }

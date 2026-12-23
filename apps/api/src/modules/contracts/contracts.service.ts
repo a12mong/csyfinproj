@@ -13,6 +13,8 @@ import {
   type Schedule,
 } from "./installment-schedule.js";
 import { scheduleLockReason, termsOf } from "./schedule-edit.service.js";
+import { defaultLateFeeTerms, lateFeeColumns } from "../late-fees/late-fees.service.js";
+import { toTerms } from "../late-fees/late-fees.schemas.js";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Db = typeof prisma | Tx;
@@ -168,6 +170,8 @@ async function writeContract(
 ) {
   const { linkedSales, installmentSale, resolvedPrincipal, roundTo, schedule } = ctx;
   const contractNumber = await generateContractNumber(tx);
+  const lateFee =
+    input.late_fee === undefined ? await defaultLateFeeTerms(tx) : input.late_fee && toTerms(input.late_fee);
 
   const contract = await tx.contract.create({
     data: {
@@ -180,6 +184,7 @@ async function writeContract(
       interestMethod: input.interest_method,
       interestRate: input.interest_rate,
       installmentRounding: roundTo,
+      ...lateFeeColumns(lateFee, null),
       startDate: new Date(input.start_date),
       status: "active",
       notes: input.notes ?? null,

@@ -5,6 +5,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
+import LateFeeFields, {
+  lateFeeSummary,
+  fromLateFeeForm,
+  lateFeeError,
+  toLateFeeForm,
+  type LateFeeForm,
+} from "@/components/LateFeeFields";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, confirm } from "@/lib/swal";
 import { usePreview } from "@/lib/usePreview";
@@ -16,6 +24,7 @@ import type {
   ContractListItem,
   InterestMethod,
   PaginatedResponse,
+  SavedLateFeeTerms,
 } from "@csyfinproj/shared";
 
 // ─── Customer type badge ──────────────────────────────────────────────────────
@@ -337,7 +346,14 @@ function StepTerms({
   onChange,
   errors,
   suggestedPrincipal,
+  lateFee,
+  defaultLateFeeText,
+  onLateFeeChange,
 }: {
+  /** null when this user can't change the late fee, or the default isn't loaded */
+  lateFee: LateFeeForm | null;
+  defaultLateFeeText: string;
+  onLateFeeChange: (f: LateFeeForm) => void;
   form: TermsForm;
   onChange: (f: TermsForm) => void;
   errors: Partial<Record<keyof TermsForm, string>>;
@@ -523,6 +539,12 @@ function StepTerms({
         </div>
       )}
 
+      {lateFee ? (
+        <LateFeeFields form={lateFee} onChange={onLateFeeChange} exampleAmount={schedule?.monthlyAmount} />
+      ) : (
+        <p className="text-sm text-gray-600">ค่าปรับชำระล่าช้า: {defaultLateFeeText}</p>
+      )}
+
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">หมายเหตุ</label>
         <textarea
@@ -544,7 +566,9 @@ function StepPreview({
   form,
   saleCount,
   downPayment,
+  lateFeeText,
 }: {
+  lateFeeText: string;
   customer: Customer;
   form: TermsForm;
   saleCount: number;
@@ -611,6 +635,10 @@ function StepPreview({
             <span className="font-medium">
               {form.start_date ? formatDate(form.start_date) : "—"}
             </span>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-gray-500 shrink-0">ค่าปรับชำระล่าช้า</span>
+            <span className="font-medium text-right">{lateFeeText}</span>
           </div>
           {saleCount > 0 && (
             <div className="flex justify-between">
@@ -714,6 +742,23 @@ function NewContractForm({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const summaryShown = useSummaryShown(step === 4);
+  const { hasAction } = useAuth();
+  const canSetLateFee = hasAction("contracts", "late_fee");
+  // The shop's default; until it loads nothing is sent and the API applies the default itself
+  const [lateFee, setLateFee] = useState<LateFeeForm | null>(null);
+  const [defaultLateFeeText, setDefaultLateFeeText] = useState("ตามค่าเริ่มต้นของร้าน");
+
+  useEffect(() => {
+    apiFetch<{ data: { terms: SavedLateFeeTerms | null } }>("/late-fees/default")
+      .then((res) => {
+        setLateFee(toLateFeeForm(res.data.terms));
+        setDefaultLateFeeText(res.data.terms?.text ?? "ไม่คิด");
+      })
+      .catch(() => {});
+  }, []);
+
+  const editedLateFee = canSetLateFee ? lateFee : null;
+  const lateFeeProblem = editedLateFee && lateFeeError(editedLateFee);
 
   // Load prefilled customer and sale if provided in query params
   useEffect(() => {
@@ -779,7 +824,7 @@ function NewContractForm({
       errors.start_date = "กรุณาเลือกวันที่เริ่มสัญญา";
     }
     setTermsErrors(errors);
-    return Object.keys(errors).length === 0;
+    return Object.keys(errors).length === 0 && !lateFeeProblem;
   }
 
   function handleNext() {
@@ -812,6 +857,7 @@ function NewContractForm({
       };
       if (saleIds.length > 0) body.sale_ids = saleIds;
       if (terms.notes.trim()) body.notes = terms.notes.trim();
+      if (editedLateFee) body.late_fee = fromLateFeeForm(editedLateFee);
 
       const res = await apiFetch<{ data: { id: string } }>("/contracts", {
         method: "POST",
@@ -854,6 +900,9 @@ function NewContractForm({
           }}
           errors={termsErrors}
           suggestedPrincipal={suggestedPrincipal}
+          lateFee={editedLateFee}
+          defaultLateFeeText={defaultLateFeeText}
+          onLateFeeChange={setLateFee}
         />
       )}
       {step === 4 && customer && (
@@ -862,6 +911,7 @@ function NewContractForm({
           form={terms}
           saleCount={saleIds.length}
           downPayment={sumMoney(selectedSales, (s) => s.downPayment)}
+          lateFeeText={editedLateFee ? lateFeeSummary(editedLateFee) : defaultLateFeeText}
         />
       )}
 

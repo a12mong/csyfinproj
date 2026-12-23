@@ -2,6 +2,8 @@ import { Router, type IRouter } from "express";
 import { prisma } from "../../lib/prisma.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
 import { sendInstallmentReminder } from "../notifications/notifications.service.js";
+import { assessInstallment, lateFeeInclude } from "../late-fees/late-fees.service.js";
+import { todayInBangkok } from "../contracts/installment-schedule.js";
 import {
   createNotificationBatch,
   processNotificationBatch,
@@ -182,13 +184,16 @@ financeRouter.get("/daily-summary", requirePermission("finance", "view"), async 
     });
 
     const totalCollected = paymentsReceived.reduce((sum, p) => sum + Number(p.amount), 0);
+    // Money in the till, but it doesn't pay for any of the installments expected today
+    const lateFeesCollected = paymentsReceived.reduce((sum, p) => (p.isLateFee ? sum + Number(p.amount) : sum), 0);
 
     res.json({
       data: {
         date: startOfDay.toISOString().slice(0, 10),
         total_expected: totalExpected,
         total_collected: totalCollected,
-        remaining_outstanding: Math.max(0, totalExpected - totalCollected),
+        late_fees_collected: lateFeesCollected,
+        remaining_outstanding: Math.max(0, totalExpected - (totalCollected - lateFeesCollected)),
         expected_items: dueInstallments.map((i) => ({
           installment_id: i.id,
           installment_number: i.installmentNumber,
@@ -205,6 +210,7 @@ financeRouter.get("/daily-summary", requirePermission("finance", "view"), async 
           amount: Number(p.amount),
           channel: p.paymentChannel,
           verified: p.verified,
+          is_late_fee: p.isLateFee,
         })),
       },
     });
@@ -275,10 +281,9 @@ financeRouter.get("/upcoming-due", requirePermission("finance", "view"), async (
         status: { in: ["pending", "partially_paid", "overdue"] },
       },
       include: {
+        ...lateFeeInclude,
         contract: {
-          select: {
-            id: true,
-            contractNumber: true,
+          include: {
             customer: {
               select: { id: true, name: true, phone: true, lineId: true, isLineLinked: true },
             },
@@ -296,6 +301,7 @@ financeRouter.get("/upcoming-due", requirePermission("finance", "view"), async (
       orderBy: { dueDate: "asc" },
     });
 
+    const today = todayInBangkok();
     const items = installments.map((inst) => {
       const due = new Date(inst.dueDate);
       const bucket = due < startOfToday ? "overdue" : due <= endOfToday ? "today" : "upcoming";
@@ -305,6 +311,7 @@ financeRouter.get("/upcoming-due", requirePermission("finance", "view"), async (
         installment_number: inst.installmentNumber,
         due_date: inst.dueDate,
         remaining: Number(inst.amountDue) - Number(inst.amountPaid),
+        late_fee: inst.contract ? assessInstallment(inst.contract, inst, today).outstanding : 0,
         status: inst.status,
         bucket,
         contract_id: inst.contract?.id ?? null,

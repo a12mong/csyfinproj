@@ -271,6 +271,11 @@ export default function DueTab({
                     <td className="px-4 py-3 text-gray-700">{formatDate(item.due_date)}</td>
                     <td className="px-4 py-3 text-right font-semibold text-gray-900">
                       {formatPrice(item.remaining)}
+                      {item.late_fee > 0 && (
+                        <span className="block text-[11px] font-medium text-red-600">
+                          ค่าปรับ {formatPrice(item.late_fee)}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span

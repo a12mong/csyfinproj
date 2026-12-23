@@ -7,11 +7,13 @@ import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError, promptAmount } from "@/lib/swal";
 import { useAuth } from "@/contexts/AuthContext";
+import { usePreview } from "@/lib/usePreview";
 import type {
   Installment,
   Payment,
   PaginatedResponse,
   Contract,
+  ContractLateFees,
   Customer,
 } from "@csyfinproj/shared";
 
@@ -48,7 +50,7 @@ interface InstallmentWithRefs extends Installment {
 }
 type VerifiedFilter = "all" | "pending" | "verified";
 
-import { formatPrice, formatDate, TH, isAdvancePartial, todayLocalISO, sumMoney, outstanding } from "@/lib/format";
+import { formatPrice, formatDate, TH, isAdvancePartial, todayLocalISO, sumMoney, outstanding, round2, toNum } from "@/lib/format";
 
 const STATUS_STYLES: Record<string, string> = {
   pending: "bg-yellow-50 text-yellow-700",
@@ -121,6 +123,30 @@ function PaymentsContent() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
   const [paymentChannel, setPaymentChannel] = useState<"cash" | "bank_transfer" | "line">("cash");
+
+  // --- Late fee owed on the chosen contract, as of the payment date ---
+  const [lateFeeAmount, setLateFeeAmount] = useState("");
+  // Bumped after saving, so the same contract is asked about again
+  const [lateFeeVersion, setLateFeeVersion] = useState(0);
+  const payContractId =
+    refType === "customer"
+      ? custContractId
+      : refType === "installment"
+        ? installments.find((i) => i.id === installmentId)?.contractId
+        : refType === "contract"
+          ? foundContract?.id
+          : saleContract?.id;
+  const lateFees = usePreview<ContractLateFees>(
+    payContractId && paymentDate
+      ? `/late-fees/contracts/${payContractId}?as_of=${paymentDate}&v=${lateFeeVersion}`
+      : null
+  );
+  const owedLateFees = lateFees.loading ? null : lateFees.data;
+  const owedLateFee = owedLateFees?.outstanding ?? 0;
+  useEffect(() => {
+    setLateFeeAmount(owedLateFee > 0 ? String(owedLateFee) : "");
+  }, [owedLateFees, owedLateFee]);
+  const lateFeeToPay = owedLateFee > 0 ? toNum(lateFeeAmount) : 0;
 
   // --- Payments Ledger ---
   const [payments, setPayments] = useState<PaymentWithInstallment[]>([]);
@@ -222,6 +248,7 @@ function PaymentsContent() {
     setCustInstallmentsLoading(true);
     setCustInstallments([]);
     setCustInstallmentId("");
+    setAmount("");
     try {
       const res = await apiFetch<PaginatedResponse<Installment>>(
         `/installments?contract_id=${contractId}&open=true&limit=100`
@@ -372,7 +399,8 @@ function PaymentsContent() {
     setSubmitSuccess(null);
 
     const formData = new FormData();
-    formData.append("amount", amount);
+    formData.append("amount", amount || "0");
+    if (lateFeeToPay > 0) formData.append("late_fee_amount", String(lateFeeToPay));
     formData.append("payment_date", paymentDate);
     formData.append("payment_channel", paymentChannel);
     if (notes) formData.append("notes", notes);
@@ -413,8 +441,12 @@ function PaymentsContent() {
       }
     }
 
-    if (!amount || !paymentDate) {
+    if (!(toNum(amount) > 0 || lateFeeToPay > 0) || !paymentDate) {
       setSubmitError("กรุณาระบุจำนวนเงินและวันที่");
+      return;
+    }
+    if (lateFeeToPay > owedLateFee) {
+      setSubmitError(`ค่าปรับที่ค้างมี ${formatPrice(owedLateFee)} รับเกินจากนี้ไม่ได้`);
       return;
     }
 
@@ -434,6 +466,7 @@ function PaymentsContent() {
       toastSuccess("บันทึกการรับชำระเรียบร้อยแล้ว");
       setSubmitSuccess("บันทึกการรับชำระเรียบร้อยแล้ว");
       resetForm();
+      setLateFeeVersion((v) => v + 1);
       fetchPayments(filterVerified, ledgerDate);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to record payment";
@@ -444,7 +477,12 @@ function PaymentsContent() {
     }
   }
 
-  async function handleVerify(paymentId: string, verified: boolean, currentAmount?: unknown) {
+  async function handleVerify(
+    paymentId: string,
+    verified: boolean,
+    currentAmount?: unknown,
+    isLateFee = false
+  ) {
     // Slips that came in through LINE have no amount yet — staff read it off the slip
     let amount: number | undefined;
     if (verified && Number(currentAmount) === 0) {
@@ -460,7 +498,9 @@ function PaymentsContent() {
     const confirmed = await confirm({
       title: verified ? "อนุมัติการชำระ?" : "ปฏิเสธการชำระ?",
       text: verified
-        ? "ระบบจะยืนยันการชำระและออกใบกำกับภาษีอัตโนมัติ"
+        ? isLateFee
+          ? "ระบบจะยืนยันการรับค่าปรับ และไม่ออกใบกำกับภาษี"
+          : "ระบบจะยืนยันการชำระและออกใบกำกับภาษีอัตโนมัติ"
         : "ระบบจะปฏิเสธสลิปการชำระนี้",
       confirmText: verified ? "อนุมัติ" : "ปฏิเสธ",
       icon: verified ? "question" : "warning",
@@ -473,7 +513,10 @@ function PaymentsContent() {
         method: "PATCH",
         body: JSON.stringify(amount !== undefined ? { verified, amount } : { verified }),
       });
-      toastSuccess(verified ? "อนุมัติและออกใบกำกับภาษีแล้ว" : "ปฏิเสธการชำระแล้ว");
+      toastSuccess(
+        !verified ? "ปฏิเสธการชำระแล้ว" : isLateFee ? "อนุมัติค่าปรับแล้ว" : "อนุมัติและออกใบกำกับภาษีแล้ว"
+      );
+      setLateFeeVersion((v) => v + 1);
       fetchPayments(filterVerified, ledgerDate);
     } catch (err) {
       const msg = err instanceof Error ? err.message : `Failed to ${verified ? "approve" : "reject"} payment`;
@@ -919,11 +962,11 @@ function PaymentsContent() {
             {/* Amount */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                จำนวนเงิน (บาท) <span className="text-red-500">*</span>
+                จำนวนเงินค่างวด (บาท) <span className="text-red-500">*</span>
               </label>
               <input
                 type="number"
-                min="1"
+                min="0"
                 step="0.01"
                 placeholder="0"
                 value={amount}
@@ -931,6 +974,39 @@ function PaymentsContent() {
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
               />
             </div>
+
+            {/* Late fee, only when this contract owes one on the payment date */}
+            {lateFees.error && payContractId && (
+              <p className="text-xs text-red-600">ตรวจค่าปรับไม่ได้: {lateFees.error}</p>
+            )}
+            {owedLateFees && owedLateFee > 0 && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 space-y-2">
+                <label htmlFor="late-fee-amount" className="block text-sm font-medium text-red-800">
+                  ค่าปรับที่รับครั้งนี้ (บาท)
+                </label>
+                <input
+                  id="late-fee-amount"
+                  type="number"
+                  min="0"
+                  max={owedLateFee}
+                  step="0.01"
+                  value={lateFeeAmount}
+                  onChange={(e) => setLateFeeAmount(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                />
+                <p className="text-xs text-red-700">
+                  ค้างถึงวันที่ชำระ {formatPrice(owedLateFee)}:{" "}
+                  {owedLateFees.lines
+                    .filter((l) => l.outstanding > 0)
+                    .map((l) => `งวดที่ ${l.installment_number} ช้า ${l.days_late} วัน ${formatPrice(l.outstanding)}`)
+                    .join(" · ")}{" "}
+                  ถ้ายังไม่รับ ใส่ 0 แล้วยอดจะค้างไว้
+                </p>
+                <p className="text-sm font-semibold text-gray-900">
+                  รวมรับเงิน {formatPrice(round2(toNum(amount) + lateFeeToPay))}
+                </p>
+              </div>
+            )}
 
             {/* Payment Date */}
             <div>
@@ -1045,7 +1121,7 @@ function PaymentsContent() {
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || lateFees.loading}
               className="w-full py-2.5 px-4 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
             >
               {submitting ? "กำลังบันทึก…" : "บันทึกการรับชำระ"}
@@ -1129,6 +1205,11 @@ function PaymentsContent() {
                           <p className="text-sm font-bold text-gray-950 font-mono">
                             {formatPrice(payment.amount)}
                           </p>
+                          {payment.isLateFee && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-50 text-red-700">
+                              ค่าปรับ
+                            </span>
+                          )}
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                               payment.verified
@@ -1204,14 +1285,14 @@ function PaymentsContent() {
                       {!payment.verified && !payment.rejectedAt && canApprove && (
                         <div className="flex gap-2 shrink-0 self-start">
                           <button
-                            onClick={() => handleVerify(payment.id, true, payment.amount)}
+                            onClick={() => handleVerify(payment.id, true, payment.amount, payment.isLateFee)}
                             disabled={verifyingId === payment.id}
                             className="px-3 py-1.5 text-xs font-semibold rounded-md bg-green-50 text-green-700 hover:bg-green-100 disabled:opacity-50 transition-colors border border-green-200 shadow-sm"
                           >
                             อนุมัติ
                           </button>
                           <button
-                            onClick={() => handleVerify(payment.id, false)}
+                            onClick={() => handleVerify(payment.id, false, payment.amount, payment.isLateFee)}
                             disabled={verifyingId === payment.id}
                             className="px-3 py-1.5 text-xs font-semibold rounded-md bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-50 transition-colors border border-red-200 shadow-sm"
                           >

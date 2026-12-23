@@ -42,6 +42,7 @@ const ACTION_LABELS: Record<string, string> = {
   edit_schedule: "แก้ตารางค่างวด",
   send_reminder: "ส่งแจ้งเตือน",
   import: "นำเข้าสัญญาจาก Excel",
+  late_fee: "ตั้งและยกเว้นค่าปรับ",
   approve_payment: "อนุมัติ/ปฏิเสธการชำระ",
 };
 
@@ -190,6 +191,8 @@ export default function RolesSettingsPage() {
     "view_selling_price",
     "view_pii",
     "edit_schedule",
+    "import",
+    "late_fee",
     "send_reminder",
     "approve_payment",
   ]);
