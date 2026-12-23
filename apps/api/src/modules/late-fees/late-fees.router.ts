@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import type { z } from "zod";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import { sendError } from "../../lib/http-error.js";
 import { computeLateFee, describeLateFee } from "./late-fee.js";
 import {
   applyDefaultSchema,
@@ -41,8 +42,7 @@ function handle<S extends z.ZodTypeAny>(
     try {
       res.json(await run(parsed.data, req));
     } catch (err: unknown) {
-      const e = err as { statusCode?: number; message?: string };
-      res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+      sendError(res, err);
     }
   };
 }

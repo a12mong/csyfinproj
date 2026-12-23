@@ -1,8 +1,12 @@
 import type { Contract, Prisma } from "@prisma/client";
+import { todayInBangkok } from "../../lib/dates.js";
+import { httpError } from "../../lib/http-error.js";
+import { lockContract, type Tx } from "../../lib/locks.js";
 import { prisma } from "../../lib/prisma.js";
-import { todayInBangkok } from "../contracts/installment-schedule.js";
+import { LIVE_CONTRACT_STATUSES, OPEN_INSTALLMENT_STATUSES } from "../../lib/sale-receivables.js";
 import {
   LEGAL_CAP_RATE,
+  applyFeeCredit,
   computeLateFee,
   describeLateFee,
   round2,
@@ -10,12 +14,7 @@ import {
 } from "./late-fee.js";
 import { lateFeeTermsSchema, toTerms, type LateFeeTermsInput } from "./late-fees.schemas.js";
 
-type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Db = typeof prisma | Tx;
-
-const fail = (message: string, statusCode: number) => Object.assign(new Error(message), { statusCode });
-
-const OPEN_STATUSES = ["pending", "overdue", "partially_paid"] as const;
 
 // ─── Terms ────────────────────────────────────────────────────────────────────
 
@@ -44,11 +43,15 @@ export function lateFeeTermsOf(c: TermColumns): LateFeeTerms | null {
   };
 }
 
-/** Contract columns for the given terms. */
-export function lateFeeColumns(terms: LateFeeTerms | null, from: Date | null) {
+/**
+ * Contract columns for the given terms. `decidedNone` marks a contract that was
+ * deliberately given no fee (value 0 without a type), so that it is told apart
+ * from one that never had terms (both null).
+ */
+export function lateFeeColumns(terms: LateFeeTerms | null, from: Date | null, decidedNone = false) {
   return {
     lateFeeType: terms?.type ?? null,
-    lateFeeValue: terms?.value ?? null,
+    lateFeeValue: terms?.value ?? (decidedNone ? 0 : null),
     lateFeePeriod: terms?.period ?? null,
     lateFeeGraceDays: terms?.graceDays ?? 0,
     lateFeeCapRate: terms?.capRate ?? null,
@@ -83,7 +86,8 @@ export async function defaultLateFeeTerms(db: Db = prisma): Promise<LateFeeTerms
   }
 }
 
-const withoutTerms: Prisma.ContractWhereInput = { status: "active", lateFeeType: null };
+// Terms never set. Contracts decided to have no fee keep a value of 0
+const withoutTerms: Prisma.ContractWhereInput = { status: "active", lateFeeType: null, lateFeeValue: null };
 
 export async function getDefault() {
   const [terms, contractsWithout] = await Promise.all([
@@ -106,7 +110,7 @@ export async function saveDefault(terms: LateFeeTermsInput | null) {
 /** Put the default terms on every running contract that has none. */
 export async function applyDefaultToContracts(from: Date) {
   const terms = await defaultLateFeeTerms();
-  if (!terms) throw fail("ยังไม่ได้ตั้งค่าปรับเริ่มต้น", 409);
+  if (!terms) throw httpError(409, "ยังไม่ได้ตั้งค่าปรับเริ่มต้น");
   const { count } = await prisma.contract.updateMany({
     where: withoutTerms,
     data: lateFeeColumns(terms, from),
@@ -117,10 +121,10 @@ export async function applyDefaultToContracts(from: Date) {
 export async function saveContractTerms(id: string, terms: LateFeeTermsInput | null, from: Date | null) {
   await prisma.$transaction(async (tx) => {
     const contract = await lockContract(tx, id);
-    if (contract.status !== "active" && contract.status !== "defaulted") {
-      throw fail("ตั้งค่าปรับได้เฉพาะสัญญาที่ยังไม่ปิด", 409);
+    if (!LIVE_CONTRACT_STATUSES.includes(contract.status)) {
+      throw httpError(409, "ตั้งค่าปรับได้เฉพาะสัญญาที่ยังไม่ปิด");
     }
-    await tx.contract.update({ where: { id }, data: lateFeeColumns(terms && toTerms(terms), from) });
+    await tx.contract.update({ where: { id }, data: lateFeeColumns(terms && toTerms(terms), from, true) });
     // Taking the fee away can settle a contract that only the fee kept open
     await completeContractIfSettled(tx, id);
   });
@@ -147,11 +151,14 @@ export interface LateFeeLine {
   fee: number;
   paid: number;
   waived: number;
+  /** After credit_applied */
   outstanding: number;
+  /** Fee money taken in excess on other installments that covers part of this one */
+  credit_applied: number;
   capped: boolean;
 }
 
-/** One installment's late fee as of a day. */
+/** One installment's late fee as of a day, without credit from the others. */
 export function assessInstallment(
   contract: TermColumns & Pick<Contract, "status" | "lateFeeFrom">,
   inst: AssessableInstallment,
@@ -189,6 +196,7 @@ export function assessInstallment(
     paid,
     waived,
     outstanding: Math.max(0, round2(result.fee - paid - waived)),
+    credit_applied: 0,
     capped: result.capped,
   };
 }
@@ -199,36 +207,47 @@ export async function assessContract(db: Db, id: string, asOf: Date) {
     where: { id },
     include: { installments: { orderBy: { installmentNumber: "asc" }, include: lateFeeInclude } },
   });
-  if (!contract) throw fail("Contract not found", 404);
+  if (!contract) throw httpError(404, "ไม่พบสัญญา");
 
-  const lines = contract.installments
-    .map((inst) => assessInstallment(contract, inst, asOf))
-    .filter((l) => l.fee > 0 || l.paid > 0 || l.waived > 0);
-  return { contract, lines, outstanding: round2(lines.reduce((sum, l) => sum + l.outstanding, 0)) };
+  const linesOn = (day: Date) =>
+    contract.installments
+      .map((inst) => assessInstallment(contract, inst, day))
+      .filter((l) => l.fee > 0 || l.paid > 0 || l.waived > 0);
+  const today = todayInBangkok();
+  const { lines, overpaid } = applyFeeCredit(linesOn(asOf), asOf < today ? linesOn(today) : undefined);
+  return { contract, lines, outstanding: round2(lines.reduce((sum, l) => sum + l.outstanding, 0)), overpaid };
 }
 
 export async function getContractLateFees(id: string, asOf: Date = todayInBangkok()) {
-  const { contract, lines, outstanding } = await assessContract(prisma, id, asOf);
+  const { contract, lines, outstanding, overpaid } = await assessContract(prisma, id, asOf);
+  const waivers = await prisma.lateFeeWaiver.findMany({
+    where: { installment: { contractId: id } },
+    include: { installment: { select: { installmentNumber: true } }, createdBy: { select: { id: true, name: true } } },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+  });
   return {
     data: {
       as_of: asOf,
       terms: toApi(lateFeeTermsOf(contract)),
+      // No fee because someone chose so, not because terms were never set
+      decided_none: contract.lateFeeType === null && contract.lateFeeValue !== null,
       from: contract.lateFeeFrom,
       lines,
       outstanding,
+      // Fee money received that no installment can use: to be returned outside the system
+      overpaid,
+      waivers: waivers.map((w) => ({
+        installment_number: w.installment.installmentNumber,
+        amount: Number(w.amount),
+        reason: w.reason,
+        created_by: w.createdBy,
+        created_at: w.createdAt,
+      })),
     },
   };
 }
 
 // ─── Waiving, and closing the contract ────────────────────────────────────────
-
-/** Serialise changes to one contract's money: payments, waivers and terms wait for each other. */
-async function lockContract(tx: Tx, id: string) {
-  await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${id} FOR UPDATE`;
-  const contract = await tx.contract.findUnique({ where: { id } });
-  if (!contract) throw fail("Contract not found", 404);
-  return contract;
-}
 
 export async function waiveLateFee(
   contractId: string,
@@ -237,14 +256,14 @@ export async function waiveLateFee(
 ) {
   await prisma.$transaction(async (tx) => {
     const contract = await lockContract(tx, contractId);
-    if (contract.status !== "active" && contract.status !== "defaulted") {
-      throw fail("ยกเว้นค่าปรับได้เฉพาะสัญญาที่ยังไม่ปิด", 409);
+    if (!LIVE_CONTRACT_STATUSES.includes(contract.status)) {
+      throw httpError(409, "ยกเว้นค่าปรับได้เฉพาะสัญญาที่ยังไม่ปิด");
     }
     const { lines } = await assessContract(tx, contractId, todayInBangkok());
     const line = lines.find((l) => l.installment_id === input.installment_id);
-    if (!line || line.outstanding <= 0) throw fail("งวดนี้ไม่มีค่าปรับค้าง", 409);
+    if (!line || line.outstanding <= 0) throw httpError(409, "งวดนี้ไม่มีค่าปรับค้าง");
     if (input.amount > line.outstanding) {
-      throw fail(`ยกเว้นได้ไม่เกินค่าปรับที่ค้างอยู่ ${line.outstanding.toFixed(2)} บาท`, 400);
+      throw httpError(400, `ยกเว้นได้ไม่เกินค่าปรับที่ค้างอยู่ ${line.outstanding.toFixed(2)} บาท`);
     }
     await tx.lateFeeWaiver.create({
       data: {
@@ -260,22 +279,26 @@ export async function waiveLateFee(
 }
 
 /**
- * Close the contract (and its installment sales) once every installment is paid
- * and no late fee is left to collect.
+ * Close the contract (and its installment sales) once every installment is paid,
+ * no late fee is left to collect and no payment waits for approval.
  */
 export async function completeContractIfSettled(tx: Tx, contractId: string) {
   const openLeft = await tx.installment.count({
-    where: { contractId, status: { in: [...OPEN_STATUSES] } },
+    where: { contractId, status: { in: OPEN_INSTALLMENT_STATUSES } },
   });
   if (openLeft > 0) return;
+  const unapproved = await tx.payment.count({
+    where: { OR: [{ contractId }, { installment: { contractId } }], verified: false, rejectedAt: null },
+  });
+  if (unapproved > 0) return;
   // A contract without a schedule has nothing to settle
   const { contract, outstanding } = await assessContract(tx, contractId, todayInBangkok());
-  const running = contract.status === "active" || contract.status === "defaulted";
+  const running = LIVE_CONTRACT_STATUSES.includes(contract.status);
   if (contract.installments.length === 0 || !running || outstanding > 0) return;
 
   await tx.contract.update({ where: { id: contractId }, data: { status: "completed" } });
   await tx.sale.updateMany({
-    where: { contractSales: { some: { contractId } }, paymentMethod: "installment" },
+    where: { contractSales: { some: { contractId } }, paymentMethod: "installment", status: { not: "cancelled" } },
     data: { status: "completed" },
   });
 }

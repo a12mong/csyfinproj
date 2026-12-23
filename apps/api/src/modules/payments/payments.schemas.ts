@@ -1,41 +1,68 @@
 import { z } from "zod";
+import { businessDate } from "../../lib/dates.js";
 
 export const paymentChannelEnum = z.enum(["cash", "bank_transfer", "line"]);
 
-// Multipart/form-data body schema — amount comes in as string, coerce to number
-// Either installment_id or contract_id must be provided (not both required)
+/** What can be received on the sale itself, outside the installments */
+export const SALE_PAYMENT_PURPOSES = [
+  "down_payment",
+  "finance_payout",
+  "commission",
+  "addon",
+  "motorcycle",
+] as const;
+
+const INVALID_AMOUNT = "จำนวนเงินไม่ถูกต้อง";
+
+/** Baht with at most 2 decimals. Multipart fields come in as text, so coerce. */
+const money = z.coerce
+  .number({ invalid_type_error: INVALID_AMOUNT })
+  .nonnegative(INVALID_AMOUNT)
+  .max(9_999_999.99, INVALID_AMOUNT)
+  .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, { message: INVALID_AMOUNT });
+
+// Multipart/form-data body. The money goes either to a contract (installment_id
+// or contract_id) or to one item of a sale (sale_id + purpose)
 export const createPaymentBodySchema = z
   .object({
     installment_id: z.string().uuid().optional(),
     contract_id: z.string().uuid().optional(),
     sale_id: z.string().uuid().optional(),
-    // Goes to the installments. 0 only when just a late fee is being paid
-    amount: z.coerce.number().nonnegative(),
+    purpose: z.enum(SALE_PAYMENT_PURPOSES).optional(),
+    addon_id: z.string().uuid().optional(),
+    // Goes to the installments, oldest first. 0 only when just a late fee is being paid
+    amount: money,
     // Goes to the late fees that have built up by payment_date, oldest first
-    late_fee_amount: z.coerce.number().nonnegative().max(9_999_999.99).default(0),
-    payment_date: z.string().date(),
+    late_fee_amount: money.default(0),
+    payment_date: businessDate({ maxFutureDays: 0, maxPastDays: 365 }),
     payment_channel: paymentChannelEnum.default("cash"),
-    notes: z.string().optional(),
+    notes: z.string().trim().max(1000, "หมายเหตุยาวเกิน 1,000 ตัวอักษร").optional(),
   })
   .refine((d) => d.installment_id || d.contract_id || d.sale_id, {
-    message: "Either installment_id, contract_id, or sale_id is required",
+    message: "กรุณาเลือกงวด สัญญา หรือรายการขายที่รับชำระ",
     path: ["installment_id"],
   })
   .refine((d) => d.amount > 0 || d.late_fee_amount > 0, {
-    message: "amount must be more than 0",
+    message: "กรุณาระบุจำนวนเงินมากกว่า 0",
     path: ["amount"],
   })
   .refine((d) => d.late_fee_amount === 0 || d.installment_id || d.contract_id, {
-    message: "late_fee_amount needs a contract",
+    message: "ค่าปรับรับได้เฉพาะรายการของสัญญา",
     path: ["late_fee_amount"],
   });
 
 export const verifyPaymentSchema = z.object({
   verified: z.boolean(),
-  notes: z.string().optional(),
+  // Reason, when rejecting
+  notes: z.string().trim().max(500, "เหตุผลยาวเกิน 500 ตัวอักษร").optional(),
   // Required when approving a slip that was saved without an amount (LINE slips)
-  amount: z.coerce.number().positive().max(9_999_999_999.99).optional(),
+  amount: money.refine((v) => v > 0, { message: INVALID_AMOUNT }).optional(),
 });
+
+const flag = z
+  .enum(["true", "false"])
+  .transform((v) => v === "true")
+  .optional();
 
 export const listPaymentsQuerySchema = z.object({
   installment_id: z.string().uuid().optional(),
@@ -43,17 +70,13 @@ export const listPaymentsQuerySchema = z.object({
   contract_number: z.string().optional(),
   sale_id: z.string().uuid().optional(),
   payment_channel: paymentChannelEnum.optional(),
-  verified: z
-    .string()
-    .optional()
-    .transform((v) => {
-      if (v === "true") return true;
-      if (v === "false") return false;
-      return undefined;
-    }),
-  date: z.string().date().optional(),
-  page: z.coerce.number().int().positive().default(1),
-  limit: z.coerce.number().int().positive().max(100).default(20),
+  // false = waiting for approval, so without the rejected ones
+  verified: flag,
+  rejected: flag,
+  date: businessDate({ maxFutureDays: 3660 }).optional(),
+  // Checked by parsePaging
+  page: z.unknown(),
+  limit: z.unknown(),
 });
 
 export type CreatePaymentInput = Omit<z.infer<typeof createPaymentBodySchema>, "late_fee_amount"> & {
@@ -62,7 +85,3 @@ export type CreatePaymentInput = Omit<z.infer<typeof createPaymentBodySchema>, "
 };
 export type VerifyPaymentInput = z.infer<typeof verifyPaymentSchema>;
 export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
-
-// Narrowed type after refine — at least one of installment_id/contract_id is present
-export type CreatePaymentInputResolved = CreatePaymentInput &
-  ({ installment_id: string; contract_id?: string } | { installment_id?: string; contract_id: string });

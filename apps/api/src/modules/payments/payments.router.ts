@@ -12,7 +12,8 @@ import {
   verifyPayment,
   getPaymentDetail,
 } from "./payments.service.js";
-import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
+import { sendError } from "../../lib/http-error.js";
 import { uploadSlip, verifyUploadedFiles } from "../../lib/upload.js";
 import { generateInvoiceHtml } from "./invoices-print.js";
 import { prisma } from "../../lib/prisma.js";
@@ -31,8 +32,7 @@ paymentsRouter.get("/", requireAuth, requirePermission("payments", "view"), asyn
     const result = await listPayments(parsed.data);
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -45,14 +45,14 @@ paymentsRouter.post(
     uploadSlip.single("slip_image")(req, res, (err) => {
       if (err instanceof multer.MulterError) {
         if (err.code === "LIMIT_FILE_SIZE") {
-          res.status(400).json({ error: "File too large. Maximum size is 5MB." });
+          res.status(400).json({ error: "ไฟล์สลิปใหญ่เกิน 5 MB" });
           return;
         }
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ error: "อัปโหลดสลิปไม่สำเร็จ" });
         return;
       }
       if (err) {
-        res.status(400).json({ error: (err as Error).message });
+        res.status(400).json({ error: "ไฟล์สลิปต้องเป็น JPG, PNG หรือ PDF" });
         return;
       }
       next();
@@ -72,11 +72,10 @@ paymentsRouter.post(
         ? `/uploads/${path.basename(req.file.path)}`
         : undefined;
 
-      const result = await recordPayment({ ...parsed.data, slip_image: slipImageUrl });
+      const result = await recordPayment({ ...parsed.data, slip_image: slipImageUrl }, req.user!.sub);
       res.status(201).json(result);
     } catch (err: unknown) {
-      const e = err as { statusCode?: number; message?: string };
-      res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+      sendError(res, err);
     }
   }
 );
@@ -90,12 +89,10 @@ paymentsRouter.patch("/:id/verify", requireAuth, requirePermission("payments", "
   }
 
   try {
-    const userId = req.user?.sub || "unknown";
-    const result = await verifyPayment(req.params["id"] as string, parsed.data, userId);
+    const result = await verifyPayment(req.params["id"] as string, parsed.data, req.user!.sub);
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -106,22 +103,33 @@ paymentsRouter.get("/invoices/:id/print", requireAuth, requirePermission("paymen
       where: { id: req.params["id"] as string },
       include: {
         customer: true,
-        sale: { include: { motorcycle: true, buyerCustomer: true } },
-        payment: { include: { contract: true } },
+        sale: { include: { motorcycle: true, buyerCustomer: true, financialInstitution: true } },
+        payment: {
+          include: {
+            addon: true,
+            installment: true,
+            contract: { include: { contractSales: { include: { sale: { include: { motorcycle: true } } } } } },
+          },
+        },
       },
     });
 
     if (!invoice) {
-      res.status(404).send("Tax Invoice not found");
+      res.status(404).send("ไม่พบใบกำกับภาษี");
       return;
     }
 
-    const html = generateInvoiceHtml(invoice);
-    res.setHeader("Content-Type", "text/html");
+    // Those who take the money need the full ID on the paper; people who only look don't
+    const fullId =
+      (await userCan(req, "customers.view_pii")) ||
+      (await userCan(req, "payments.edit")) ||
+      (await userCan(req, "payments.approve_payment"));
+    const html = generateInvoiceHtml(invoice, { maskId: !fullId });
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(html);
   } catch (err: unknown) {
-    const e = err as { message?: string };
-    res.status(500).send(`Error: ${e.message ?? "Internal server error"}`);
+    console.error("[payments] invoice print:", err);
+    res.status(500).send("เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่");
   }
 });
 
@@ -131,7 +139,6 @@ paymentsRouter.get("/:id", requireAuth, requirePermission("payments", "view"), a
     const result = await getPaymentDetail(req.params["id"] as string);
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
