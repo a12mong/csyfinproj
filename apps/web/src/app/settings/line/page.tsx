@@ -4,7 +4,9 @@ import { useEffect, useState, useCallback } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
 import { apiFetch } from "@/lib/api";
-import { toastSuccess, alertError } from "@/lib/swal";
+import { toastSuccess, alertError, alertInfo } from "@/lib/swal";
+import { TH, formatDateTime } from "@/lib/format";
+import { useAuth } from "@/contexts/AuthContext";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -45,6 +47,9 @@ const STATUS_STYLES: Record<string, string> = {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function LineSettingsPage() {
+  const { user, hasAction } = useAuth();
+  const canSendReminder = hasAction("finance", "send_reminder");
+  const isAdmin = user?.role === "admin";
   const [lineStatus, setLineStatus] = useState<LineStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
 
@@ -80,7 +85,7 @@ export default function LineSettingsPage() {
       });
       toastSuccess("บันทึก LINE OA Basic ID เรียบร้อยแล้ว");
     } catch (err) {
-      alertError(err instanceof Error ? err.message : "Failed to save setting");
+      alertError(err instanceof Error ? err.message : "บันทึกการตั้งค่าไม่สำเร็จ");
     } finally {
       setSavingOa(false);
     }
@@ -108,7 +113,7 @@ export default function LineSettingsPage() {
       setLogs(res.data);
       setLogsTotal(res.total);
     } catch (err) {
-      setLogsError(err instanceof Error ? err.message : "Failed to load logs");
+      setLogsError(err instanceof Error ? err.message : "โหลดประวัติไม่สำเร็จ");
     } finally {
       setLogsLoading(false);
     }
@@ -121,22 +126,31 @@ export default function LineSettingsPage() {
   async function handleSendReminders() {
     setSending(true);
     try {
-      const res = await apiFetch<{ data: { sent: number; failed: number } }>(
+      const res = await apiFetch<{
+        data: { sent: number; failed: number; failures: Array<{ reason: string; count: number }> };
+      }>(
         "/notifications/send-reminders",
         {
           method: "POST",
           body: JSON.stringify({ channel: "line" }),
         }
       );
-      toastSuccess(
-        `Sent ${res.data.sent} reminder${res.data.sent !== 1 ? "s" : ""}` +
-          (res.data.failed > 0 ? `, ${res.data.failed} failed` : "")
-      );
+      const { sent, failed, failures } = res.data;
+      if (sent + failed === 0) {
+        alertInfo("ไม่มีงวดที่เกินกำหนด", "ไม่ได้ส่งข้อความถึงลูกค้ารายใด");
+      } else if (failed === 0) {
+        toastSuccess(`ส่งแจ้งเตือนแล้ว ${sent} งวด`);
+      } else {
+        alertInfo(
+          `ส่งแจ้งเตือนแล้ว ${sent} งวด ไม่สำเร็จ ${failed} งวด`,
+          failures.map((f) => `${f.reason} (${f.count})`).join(", ")
+        );
+      }
       // Refresh logs
       fetchLogs(1);
       setLogsPage(1);
     } catch (err) {
-      alertError(err instanceof Error ? err.message : "Failed to send reminders");
+      alertError(err instanceof Error ? err.message : "ส่งแจ้งเตือนไม่สำเร็จ");
     } finally {
       setSending(false);
     }
@@ -155,21 +169,21 @@ export default function LineSettingsPage() {
                 href="/settings"
                 className="hover:text-primary-600 transition-colors"
               >
-                Settings
+                ตั้งค่า
               </a>
               <span>/</span>
               <span className="text-gray-700 font-medium">LINE</span>
             </div>
-            <h1 className="text-2xl font-bold text-gray-900">LINE Settings</h1>
+            <h1 className="text-2xl font-bold text-gray-900">ตั้งค่า LINE</h1>
             <p className="text-sm text-gray-500 mt-1">
-              Manage LINE messaging integration and notification settings
+              การเชื่อมต่อ LINE และการส่งแจ้งเตือนถึงลูกค้า
             </p>
           </div>
 
           {/* Connection Status Card */}
           <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
             <h2 className="text-sm font-semibold text-gray-900 mb-4">
-              Connection Status
+              สถานะการเชื่อมต่อ
             </h2>
             {statusLoading ? (
               <div className="space-y-3">
@@ -186,8 +200,8 @@ export default function LineSettingsPage() {
                   />
                   <span className="text-sm text-gray-700">
                     {lineStatus.configured
-                      ? "LINE integration is configured"
-                      : "LINE integration is not fully configured"}
+                      ? "เชื่อมต่อ LINE แล้ว"
+                      : "ยังตั้งค่า LINE ไม่ครบ"}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
@@ -208,8 +222,8 @@ export default function LineSettingsPage() {
                       }`}
                     >
                       {lineStatus.hasAccessToken
-                        ? "Configured"
-                        : "Not configured"}
+                        ? "ตั้งค่าแล้ว"
+                        : "ยังไม่ได้ตั้งค่า"}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-sm">
@@ -229,8 +243,8 @@ export default function LineSettingsPage() {
                       }`}
                     >
                       {lineStatus.hasChannelSecret
-                        ? "Configured"
-                        : "Not configured"}
+                        ? "ตั้งค่าแล้ว"
+                        : "ยังไม่ได้ตั้งค่า"}
                     </span>
                   </div>
                 </div>
@@ -287,15 +301,16 @@ export default function LineSettingsPage() {
                 </div>
                 {!lineStatus.configured && (
                   <div className="mt-3 rounded-md border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-700">
-                    Set <code className="font-mono text-xs bg-yellow-100 px-1 py-0.5 rounded">LINE_CHANNEL_ACCESS_TOKEN</code> and{" "}
+                    ต้องตั้งค่า{" "}
+                    <code className="font-mono text-xs bg-yellow-100 px-1 py-0.5 rounded">LINE_CHANNEL_ACCESS_TOKEN</code> และ{" "}
                     <code className="font-mono text-xs bg-yellow-100 px-1 py-0.5 rounded">LINE_CHANNEL_SECRET</code>{" "}
-                    environment variables to enable LINE messaging.
+                    บนเซิร์ฟเวอร์ก่อน จึงจะส่งข้อความ LINE ได้
                   </div>
                 )}
               </div>
             ) : (
               <div className="text-sm text-gray-500">
-                Unable to load LINE configuration status.
+                โหลดสถานะการเชื่อมต่อ LINE ไม่สำเร็จ
               </div>
             )}
           </div>
@@ -315,16 +330,18 @@ export default function LineSettingsPage() {
                 placeholder="@yourOAid"
                 value={oaBasicId}
                 onChange={(e) => setOaBasicId(e.target.value)}
-                disabled={!oaLoaded}
+                disabled={!oaLoaded || !isAdmin}
                 className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:bg-gray-50"
               />
-              <button
-                onClick={handleSaveOaBasicId}
-                disabled={savingOa || !oaLoaded}
-                className="px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
-              >
-                {savingOa ? "กำลังบันทึก…" : "บันทึก"}
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={handleSaveOaBasicId}
+                  disabled={savingOa || !oaLoaded}
+                  className="px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
+                >
+                  {savingOa ? "กำลังบันทึก…" : "บันทึก"}
+                </button>
+              )}
             </div>
             {oaLoaded && !oaBasicId.trim() && (
               <p className="mt-2 text-xs text-amber-600">
@@ -338,20 +355,22 @@ export default function LineSettingsPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-semibold text-gray-900 mb-1">
-                  LINE Reminders
+                  แจ้งเตือนงวดที่เกินกำหนด
                 </h2>
                 <p className="text-sm text-gray-500">
-                  Send overdue installment reminders via LINE to customers with a
-                  linked LINE account.
+                  ส่งข้อความ LINE ถึงลูกค้าทุกรายที่มีงวดเกินกำหนด (สัญญาที่กำลังผ่อน)
+                  ลูกค้าที่ยังไม่เชื่อม LINE จะส่งไม่สำเร็จ เพราะยังไม่ได้เปิดใช้ SMS/อีเมล
                 </p>
               </div>
-              <button
-                onClick={handleSendReminders}
-                disabled={sending}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors shrink-0"
-              >
-                {sending ? "Sending..." : "Send Reminders"}
-              </button>
+              {canSendReminder && (
+                <button
+                  onClick={handleSendReminders}
+                  disabled={sending}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors shrink-0"
+                >
+                  {sending ? "กำลังส่ง…" : "ส่งแจ้งเตือน"}
+                </button>
+              )}
             </div>
           </div>
 
@@ -359,10 +378,10 @@ export default function LineSettingsPage() {
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             <div className="px-6 py-4 border-b border-gray-100">
               <h2 className="text-sm font-semibold text-gray-900">
-                LINE Notification Logs
+                ประวัติการส่งข้อความ LINE
               </h2>
               <p className="text-sm text-gray-500 mt-0.5">
-                {logsTotal} log{logsTotal !== 1 ? "s" : ""}
+                {logsTotal} รายการ
               </p>
             </div>
 
@@ -377,16 +396,16 @@ export default function LineSettingsPage() {
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50">
                     <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      Customer
+                      ลูกค้า
                     </th>
                     <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      Message
+                      ข้อความ
                     </th>
                     <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      Status
+                      สถานะ
                     </th>
                     <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      Date
+                      วันเวลา
                     </th>
                   </tr>
                 </thead>
@@ -407,7 +426,7 @@ export default function LineSettingsPage() {
                         colSpan={4}
                         className="px-5 py-12 text-center text-sm text-gray-400"
                       >
-                        No LINE notification logs found.
+                        ยังไม่มีประวัติการส่งข้อความ LINE
                       </td>
                     </tr>
                   ) : (
@@ -424,24 +443,16 @@ export default function LineSettingsPage() {
                         </td>
                         <td className="px-5 py-3">
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium capitalize ${
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
                               STATUS_STYLES[log.status] ??
                               "bg-gray-100 text-gray-600"
                             }`}
                           >
-                            {log.status}
+                            {TH.notificationStatus[log.status] ?? log.status}
                           </span>
                         </td>
                         <td className="px-5 py-3 text-gray-500 text-xs">
-                          {new Date(
-                            log.sentAt ?? log.createdAt
-                          ).toLocaleDateString("th-TH", {
-                            year: "numeric",
-                            month: "short",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatDateTime(log.sentAt ?? log.createdAt)}
                         </td>
                       </tr>
                     ))
@@ -454,7 +465,7 @@ export default function LineSettingsPage() {
             {!logsLoading && totalPages > 1 && (
               <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 bg-gray-50">
                 <span className="text-xs text-gray-500">
-                  Page {logsPage} of {totalPages}
+                  หน้า {logsPage} จาก {totalPages}
                 </span>
                 <div className="flex gap-2">
                   <button
@@ -462,14 +473,14 @@ export default function LineSettingsPage() {
                     onClick={() => setLogsPage((p) => p - 1)}
                     className="px-3 py-1.5 text-xs rounded-md border border-gray-300 text-gray-600 disabled:opacity-40 hover:bg-white transition-colors"
                   >
-                    Previous
+                    ก่อนหน้า
                   </button>
                   <button
                     disabled={logsPage >= totalPages}
                     onClick={() => setLogsPage((p) => p + 1)}
                     className="px-3 py-1.5 text-xs rounded-md border border-gray-300 text-gray-600 disabled:opacity-40 hover:bg-white transition-colors"
                   >
-                    Next
+                    ถัดไป
                   </button>
                 </div>
               </div>
