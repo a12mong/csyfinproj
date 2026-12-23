@@ -464,7 +464,7 @@ export async function updateSale(id: string, input: UpdateSaleInput, user: { id:
         if (approved > 0 && !user.isAdmin) {
           throw httpError(403, "รายการขายนี้รับเงินแล้ว ยกเลิกได้เฉพาะผู้ดูแลระบบ");
         }
-        await releaseCancelledSale(tx, id, sale!.motorcycleId, user.id);
+        await releaseCancelledSale(tx, id, sale!.motorcycleId, user.id, reason);
         notes = [notes, `[ยกเลิก] ${reason}`].filter(Boolean).join("\n");
       }
 
@@ -515,11 +515,26 @@ export async function updateSale(id: string, input: UpdateSaleInput, user: { id:
  * back in stock. Approved payments (with tax invoices) are left as they are —
  * refunds / credit notes are handled outside the system.
  */
-async function releaseCancelledSale(tx: Tx, saleId: string, motorcycleId: string, userId: string) {
-  await tx.payment.updateMany({
-    where: { saleId, verified: false, rejectedAt: null },
-    data: { rejectedAt: new Date(), rejectedByUserId: userId },
+async function releaseCancelledSale(tx: Tx, saleId: string, motorcycleId: string, userId: string, reason: string) {
+  const undecided = { verified: false, rejectedAt: null };
+  const waiting = await tx.payment.findMany({
+    where: { saleId, ...undecided },
+    select: { id: true, notes: true },
+    orderBy: { id: "asc" },
   });
+  const rejectedAt = new Date();
+  for (const payment of waiting) {
+    // Decided by someone else meanwhile: left as it is
+    await tx.payment.updateMany({
+      where: { id: payment.id, ...undecided },
+      data: {
+        rejectedAt,
+        rejectedByUserId: userId,
+        // Same marker as a rejection by hand: the web reads the reason from it
+        notes: [payment.notes, `[Rejected] ยกเลิกรายการขาย: ${reason}`].filter(Boolean).join("\n"),
+      },
+    });
+  }
 
   const saleAddons = await tx.saleAddon.findMany({
     where: { saleId },

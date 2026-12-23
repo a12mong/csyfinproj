@@ -164,6 +164,32 @@ describe("Cancelling a sale", () => {
     expect(rows.every((p) => p.rejectedAt && p.rejectedByUserId === staffId)).toBe(true);
   });
 
+  it("writes the reason on the payments it rejects, not on the approved ones", async () => {
+    const addon = await helmet();
+    const strap = await helmet({ name: "สายรัด", price: 300 as never });
+    const { sale } = await sell(staff, {
+      down_payment: 3000,
+      addons: [
+        { id: addon.id, billing_option: "pay_separately" },
+        { id: strap.id, billing_option: "pay_separately" },
+      ],
+    });
+    const before = await paymentsOf(sale.id);
+    const down = before.find((p) => p.purpose === "down_payment")!;
+    const paid = before.find((p) => p.addonId === strap.id)!;
+    const waiting = before.find((p) => p.addonId === addon.id)!;
+    await prisma.payment.update({ where: { id: waiting.id }, data: { notes: null } });
+    expect((await call("PATCH", `/payments/${paid.id}/verify`, admin, { verified: true })).status).toBe(200);
+
+    expect((await cancel(admin, sale.id, "จองผิดคัน")).status).toBe(200);
+    const after = new Map((await paymentsOf(sale.id)).map((p) => [p.id, p]));
+    expect(down.notes).toBeTruthy();
+    expect(after.get(down.id)!.notes).toBe(`${down.notes}\n[Rejected] ยกเลิกรายการขาย: จองผิดคัน`);
+    expect(after.get(waiting.id)!.notes).toBe("[Rejected] ยกเลิกรายการขาย: จองผิดคัน");
+    for (const id of [down.id, waiting.id]) expect(after.get(id)!.rejectedAt).not.toBeNull();
+    expect(after.get(paid.id)).toMatchObject({ verified: true, rejectedAt: null, notes: paid.notes });
+  });
+
   it("needs a reason", async () => {
     const r = await sell(staff);
     for (const reason of [undefined, "  ", "ab", "ก".repeat(501)]) {
