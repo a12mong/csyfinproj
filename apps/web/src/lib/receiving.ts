@@ -1,4 +1,5 @@
-import { round2, todayLocalISO, toNum } from "./format";
+import { discountedUnitCost, splitVat } from "./document-math";
+import { todayLocalISO, toNum } from "./format";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
 
@@ -24,6 +25,8 @@ export interface DeliveryNoteHeaderApi {
   picking_slip_number: string | null;
   carrier: string | null;
   vat_rate: number | null;
+  /** The item prices were typed including VAT */
+  prices_include_vat: boolean;
   subtotal: number | null;
   vat_amount: number | null;
   grand_total: number | null;
@@ -38,7 +41,10 @@ export interface DeliveryNoteItemApi {
   description: string;
   quantity: number;
   unit_cost: number;
+  /** Whole line: before VAT, VAT, including VAT */
   amount: number;
+  vat_amount: number | null;
+  total: number | null;
   selling_price: number | null;
   part_number: string | null;
   list_price: number | null;
@@ -77,6 +83,7 @@ export interface SupplierDefaultsApi {
   payment_terms: string | null;
   carrier: string | null;
   vat_rate: number | null;
+  prices_include_vat: boolean;
 }
 
 export interface KnownPart {
@@ -87,13 +94,16 @@ export interface KnownPart {
   stock_qty: number | null;
   selling_price: number | null;
   last_list_price: number | null;
+  last_price_includes_vat: boolean;
   last_discount_percent: number | null;
 }
 
 export interface KnownBike {
   model_version: string;
   model: string;
+  /** Before VAT */
   last_unit_cost: number;
+  last_unit_vat: number | null;
   selling_price: number;
   colors: Array<{ model_code: string; color: string }>;
 }
@@ -119,6 +129,8 @@ export interface ReadDocumentApi {
   picking_slip_number: string | null;
   carrier: string | null;
   vat_rate: number | null;
+  document_subtotal: number | null;
+  document_vat: number | null;
   document_total: number | null;
   /** Fields the readings disagree on */
   check: string[];
@@ -213,41 +225,23 @@ export const isPartFilled = (p: PartRow) =>
 export const isBikeFilled = (b: BikeRow) =>
   !!(b.description.trim() || b.model_version.trim() || b.chassis_number.trim() || b.engine_number.trim() || b.unit_cost);
 
-// ─── Money (same rules as apps/api/src/modules/grn/document-math.ts) ──────────
+// ─── Money ────────────────────────────────────────────────────────────────────
 
-const satang = (baht: number) => Math.round(baht * 100);
-
-/** The supplier rounds the discounted unit price first, then multiplies. */
-export function discountedUnitCost(listPrice: number, discountPercent: number): number {
-  const basisPoints = Math.round(discountPercent * 100);
-  return Math.round((satang(listPrice) * (10_000 - basisPoints)) / 10_000) / 100;
-}
-
-export const partUnitCost = (p: PartRow) =>
+/** Unit price after discount, as typed (with or without VAT) */
+export const partPrice = (p: PartRow) =>
   discountedUnitCost(toNum(p.list_price), toNum(p.discount_percent));
 
-export const partAmount = (p: PartRow) =>
-  (satang(partUnitCost(p)) * Math.trunc(toNum(p.quantity))) / 100;
-
-export function documentTotals(amounts: number[], vatRate: number) {
-  const subtotal = amounts.reduce((sum, a) => sum + satang(a), 0);
-  const vat = Math.round((subtotal * Math.round(vatRate * 100)) / 10_000);
-  return { subtotal: subtotal / 100, vat: vat / 100, total: (subtotal + vat) / 100 };
-}
-
 /** Price before discount on the invoice, with VAT: the supplier's retail price. */
-export const retailPrice = (p: PartRow, vatRate: number) =>
-  round2(toNum(p.list_price) * (1 + vatRate / 100));
+export const retailPrice = (p: PartRow, vatRate: number, includesVat: boolean) =>
+  splitVat(toNum(p.list_price), vatRate, includesVat).includingVat;
 
-export const sameMoney = (a: number, b: number) => satang(a) === satang(b);
+/** 1,234.50 */
+export const amountText = (n: number | null | undefined) =>
+  n == null
+    ? "—"
+    : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // ─── Dates and codes ──────────────────────────────────────────────────────────
-
-/** A date typed with a Buddhist year (2569) becomes the Gregorian one (2026). */
-export function fixBuddhistYear(iso: string): string {
-  const year = Number(iso.slice(0, 4));
-  return year >= 2400 ? `${year - 543}${iso.slice(4)}` : iso;
-}
 
 export function addToDate(iso: string, add: { days?: number; months?: number }): string {
   const [y, m, d] = iso.split("-").map(Number) as [number, number, number];

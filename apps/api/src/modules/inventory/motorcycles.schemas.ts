@@ -7,7 +7,10 @@ export const createMotorcycleSchema = z.object({
   chassis_number: z.string().min(1),
   engine_number: z.string().min(1),
   color: z.string().min(1),
+  /** Before VAT */
   cost_price: z.number().positive(),
+  /** VAT paid on top of cost_price; leave out when unknown */
+  cost_vat: z.number().nonnegative().nullish(),
   selling_price: z.number().positive(),
 });
 
@@ -17,6 +20,7 @@ export const updateMotorcycleSchema = z.object({
   year: z.number().int().min(1900).max(2100).optional(),
   color: z.string().min(1).optional(),
   cost_price: z.number().positive().optional(),
+  cost_vat: z.number().nonnegative().nullish(),
   selling_price: z.number().positive().optional(),
   status: z.enum(["in_stock", "reserved", "sold"]).optional(),
 });

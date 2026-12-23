@@ -36,6 +36,8 @@ async function stripPrices<T extends Record<string, unknown>>(
     if (hideCost) {
       delete copy["cost_price"];
       delete copy["costPrice"];
+      delete copy["cost_vat"];
+      delete copy["costVat"];
     }
     if (hideSelling) {
       delete copy["selling_price"];

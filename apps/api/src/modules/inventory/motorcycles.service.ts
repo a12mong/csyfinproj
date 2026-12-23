@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import { costUpdate } from "../../lib/cost-vat.js";
 import type { CreateMotorcycleInput, UpdateMotorcycleInput, ListMotorcyclesInput } from "./motorcycles.schemas.js";
 
 function formatMotorcycle(m: {
@@ -12,6 +13,7 @@ function formatMotorcycle(m: {
   modelVersion: string | null;
   modelCode: string | null;
   costPrice: { toNumber(): number } | number;
+  costVat: { toNumber(): number } | null;
   sellingPrice: { toNumber(): number } | number;
   status: string;
   createdAt: Date;
@@ -33,6 +35,8 @@ function formatMotorcycle(m: {
     modelCode: m.modelCode,
     cost_price: cost,
     costPrice: cost,
+    cost_vat: m.costVat?.toNumber() ?? null,
+    costVat: m.costVat?.toNumber() ?? null,
     selling_price: selling,
     sellingPrice: selling,
     status: m.status,
@@ -53,6 +57,7 @@ export async function createMotorcycle(input: CreateMotorcycleInput) {
       engineNumber: input.engine_number,
       color: input.color,
       costPrice: input.cost_price,
+      costVat: input.cost_vat ?? null,
       sellingPrice: input.selling_price,
     },
   });
@@ -140,7 +145,7 @@ export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput)
       ...(input.model !== undefined && { model: input.model }),
       ...(input.year !== undefined && { year: input.year }),
       ...(input.color !== undefined && { color: input.color }),
-      ...(input.cost_price !== undefined && { costPrice: input.cost_price }),
+      ...costUpdate(input),
       ...(input.selling_price !== undefined && { sellingPrice: input.selling_price }),
       ...(input.status !== undefined && { status: input.status }),
     },

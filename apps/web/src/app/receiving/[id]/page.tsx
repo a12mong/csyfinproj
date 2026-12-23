@@ -7,7 +7,8 @@ import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
 import { formatPrice, formatDate, formatDateTime, TH, sumMoney, todayLocalISO } from "@/lib/format";
-import { correctionDeadline, sameMoney, type DeliveryNoteDetailApi } from "@/lib/receiving";
+import { amountText, correctionDeadline, type DeliveryNoteDetailApi } from "@/lib/receiving";
+import { sameMoney } from "@/lib/document-math";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -176,10 +177,9 @@ export default function ReceivingDetailPage() {
   const isPending = note.status === "pending";
   const canEdit = isPending && !note.stock_posted;
   const subtotal = note.subtotal ?? sumMoney(note.items, (it) => it.amount);
-  const totalDiffers =
-    note.document_total !== null &&
-    note.grand_total !== null &&
-    !sameMoney(note.document_total, note.grand_total);
+  // Saved with totals from the paper that the items don't add up to
+  const itemsTotal = sumMoney(note.items, (it) => it.total ?? it.amount);
+  const totalDiffers = note.grand_total !== null && !sameMoney(itemsTotal, note.grand_total);
   const deadline = correctionDeadline(note);
   const deadlinePassed = deadline !== null && deadline < todayLocalISO();
   const details = [
@@ -265,8 +265,8 @@ export default function ReceivingDetailPage() {
         )}
         {totalDiffers && (
           <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            ยอดรวมไม่ตรงกับเอกสาร: ระบบคำนวณได้ {formatPrice(note.grand_total)} บนกระดาษเป็น{" "}
-            {formatPrice(note.document_total)}
+            รายการรวมได้ {formatPrice(itemsTotal)} ไม่ตรงกับราคารวม VAT บนเอกสาร{" "}
+            {formatPrice(note.grand_total)}
           </div>
         )}
         {deadline && note.status !== "cancelled" && !deadlinePassed && (
@@ -288,7 +288,7 @@ export default function ReceivingDetailPage() {
               value: `${note.items.length} รายการ`,
             },
             note.grand_total !== null
-              ? { label: "ยอดรวม VAT", value: formatPrice(note.grand_total) }
+              ? { label: "ราคารวม VAT", value: formatPrice(note.grand_total) }
               : { label: "มูลค่ารวม", value: formatPrice(subtotal) },
           ].map((card) => (
             <div
@@ -360,13 +360,22 @@ export default function ReceivingDetailPage() {
                     )}
                   </div>
                   <div className="text-right shrink-0 ml-4">
-                    <p className="text-sm font-semibold text-gray-900">
-                      {formatPrice(item.amount)}
-                    </p>
+                    <dl className="grid grid-cols-3 gap-x-4 text-xs text-gray-400 tabular-nums">
+                      {[
+                        ["ก่อน VAT", item.amount],
+                        ["VAT", item.vat_amount],
+                        ["รวม VAT", item.total],
+                      ].map(([label, value]) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd className="text-sm font-semibold text-gray-900">{amountText(value as number | null)}</dd>
+                        </div>
+                      ))}
+                    </dl>
                     <p className="text-xs text-gray-400">
-                      {item.quantity} × {formatPrice(item.unit_cost)}
+                      {item.quantity} × {formatPrice(item.unit_cost)} ก่อน VAT
                       {!!item.discount_percent &&
-                        ` (${formatPrice(item.list_price)} ลด ${item.discount_percent}%)`}
+                        ` (${formatPrice(item.list_price)}${note.prices_include_vat ? " รวม VAT" : ""} ลด ${item.discount_percent}%)`}
                     </p>
                   </div>
                 </div>
@@ -464,9 +473,9 @@ export default function ReceivingDetailPage() {
           {note.grand_total !== null && (
             <dl className="border-t border-gray-100 px-5 py-4 text-sm space-y-1">
               {[
-                ["รวมเงินก่อน VAT", subtotal],
-                [`VAT ${note.vat_rate}%`, note.vat_amount],
-                ["รวมทั้งสิ้น", note.grand_total],
+                ["ราคาก่อน VAT", subtotal],
+                [`ยอด VAT ${note.vat_rate}%`, note.vat_amount],
+                ["ราคารวม VAT", note.grand_total],
               ].map(([label, value]) => (
                 <div key={label} className="flex justify-end gap-6">
                   <dt className="text-gray-500">{label}</dt>
