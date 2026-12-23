@@ -3,12 +3,12 @@ import { gregorianDate } from "./document-math.js";
 
 const isoDate = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD format")
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "วันที่ไม่ถูกต้อง")
   .transform(gregorianDate)
   .refine((d) => {
     const parsed = new Date(d);
     return !isNaN(parsed.getTime()) && parsed.toISOString().startsWith(d);
-  }, "Not a real date");
+  }, "วันที่ไม่ถูกต้อง");
 
 const optionalText = (max: number) =>
   z
@@ -47,7 +47,7 @@ const deliveryNoteItemSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["unit_cost"],
-        message: "unit_cost or list_price is required",
+        message: "กรุณากรอกราคาของทุกรายการ",
       });
     }
   });
@@ -98,12 +98,14 @@ export const listDeliveryNotesSchema = z.object({
   supplier: z.string().optional(),
   /** Supplier, note number, supplier document number, part number or chassis number */
   search: z.string().trim().max(100).optional(),
-  date_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  date_to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date_from: isoDate.optional(),
+  date_to: isoDate.optional(),
 });
 
 export const updateDeliveryNoteSchema = z.object({
   status: z.enum(["verified", "cancelled"]),
+  /** `updated_at` of the note as the user saw it; refused when it was edited since */
+  expected_updated_at: z.string().datetime({ offset: true }).optional(),
   notes: z.string().optional(),
 });
 

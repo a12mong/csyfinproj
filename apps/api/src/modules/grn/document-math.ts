@@ -58,14 +58,22 @@ export type PaperTotals = Partial<Record<keyof Totals, number | null>>;
 /** A larger gap than this between VAT on the paper and calculated VAT is not rounding. */
 const VAT_ROUNDING_LIMIT = 1;
 
+/** VAT typed by hand that is too far from the calculated one to be rounding. */
+export const vatDiffers = (typed: number, calculated: number): boolean =>
+  Math.abs(toSatang(typed) - toSatang(calculated)) > toSatang(VAT_ROUNDING_LIMIT);
+
 /**
  * Totals to store. What is on the paper wins; what was not typed is worked out
- * from what was, so the three figures always add up.
+ * from what was, so the three figures always add up. When only one side of the
+ * VAT was typed and it is within rounding of the calculated figure, the goods
+ * are right and the supplier rounded the VAT differently: the gap goes on the VAT.
  */
 function settleTotals(calculated: Totals, paper: PaperTotals, vatRate: number, includesVat: boolean): Totals {
   const { subtotal, vat, total } = paper;
   const sum = (a: number, b: number) => toBaht(toSatang(a) + toSatang(b));
   const minus = (a: number, b: number) => toBaht(toSatang(a) - toSatang(b));
+  const isRounding = (a: number, b: number, vatLeft: number) =>
+    vatRate > 0 && vatLeft >= 0 && Math.abs(minus(a, b)) <= VAT_ROUNDING_LIMIT;
 
   if (subtotal != null && vat != null) return { subtotal, vat, total: total ?? sum(subtotal, vat) };
   if (subtotal != null && total != null) return { subtotal, vat: minus(total, subtotal), total };
@@ -76,10 +84,18 @@ function settleTotals(calculated: Totals, paper: PaperTotals, vatRate: number, i
       : { subtotal: calculated.subtotal, vat, total: sum(calculated.subtotal, vat) };
   }
   if (subtotal != null) {
+    const rest = minus(calculated.total, subtotal);
+    if (includesVat && isRounding(subtotal, calculated.subtotal, rest)) {
+      return { subtotal, vat: rest, total: calculated.total };
+    }
     const added = sameMoney(subtotal, calculated.subtotal) ? calculated.vat : vatOn(subtotal, vatRate);
     return { subtotal, vat: added, total: sum(subtotal, added) };
   }
   if (total != null) {
+    const rest = minus(total, calculated.subtotal);
+    if (!includesVat && isRounding(total, calculated.total, rest)) {
+      return { subtotal: calculated.subtotal, vat: rest, total };
+    }
     const within = sameMoney(total, calculated.total) ? calculated.vat : vatWithin(total, vatRate);
     return { subtotal: minus(total, within), vat: within, total };
   }
@@ -142,7 +158,11 @@ export function priceDocument(input: {
   const calculated = { subtotal: split.beforeVat, vat: split.vat, total: split.includingVat };
   const totals = settleTotals(calculated, paper, vatRate, includesVat);
 
-  const shares = shareVat(totals.vat, typed);
+  const goodsDiffer = !(includesVat
+    ? sameMoney(totals.total, calculated.total)
+    : sameMoney(totals.subtotal, calculated.subtotal));
+  // VAT on the paper for other goods than these lines is not theirs to carry
+  const shares = shareVat(goodsDiffer ? calculated.vat : totals.vat, typed);
   const lines = input.lines.map((l, i) => {
     const vat = shares[i]!;
     const unitVat = l.quantity > 0 ? toBaht(Math.round(toSatang(vat) / l.quantity)) : 0;
@@ -161,11 +181,7 @@ export function priceDocument(input: {
     calculated,
     totals,
     inconsistent: toSatang(totals.subtotal) + toSatang(totals.vat) !== toSatang(totals.total),
-    differs:
-      !(includesVat
-        ? sameMoney(totals.total, calculated.total)
-        : sameMoney(totals.subtotal, calculated.subtotal)) ||
-      Math.abs(totals.vat - calculated.vat) > VAT_ROUNDING_LIMIT,
+    differs: goodsDiffer || vatDiffers(totals.vat, calculated.vat),
   };
 }
 
