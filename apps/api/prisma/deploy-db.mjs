@@ -16,7 +16,7 @@
 // An empty database skips the switch and is built from the migrations.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
@@ -63,6 +63,21 @@ async function readState(db) {
   return { appTables, applied };
 }
 
+/** Run the UPDATE statements of the given migrations, in order. */
+async function runBackfills(names) {
+  const db = new PrismaClient();
+  try {
+    for (const name of names) {
+      const sql = readFileSync(join(migrationsDir, name, "migration.sql"), "utf8").replace(/^\s*--.*$/gm, "");
+      const updates = sql.split(/;\s*(?:\n|$)/).map((s) => s.trim()).filter((s) => /^UPDATE\s/i.test(s));
+      for (const statement of updates) await db.$executeRawUnsafe(statement);
+      if (updates.length > 0) console.log(`Back-filled data of ${name} (${updates.length} statements).`);
+    }
+  } finally {
+    await db.$disconnect();
+  }
+}
+
 async function main() {
   const migrations = localMigrations();
   if (migrations.length === 0) throw new Error(`No migrations found in ${migrationsDir}`);
@@ -90,6 +105,9 @@ async function main() {
       `Database has ${state.appTables} tables but no migration baseline: switching it from db push to migrations (one time).`,
     );
     prisma(["db", "push", "--skip-generate", ...(acceptDataLoss ? ["--accept-data-loss"] : [])]);
+    // db push only creates structure. The data back-fills in the migrations
+    // (UPDATE statements that touch only rows not filled yet) still have to run.
+    await runBackfills(missing);
     for (const name of missing) {
       prisma(["migrate", "resolve", "--applied", name]);
     }

@@ -130,6 +130,8 @@ export async function createSale(input: CreateSaleInput, userId: string) {
     if (addons.length !== billingOptions.size) {
       throw httpError(404, "ไม่พบสินค้า/บริการเสริมบางรายการ กรุณาเลือกใหม่");
     }
+    const switchedOff = addons.find((addon) => !addon.active);
+    if (switchedOff) throw httpError(409, `${switchedOff.name} ปิดการขายแล้ว กรุณาเลือกใหม่`);
     const saleAddons = addons.map((addon) => ({ addon, billingOption: billingOptions.get(addon.id)! }));
     for (const addon of addons.filter(isStocked)) {
       // Conditional decrement so concurrent sales can't push stock below zero

@@ -315,6 +315,7 @@ describe("Late fees", () => {
     expect(due.map((i: any) => i.late_fee)).toEqual([50, 0]);
 
     await pay(id, 400, 50);
+    await approveAll(id);
     const summary = (await call("GET", `/finance/daily-summary?date=${dayFromNow(0)}`)).body.data;
     expect(summary).toMatchObject({ total_collected: 450, late_fees_collected: 50, remaining_outstanding: 600 });
 

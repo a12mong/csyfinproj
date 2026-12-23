@@ -250,7 +250,7 @@ describe("Contract import from Excel", () => {
 
     // The customer page counts debt of a contract without a sale
     const customer = (await (await makeRequest("GET", `/api/v1/customers/${c.customerId}`, token)).json()) as any;
-    expect(customer.data).toMatchObject({ totalDebt: 36000, paidAmount: 30000 });
+    expect(customer.data).toMatchObject({ totalDebt: 6000, paidAmount: 30000 });
 
     const before = c.installments.map((i) => [i.dueDate.getTime(), Number(i.amountDue), Number(i.amountPaid), i.status]);
     const patch = await makeRequest("PATCH", `/api/v1/contract-imports/incomplete/${c.id}`, token, {

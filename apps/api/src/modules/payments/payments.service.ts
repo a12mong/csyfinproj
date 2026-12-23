@@ -576,7 +576,10 @@ export async function createLinePayment(options: {
 }) {
   const { lineUserId, lineMessageId, slipImageUrl } = options;
 
-  const sender = await prisma.customer.findFirst({ where: { lineId: lineUserId }, select: { id: true } });
+  const sender = await prisma.customer.findFirst({
+    where: { lineId: lineUserId, isLineLinked: true },
+    select: { id: true },
+  });
   if (!sender) return { result: "unknown_sender" as const };
 
   return prisma.$transaction(async (tx) => {

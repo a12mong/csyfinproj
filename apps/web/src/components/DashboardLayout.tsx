@@ -152,6 +152,12 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
             {user?.email && (
               <p className="px-3 text-xs text-gray-400 mb-2 truncate">{user.email}</p>
             )}
+            <Link
+              href="/settings/password"
+              className="block px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+            >
+              เปลี่ยนรหัสผ่าน
+            </Link>
             <button
               onClick={handleLogout}
               className="w-full text-left px-3 py-2 rounded-lg text-sm text-red-600 hover:bg-red-50 hover:text-red-700 transition-colors"

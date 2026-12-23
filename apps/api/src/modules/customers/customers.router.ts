@@ -247,8 +247,8 @@ customersRouter.get(
 // Blocked while the customer has activity within the configured lock period.
 customersRouter.post("/:id/anonymize", requireAuth, requireRole("admin"), async (req, res) => {
   try {
-    const lockYears =
-      parseInt((await getSetting("customer_erasure_lock_years")) ?? "5") || 5;
+    // A stored value below 1 (saved before the setting was validated) must not lift the lock
+    const lockYears = Math.max(1, parseInt((await getSetting("customer_erasure_lock_years")) ?? "5") || 5);
     const result = await anonymizeCustomer(req.params["id"] as string, lockYears);
     res.json({ success: true, data: result.data });
   } catch (err: unknown) {

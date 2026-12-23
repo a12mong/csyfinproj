@@ -380,10 +380,9 @@ async function changeStatus(tx: Tx, id: string, from: ContractStatus, to: Contra
     throw httpError(409, "ตั้งเป็นผิดนัดชำระได้เฉพาะสัญญาที่กำลังผ่อนอยู่");
   }
 
-  // Linked installment sales follow the contract, except into "cancelled": the
-  // sale may be put on a new contract. A cancelled sale stays cancelled, its
-  // motorcycle is back in stock or sold to someone else.
-  if (to === "cancelled") return;
+  // Linked installment sales follow the contract. Cancelling the contract makes
+  // the sale active again, so it can be put on a new contract. A cancelled sale
+  // stays cancelled, its motorcycle is back in stock or sold to someone else.
   const linked: Prisma.SaleWhereInput = {
     contractSales: { some: { contractId: id } },
     paymentMethod: "installment",
@@ -391,7 +390,7 @@ async function changeStatus(tx: Tx, id: string, from: ContractStatus, to: Contra
   if (to === "active" && (await tx.sale.count({ where: { ...linked, status: "cancelled" } })) > 0) {
     throw httpError(409, "รายการขายของสัญญานี้ถูกยกเลิกแล้ว เปิดสัญญาใหม่ไม่ได้");
   }
-  await tx.sale.updateMany({ where: { ...linked, status: { not: "cancelled" } }, data: { status: to } });
+  await tx.sale.updateMany({ where: { ...linked, status: { not: "cancelled" } }, data: { status: to === "cancelled" ? "active" : to } });
 }
 
 export async function updateContract(id: string, input: UpdateContractInput) {
