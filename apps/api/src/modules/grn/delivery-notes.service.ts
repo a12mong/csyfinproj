@@ -1,57 +1,96 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { getVatRate } from "../../lib/vat.js";
+import {
+  discountedUnitCost,
+  documentTotals,
+  gregorianDate,
+  lineAmount,
+  normalizeCode,
+  toSatang,
+} from "./document-math.js";
+import { parseDocumentText } from "./document-parser.js";
+import { readDocumentPhoto } from "./document-reader.js";
 import type {
   CreateDeliveryNoteInput,
+  DeliveryNoteItemInput,
   ListDeliveryNotesInput,
   UpdateDeliveryNoteInput,
 } from "./delivery-notes.schemas.js";
 
-function formatItem(item: {
-  id: string;
-  deliveryNoteId: string;
-  itemType: string;
-  description: string;
-  quantity: number;
-  unitCost: { toNumber(): number } | number;
-  createdAt: Date;
-  motorcycles?: Array<{
-    id: string;
-    brand: string;
-    model: string;
-    year: number;
-    chassisNumber: string;
-    engineNumber: string;
-    color: string;
-    status: string;
-  }>;
-}) {
+type Tx = Prisma.TransactionClient;
+
+interface Unit {
+  chassis_number: string;
+  engine_number: string;
+}
+
+const httpError = (statusCode: number, message: string) =>
+  Object.assign(new Error(message), { statusCode });
+
+const num = (v: Prisma.Decimal | null | undefined) => (v == null ? null : v.toNumber());
+
+/** New parts are priced at cost + 25% unless a selling price is given. */
+const NEW_PART_MARKUP = 1.25;
+
+// ─── Output format ────────────────────────────────────────────────────────────
+
+const detailInclude = {
+  receivedBy: { select: { id: true, name: true, email: true } },
+  verifiedBy: { select: { id: true, name: true, email: true } },
+  items: {
+    include: {
+      motorcycles: {
+        select: {
+          id: true,
+          brand: true,
+          model: true,
+          year: true,
+          chassisNumber: true,
+          engineNumber: true,
+          color: true,
+          status: true,
+        },
+      },
+    },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+  },
+} satisfies Prisma.DeliveryNoteInclude;
+
+type NoteRow = Prisma.DeliveryNoteGetPayload<object>;
+type ItemRow = Prisma.DeliveryNoteItemGetPayload<{ include: { motorcycles: true } }>;
+type DetailItemRow = Prisma.DeliveryNoteGetPayload<{ include: typeof detailInclude }>["items"][number];
+
+function unitsOf(item: { units: Prisma.JsonValue | null }): Unit[] {
+  return Array.isArray(item.units) ? (item.units as unknown as Unit[]) : [];
+}
+
+function formatItem(item: DetailItemRow) {
+  const unitCost = item.unitCost.toNumber();
   return {
     id: item.id,
     delivery_note_id: item.deliveryNoteId,
     item_type: item.itemType,
     description: item.description,
     quantity: item.quantity,
-    unit_cost:
-      typeof item.unitCost === "object"
-        ? (item.unitCost as { toNumber(): number }).toNumber()
-        : item.unitCost,
+    unit_cost: unitCost,
+    amount: lineAmount(unitCost, item.quantity),
+    selling_price: num(item.sellingPrice),
+    part_number: item.partNumber,
+    list_price: num(item.listPrice),
+    discount_percent: num(item.discountPercent),
+    addon_id: item.addonId,
+    model_version: item.modelVersion,
+    model_code: item.modelCode,
+    color: item.color,
+    year: item.year,
+    units: unitsOf(item),
     created_at: item.createdAt,
-    motorcycles: item.motorcycles ?? [],
+    motorcycles: item.motorcycles,
   };
 }
 
-function formatDeliveryNote(dn: {
-  id: string;
-  noteNumber: string;
-  supplierName: string;
-  receivedDate: Date;
-  receivedByUserId: string;
-  notes: string | null;
-  status: string;
-  createdAt: Date;
-  updatedAt: Date;
-  receivedBy?: { id: string; name: string; email: string };
-  items?: ReturnType<typeof formatItem>[];
-}) {
+function formatNote(dn: NoteRow) {
   return {
     id: dn.id,
     note_number: dn.noteNumber,
@@ -60,146 +99,484 @@ function formatDeliveryNote(dn: {
     received_by_user_id: dn.receivedByUserId,
     notes: dn.notes,
     status: dn.status,
+    document_type: dn.documentType,
+    supplier_doc_number: dn.supplierDocNumber,
+    document_date: dn.documentDate,
+    due_date: dn.dueDate,
+    payment_terms: dn.paymentTerms,
+    supplier_tax_id: dn.supplierTaxId,
+    supplier_branch: dn.supplierBranch,
+    supplier_account_code: dn.supplierAccountCode,
+    order_number: dn.orderNumber,
+    order_date: dn.orderDate,
+    picking_slip_number: dn.pickingSlipNumber,
+    carrier: dn.carrier,
+    vat_rate: num(dn.vatRate),
+    subtotal: num(dn.subtotal),
+    vat_amount: num(dn.vatAmount),
+    grand_total: num(dn.grandTotal),
+    document_total: num(dn.documentTotal),
+    stock_posted: dn.stockPosted,
+    verified_at: dn.verifiedAt,
     created_at: dn.createdAt,
     updated_at: dn.updatedAt,
-    received_by: dn.receivedBy,
-    items: dn.items,
   };
 }
 
-export async function createDeliveryNote(
-  input: CreateDeliveryNoteInput,
-  userId: string
-) {
-  // Validate motorcycle items have matching chassis/engine counts
-  for (const item of input.items) {
-    if (item.item_type === "motorcycle") {
-      const chassisCount = item.chassis_numbers?.length ?? 0;
-      const engineCount = item.engine_numbers?.length ?? 0;
-      if (chassisCount !== item.quantity || engineCount !== item.quantity) {
-        const err = new Error(
-          `Motorcycle item "${item.description}": chassis_numbers and engine_numbers arrays must each have exactly ${item.quantity} entries matching quantity`
-        ) as Error & { statusCode: number };
-        err.statusCode = 400;
-        throw err;
+// ─── Validation and preparation ───────────────────────────────────────────────
+
+function unitCostOf(item: DeliveryNoteItemInput): number {
+  return item.list_price !== undefined
+    ? discountedUnitCost(item.list_price, item.discount_percent ?? 0)
+    : item.unit_cost!;
+}
+
+/** Item rows to store, with frame/engine numbers paired up and normalised. */
+function prepareItems(input: CreateDeliveryNoteInput) {
+  return input.items.map((item, index) => {
+    const isBike = item.item_type === "motorcycle";
+    let units: Unit[] | undefined;
+
+    if (isBike) {
+      const chassis = item.chassis_numbers ?? [];
+      const engines = item.engine_numbers ?? [];
+      if (chassis.length !== item.quantity || engines.length !== item.quantity) {
+        throw httpError(
+          400,
+          `รถ "${item.description}" ต้องมีเลขตัวถังและเลขเครื่องยนต์อย่างละ ${item.quantity} รายการ`
+        );
       }
+      units = chassis.map((c, i) => ({
+        chassis_number: normalizeCode(c),
+        engine_number: normalizeCode(engines[i]!),
+      }));
+    }
+
+    return {
+      itemType: item.item_type,
+      description: item.description,
+      quantity: item.quantity,
+      unitCost: unitCostOf(item),
+      sortOrder: index,
+      sellingPrice: item.selling_price,
+      partNumber: !isBike && item.part_number ? normalizeCode(item.part_number) : undefined,
+      listPrice: item.list_price,
+      discountPercent:
+        item.list_price !== undefined ? (item.discount_percent ?? 0) : undefined,
+      addonId: isBike ? undefined : item.addon_id,
+      modelVersion: isBike && item.model_version ? normalizeCode(item.model_version) : undefined,
+      modelCode: isBike && item.model_code ? normalizeCode(item.model_code) : undefined,
+      color: isBike ? item.color : undefined,
+      year: isBike ? item.year : undefined,
+      units: units as unknown as Prisma.InputJsonValue | undefined,
+    };
+  });
+}
+
+function prepareHeader(input: CreateDeliveryNoteInput) {
+  const vatRate = input.vat_rate ?? getVatRate();
+  const totals = documentTotals(
+    input.items.map((it) => ({ unitCost: unitCostOf(it), quantity: it.quantity })),
+    vatRate
+  );
+
+  if (
+    input.document_total != null &&
+    toSatang(input.document_total) !== toSatang(totals.grandTotal) &&
+    !input.accept_total_mismatch
+  ) {
+    throw httpError(
+      409,
+      `ยอดรวมที่คำนวณได้ ${totals.grandTotal.toFixed(2)} บาท ไม่ตรงกับเอกสาร ${input.document_total.toFixed(2)} บาท`
+    );
+  }
+
+  const date = (d: string | null | undefined) => (d ? new Date(d) : null);
+  return {
+    supplierName: input.supplier_name,
+    receivedDate: new Date(input.received_date),
+    notes: input.notes ?? null,
+    documentType: input.document_type ?? null,
+    supplierDocNumber: input.supplier_doc_number ?? null,
+    documentDate: date(input.document_date),
+    dueDate: date(input.due_date),
+    paymentTerms: input.payment_terms ?? null,
+    supplierTaxId: input.supplier_tax_id ?? null,
+    supplierBranch: input.supplier_branch ?? null,
+    supplierAccountCode: input.supplier_account_code ?? null,
+    orderNumber: input.order_number ?? null,
+    orderDate: date(input.order_date),
+    pickingSlipNumber: input.picking_slip_number ?? null,
+    carrier: input.carrier ?? null,
+    vatRate,
+    ...totals,
+    documentTotal: input.document_total ?? null,
+  };
+}
+
+/** The note (not cancelled) that already holds this supplier document, if any. */
+export async function findExistingDocument(
+  doc: { number?: string | null; supplierName?: string | null; supplierTaxId?: string | null },
+  excludeId?: string,
+  db: Tx = prisma
+) {
+  if (!doc.number) return null;
+  const sameSupplier = [
+    ...(doc.supplierName ? [{ supplierName: doc.supplierName }] : []),
+    ...(doc.supplierTaxId ? [{ supplierTaxId: doc.supplierTaxId }] : []),
+  ];
+  if (sameSupplier.length === 0) return null;
+  return db.deliveryNote.findFirst({
+    where: {
+      supplierDocNumber: doc.number,
+      status: { not: "cancelled" },
+      OR: sameSupplier,
+      ...(excludeId && { id: { not: excludeId } }),
+    },
+    select: { id: true, noteNumber: true, status: true },
+  });
+}
+
+async function assertNotReceivedBefore(
+  tx: Tx,
+  input: CreateDeliveryNoteInput,
+  items: ReturnType<typeof prepareItems>,
+  excludeId?: string
+) {
+  const existing = await findExistingDocument(
+    {
+      number: input.supplier_doc_number,
+      supplierName: input.supplier_name,
+      supplierTaxId: input.supplier_tax_id,
+    },
+    excludeId,
+    tx
+  );
+  if (existing) {
+    throw httpError(
+      409,
+      `เอกสารเลขที่ ${input.supplier_doc_number} รับเข้าไว้แล้วในใบรับ ${existing.noteNumber}`
+    );
+  }
+
+  const units = items.flatMap((it) => unitsOf({ units: (it.units ?? null) as Prisma.JsonValue }));
+  if (units.length === 0) return;
+
+  const seen = new Set<string>();
+  for (const u of units) {
+    for (const [label, value] of [
+      ["เลขตัวถัง", u.chassis_number],
+      ["เลขเครื่องยนต์", u.engine_number],
+    ] as const) {
+      const key = `${label}:${value}`;
+      if (seen.has(key)) throw httpError(400, `${label} ${value} ซ้ำกันในใบเดียวกัน`);
+      seen.add(key);
     }
   }
 
-  const deliveryNote = await prisma.$transaction(async (tx) => {
-    // Create delivery note
-    const note = await tx.deliveryNote.create({
-      data: {
-        noteNumber: input.note_number,
-        supplierName: input.supplier_name,
-        receivedDate: new Date(input.received_date),
-        receivedByUserId: userId,
-        notes: input.notes,
+  await assertUnitsNotInStock(tx, units);
+
+  // Bikes on other notes that are still waiting to be verified
+  const waiting = await tx.deliveryNoteItem.findMany({
+    where: {
+      itemType: "motorcycle",
+      deliveryNote: {
         status: "pending",
+        stockPosted: false,
+        ...(excludeId && { id: { not: excludeId } }),
       },
+    },
+    select: { units: true, deliveryNote: { select: { noteNumber: true } } },
+  });
+  for (const row of waiting) {
+    for (const u of unitsOf(row)) {
+      if (seen.has(`เลขตัวถัง:${u.chassis_number}`) || seen.has(`เลขเครื่องยนต์:${u.engine_number}`)) {
+        throw httpError(
+          409,
+          `รถเลขตัวถัง ${u.chassis_number} อยู่ในใบรับ ${row.deliveryNote.noteNumber} ที่รอตรวจรับแล้ว`
+        );
+      }
+    }
+  }
+}
+
+async function assertUnitsNotInStock(tx: Tx, units: Unit[]) {
+  const existing = await tx.motorcycle.findFirst({
+    where: {
+      OR: [
+        { chassisNumber: { in: units.map((u) => u.chassis_number) } },
+        { engineNumber: { in: units.map((u) => u.engine_number) } },
+      ],
+    },
+    select: { chassisNumber: true, engineNumber: true },
+  });
+  if (existing) {
+    throw httpError(
+      409,
+      `มีรถเลขตัวถัง ${existing.chassisNumber} / เลขเครื่องยนต์ ${existing.engineNumber} อยู่ในระบบแล้ว`
+    );
+  }
+}
+
+// ─── Stock ────────────────────────────────────────────────────────────────────
+
+/**
+ * Stock item a received part belongs to, or null when it is new. Part numbers
+ * decide; names are only used for items without one, because different parts
+ * often share a name.
+ */
+async function findStockItem(
+  tx: Tx,
+  item: {
+    addonId?: string | null;
+    partNumber?: string | null;
+    description: string;
+    itemType: "motorcycle" | "part" | "accessory";
+  }
+) {
+  if (item.addonId) {
+    const chosen = await tx.addon.findUnique({ where: { id: item.addonId } });
+    if (!chosen || chosen.type === "service") {
+      throw httpError(409, `ไม่พบรายการสต็อกที่เลือกไว้สำหรับ "${item.description}"`);
+    }
+    if (item.partNumber && chosen.sku && normalizeCode(chosen.sku) !== item.partNumber) {
+      throw httpError(
+        409,
+        `"${item.description}" รหัส ${item.partNumber} ไม่ตรงกับรายการสต็อกที่เลือกไว้ (${chosen.sku})`
+      );
+    }
+    if (item.partNumber && !chosen.sku) {
+      // The number will be written onto this item, so nothing else may have it
+      const taken = await tx.addon.findUnique({ where: { sku: item.partNumber } });
+      if (taken) {
+        throw httpError(409, `รหัส ${item.partNumber} มีอยู่แล้วในสต็อกที่รายการ "${taken.name}"`);
+      }
+    }
+    return chosen;
+  }
+
+  if (item.partNumber) {
+    const bySku = await tx.addon.findUnique({ where: { sku: item.partNumber } });
+    if (bySku?.type === "service") {
+      throw httpError(409, `รหัส ${item.partNumber} ถูกใช้กับรายการบริการ "${bySku.name}" อยู่`);
+    }
+    return bySku;
+  }
+
+  const byName = await tx.addon.findMany({
+    where: { name: item.description, type: item.itemType === "accessory" ? "accessory" : "part" },
+  });
+  const withoutCode = byName.filter((a) => !a.sku);
+  const candidates = withoutCode.length > 0 ? withoutCode : byName;
+  if (candidates.length > 1) {
+    throw httpError(
+      409,
+      `มีสินค้าชื่อ "${item.description}" มากกว่าหนึ่งรายการในสต็อก กรุณาระบุรหัสอะไหล่`
+    );
+  }
+  return candidates[0] ?? null;
+}
+
+/** Put the goods of a note into stock: create the motorcycles, add up the parts. */
+async function postStock(tx: Tx, items: ItemRow[]) {
+  const units = items.flatMap(unitsOf);
+  if (units.length > 0) await assertUnitsNotInStock(tx, units);
+
+  for (const item of items) {
+    if (item.itemType === "motorcycle") {
+      await tx.motorcycle.createMany({
+        data: unitsOf(item).map((u) => ({
+          brand: "Yamaha",
+          model: item.description,
+          year: item.year ?? new Date().getFullYear(),
+          chassisNumber: u.chassis_number,
+          engineNumber: u.engine_number,
+          color: item.color ?? "TBD",
+          modelVersion: item.modelVersion,
+          modelCode: item.modelCode,
+          costPrice: item.unitCost,
+          sellingPrice: item.sellingPrice ?? item.unitCost,
+          status: "in_stock" as const,
+          deliveryNoteItemId: item.id,
+        })),
+      });
+      continue;
+    }
+
+    const existing = await findStockItem(tx, item);
+    const stockItem = existing
+      ? await tx.addon.update({
+          where: { id: existing.id },
+          data: {
+            stockQty: { increment: item.quantity },
+            costPrice: item.unitCost,
+            ...(item.sellingPrice && { price: item.sellingPrice }),
+            ...(!existing.sku && item.partNumber && { sku: item.partNumber }),
+          },
+        })
+      : await tx.addon.create({
+          data: {
+            name: item.description.slice(0, 255),
+            type: item.itemType,
+            sku: item.partNumber,
+            costPrice: item.unitCost,
+            price: item.sellingPrice ?? item.unitCost.mul(NEW_PART_MARKUP).toDecimalPlaces(2),
+            stockQty: item.quantity,
+          },
+        });
+    await tx.deliveryNoteItem.update({
+      where: { id: item.id },
+      data: { addonId: stockItem.id },
     });
+  }
+}
 
-    const createdItems = [];
+/** Verify a pending note. Only one of two simultaneous requests can succeed. */
+async function verifyNote(tx: Tx, id: string, userId: string, notes?: string) {
+  const claimed = await tx.deliveryNote.updateMany({
+    where: { id, status: "pending" },
+    data: {
+      status: "verified",
+      verifiedByUserId: userId,
+      verifiedAt: new Date(),
+      ...(notes !== undefined && { notes }),
+    },
+  });
+  if (claimed.count !== 1) throw httpError(409, "ใบรับนี้ไม่ได้อยู่ในสถานะรอตรวจรับแล้ว");
 
-    for (const itemInput of input.items) {
-      const noteItem = await tx.deliveryNoteItem.create({
+  const note = await tx.deliveryNote.findUniqueOrThrow({
+    where: { id },
+    include: { items: { include: { motorcycles: true }, orderBy: { sortOrder: "asc" } } },
+  });
+  if (note.stockPosted) return; // made before stock was tied to verification
+
+  await postStock(tx, note.items);
+  await tx.deliveryNote.update({ where: { id }, data: { stockPosted: true } });
+}
+
+// ─── Create / edit ────────────────────────────────────────────────────────────
+
+async function nextNoteNumber(tx: Tx, receivedDate: string): Promise<string> {
+  const prefix = `GRN-${receivedDate.replaceAll("-", "")}-`;
+  const rows = await tx.deliveryNote.findMany({
+    where: { noteNumber: { startsWith: prefix } },
+    select: { noteNumber: true },
+  });
+  const last = Math.max(0, ...rows.map((r) => Number(r.noteNumber.slice(prefix.length)) || 0));
+  return `${prefix}${String(last + 1).padStart(3, "0")}`;
+}
+
+const isUniqueViolation = (err: unknown, field: string) =>
+  err instanceof Prisma.PrismaClientKnownRequestError &&
+  err.code === "P2002" &&
+  String(err.meta?.["target"] ?? "").includes(field);
+
+const TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 };
+
+export async function createDeliveryNote(input: CreateDeliveryNoteInput, userId: string) {
+  const items = prepareItems(input);
+  const header = prepareHeader(input);
+
+  const create = () =>
+    prisma.$transaction(async (tx) => {
+      await assertNotReceivedBefore(tx, input, items);
+      for (const item of items) {
+        // Surface an unknown or ambiguous stock item now, not at verification
+        if (item.itemType !== "motorcycle") await findStockItem(tx, item);
+      }
+
+      const note = await tx.deliveryNote.create({
         data: {
-          deliveryNoteId: note.id,
-          itemType: itemInput.item_type,
-          description: itemInput.description,
-          quantity: itemInput.quantity,
-          unitCost: itemInput.unit_cost,
+          ...header,
+          noteNumber: input.note_number ?? (await nextNoteNumber(tx, input.received_date)),
+          receivedByUserId: userId,
+          status: "pending",
+          stockPosted: false,
         },
       });
+      await tx.deliveryNoteItem.createMany({
+        data: items.map((it) => ({ ...it, deliveryNoteId: note.id })),
+      });
+      if (input.verify_now) await verifyNote(tx, note.id, userId);
+      return note.id;
+    }, TX_OPTIONS);
 
-      // Auto-create motorcycle records for motorcycle items
-      if (itemInput.item_type === "motorcycle") {
-        const motorcycles = [];
-        for (let i = 0; i < itemInput.quantity; i++) {
-          const motorcycle = await tx.motorcycle.create({
-            data: {
-              brand: "Yamaha",
-              model: itemInput.description,
-              year: itemInput.year ?? new Date().getFullYear(),
-              chassisNumber: itemInput.chassis_numbers![i],
-              engineNumber: itemInput.engine_numbers![i],
-              color: itemInput.color ?? "TBD",
-              costPrice: itemInput.unit_cost,
-              sellingPrice: itemInput.selling_price ?? itemInput.unit_cost,
-              status: "in_stock",
-              deliveryNoteItemId: noteItem.id,
-            },
-          });
-          motorcycles.push(motorcycle);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await getDeliveryNote(await create());
+    } catch (err) {
+      if (isUniqueViolation(err, "note_number")) {
+        if (input.note_number) {
+          throw httpError(409, `มีเลขที่ใบรับ ${input.note_number} อยู่แล้ว`);
         }
-        createdItems.push({ ...noteItem, motorcycles });
-      } else {
-        if (itemInput.item_type === "part" || itemInput.item_type === "accessory") {
-          const existingAddon = await tx.addon.findFirst({
-            where: {
-              name: itemInput.description,
-              type: itemInput.item_type,
-            },
-          });
-
-          if (existingAddon) {
-            await tx.addon.update({
-              where: { id: existingAddon.id },
-              data: {
-                stockQty: { increment: itemInput.quantity },
-                costPrice: itemInput.unit_cost,
-              },
-            });
-          } else {
-            await tx.addon.create({
-              data: {
-                name: itemInput.description,
-                type: itemInput.item_type,
-                costPrice: itemInput.unit_cost,
-                price: itemInput.unit_cost * 1.25,
-                stockQty: itemInput.quantity,
-              },
-            });
-          }
-        }
-        createdItems.push({ ...noteItem, motorcycles: [] });
+        // Someone else took the generated number at the same moment
+        if (attempt < 4) continue;
       }
+      throw err;
     }
-
-    return { note, items: createdItems };
-  });
-
-  return {
-    data: {
-      ...formatDeliveryNote({
-        ...deliveryNote.note,
-        receivedBy: undefined,
-        items: deliveryNote.items.map(formatItem),
-      }),
-    },
-  };
+  }
 }
 
+/** Replace the contents of a note that has not been verified yet. */
+export async function replaceDeliveryNote(id: string, input: CreateDeliveryNoteInput, userId: string) {
+  const items = prepareItems(input);
+  const header = prepareHeader(input);
+
+  await prisma.$transaction(async (tx) => {
+    // Updating first takes the row lock, so a verify at the same time waits
+    const claimed = await tx.deliveryNote.updateMany({
+      where: { id, status: "pending", stockPosted: false },
+      data: { ...header, ...(input.note_number && { noteNumber: input.note_number }) },
+    });
+    if (claimed.count !== 1) {
+      const note = await tx.deliveryNote.findUnique({ where: { id } });
+      if (!note) throw httpError(404, "ไม่พบใบรับสินค้า");
+      throw httpError(409, "แก้ไขได้เฉพาะใบรับที่ยังไม่ได้รับของเข้าสต็อก");
+    }
+
+    await assertNotReceivedBefore(tx, input, items, id);
+    for (const item of items) {
+      if (item.itemType !== "motorcycle") await findStockItem(tx, item);
+    }
+
+    await tx.deliveryNoteItem.deleteMany({ where: { deliveryNoteId: id } });
+    await tx.deliveryNoteItem.createMany({
+      data: items.map((it) => ({ ...it, deliveryNoteId: id })),
+    });
+    if (input.verify_now) await verifyNote(tx, id, userId);
+  }, TX_OPTIONS).catch((err: unknown) => {
+    if (isUniqueViolation(err, "note_number")) {
+      throw httpError(409, `มีเลขที่ใบรับ ${input.note_number} อยู่แล้ว`);
+    }
+    throw err;
+  });
+
+  return getDeliveryNote(id);
+}
+
+// ─── Read ─────────────────────────────────────────────────────────────────────
+
 export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
-  const { page, limit, status, supplier, date_from, date_to } = input;
+  const { page, limit, status, supplier, search, date_from, date_to } = input;
   const skip = (page - 1) * limit;
 
-  const where: {
-    status?: "pending" | "verified" | "cancelled";
-    supplierName?: { contains: string };
-    receivedDate?: { gte?: Date; lte?: Date };
-  } = {};
-
-  if (status) {
-    where.status = status;
-  }
-  if (supplier) {
-    where.supplierName = { contains: supplier };
+  const where: Prisma.DeliveryNoteWhereInput = {};
+  if (status) where.status = status;
+  if (supplier) where.supplierName = { contains: supplier };
+  if (search) {
+    where.OR = [
+      { supplierName: { contains: search } },
+      { noteNumber: { contains: search } },
+      { supplierDocNumber: { contains: search } },
+      { items: { some: { partNumber: { contains: search } } } },
+      { items: { some: { motorcycles: { some: { chassisNumber: { contains: search } } } } } },
+    ];
   }
   if (date_from || date_to) {
-    where.receivedDate = {};
-    if (date_from) where.receivedDate.gte = new Date(date_from);
-    if (date_to) where.receivedDate.lte = new Date(date_to);
+    where.receivedDate = {
+      ...(date_from && { gte: new Date(gregorianDate(date_from)) }),
+      ...(date_to && { lte: new Date(gregorianDate(date_to)) }),
+    };
   }
 
   const [notes, total] = await Promise.all([
@@ -218,7 +595,8 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
 
   return {
     data: notes.map((n) => ({
-      ...formatDeliveryNote({ ...n, receivedBy: n.receivedBy }),
+      ...formatNote(n),
+      received_by: n.receivedBy,
       item_count: n._count.items,
     })),
     total,
@@ -229,136 +607,284 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
 }
 
 export async function getDeliveryNote(id: string) {
-  const note = await prisma.deliveryNote.findUnique({
-    where: { id },
-    include: {
-      receivedBy: { select: { id: true, name: true, email: true } },
-      items: {
-        include: {
-          motorcycles: {
-            select: {
-              id: true,
-              brand: true,
-              model: true,
-              year: true,
-              chassisNumber: true,
-              engineNumber: true,
-              color: true,
-              status: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "asc" },
-      },
+  const note = await prisma.deliveryNote.findUnique({ where: { id }, include: detailInclude });
+  if (!note) throw httpError(404, "ไม่พบใบรับสินค้า");
+
+  return {
+    data: {
+      ...formatNote(note),
+      received_by: note.receivedBy,
+      verified_by: note.verifiedBy,
+      items: note.items.map(formatItem),
+    },
+  };
+}
+
+/**
+ * What the shop already knows about each supplier, from its latest note, so
+ * staff don't retype it. Kept per document type because a supplier can bill
+ * bikes and parts from different branches.
+ */
+export async function listSuppliers() {
+  const notes = await prisma.deliveryNote.findMany({
+    where: { status: { not: "cancelled" } },
+    orderBy: { createdAt: "desc" },
+    take: 300,
+    select: {
+      supplierName: true,
+      documentType: true,
+      supplierTaxId: true,
+      supplierBranch: true,
+      supplierAccountCode: true,
+      paymentTerms: true,
+      carrier: true,
+      vatRate: true,
     },
   });
 
-  if (!note) {
-    const err = new Error("Delivery note not found") as Error & {
-      statusCode: number;
-    };
-    err.statusCode = 404;
-    throw err;
+  const latest = new Map<string, (typeof notes)[number]>();
+  for (const n of notes) {
+    const key = `${n.supplierName}|${n.documentType ?? ""}`;
+    if (!latest.has(key)) latest.set(key, n);
   }
+  return {
+    data: [...latest.values()].map((n) => ({
+      supplier_name: n.supplierName,
+      document_type: n.documentType,
+      supplier_tax_id: n.supplierTaxId,
+      supplier_branch: n.supplierBranch,
+      supplier_account_code: n.supplierAccountCode,
+      payment_terms: n.paymentTerms,
+      carrier: n.carrier,
+      vat_rate: num(n.vatRate),
+    })),
+  };
+}
+
+/** Known details of parts and bike versions, to fill in the form. */
+export async function lookupItems(query: {
+  part_numbers: string[];
+  part_names: string[];
+  model_versions: string[];
+}) {
+  const partNumbers = [...new Set(query.part_numbers.map(normalizeCode))];
+  const versions = [...new Set(query.model_versions.map(normalizeCode))];
+
+  const [stockItems, unnumbered, lastPurchases, bikes] = await Promise.all([
+    prisma.addon.findMany({ where: { sku: { in: partNumbers }, type: { not: "service" } } }),
+    prisma.addon.findMany({
+      where: { name: { in: query.part_names }, sku: null, type: { not: "service" } },
+      select: { id: true, name: true, stockQty: true },
+    }),
+    prisma.deliveryNoteItem.findMany({
+      where: { partNumber: { in: partNumbers }, deliveryNote: { status: { not: "cancelled" } } },
+      orderBy: { createdAt: "desc" },
+      take: 1000,
+      select: { partNumber: true, description: true, listPrice: true, discountPercent: true },
+    }),
+    prisma.motorcycle.findMany({
+      where: { modelVersion: { in: versions } },
+      orderBy: { createdAt: "desc" },
+      take: 1000,
+      select: {
+        modelVersion: true,
+        modelCode: true,
+        model: true,
+        color: true,
+        costPrice: true,
+        sellingPrice: true,
+      },
+    }),
+  ]);
 
   return {
-    data: formatDeliveryNote({
-      ...note,
-      receivedBy: note.receivedBy,
-      items: note.items.map(formatItem),
+    parts: partNumbers.map((partNumber) => {
+      const stock = stockItems.find((a) => normalizeCode(a.sku!) === partNumber);
+      const last = lastPurchases.find((p) => p.partNumber === partNumber);
+      return {
+        part_number: partNumber,
+        in_stock: !!stock,
+        name: stock?.name ?? last?.description ?? null,
+        item_type: stock?.type ?? null,
+        stock_qty: stock?.stockQty ?? null,
+        selling_price: stock ? stock.price.toNumber() : null,
+        last_list_price: num(last?.listPrice),
+        last_discount_percent: num(last?.discountPercent),
+      };
+    }),
+    // Stock received before part numbers were recorded. Staff decide whether a
+    // numbered part with the same name is the same item.
+    unnumbered: unnumbered.map((a) => ({ id: a.id, name: a.name, stock_qty: a.stockQty })),
+    bikes: versions.flatMap((version) => {
+      const same = bikes.filter((b) => b.modelVersion === version);
+      if (same.length === 0) return [];
+      const colors = new Map<string, string>();
+      for (const b of same) {
+        if (b.modelCode && !colors.has(b.modelCode)) colors.set(b.modelCode, b.color);
+      }
+      return [
+        {
+          model_version: version,
+          model: same[0]!.model,
+          last_unit_cost: same[0]!.costPrice.toNumber(),
+          selling_price: same[0]!.sellingPrice.toNumber(),
+          colors: [...colors].map(([model_code, color]) => ({ model_code, color })),
+        },
+      ];
     }),
   };
 }
 
+/**
+ * Read a supplier's document from a photo or from pasted text, and add what the
+ * shop already knows about its parts and bikes. Nothing is saved.
+ */
+export async function readDocument(source: { photo: Buffer } | { text: string }) {
+  const fromPhoto = "photo" in source;
+  const doc = fromPhoto
+    ? await readDocumentPhoto(source.photo)
+    : { ...parseDocumentText(source.text), check: [] as string[] };
+
+  if (doc.parts.length === 0 && doc.bikes.length === 0) {
+    throw httpError(
+      422,
+      fromPhoto
+        ? "อ่านรายการในรูปไม่ได้ ลองถ่ายใหม่ให้ตรง เต็มใบ และมีแสงพอ หรือกรอกเอง"
+        : "ไม่พบรายการสินค้าในข้อความที่วาง"
+    );
+  }
+
+  const known = await lookupItems({
+    part_numbers: doc.parts.map((p) => p.part_number),
+    part_names: doc.parts.map((p) => p.description),
+    model_versions: doc.bikes.flatMap((b) => b.model_version ?? []),
+  });
+  const existing = await findExistingDocument({
+    number: doc.supplier_doc_number,
+    supplierName: doc.supplier_name,
+    supplierTaxId: doc.supplier_tax_id,
+  });
+
+  return {
+    data: {
+      ...doc,
+      parts: doc.parts.map((p) => {
+        const match = known.parts.find((k) => k.part_number === p.part_number);
+        if (match?.name) {
+          return {
+            ...p,
+            description: match.name,
+            check: p.check.filter((c) => c !== "part_number" && c !== "description"),
+          };
+        }
+        // Not seen before: either a new part or a misread number
+        return fromPhoto ? { ...p, check: [...new Set([...p.check, "part_number"])] } : p;
+      }),
+      bikes: doc.bikes.map((b) => {
+        if (!fromPhoto) {
+          // Pasted characters are exact; only missing values need attention
+          return { ...b, check: b.check.filter((c) => !b[c as keyof typeof b]) };
+        }
+        const match = known.bikes.find((k) => k.model_version === b.model_version);
+        const color = match?.colors.find((c) => c.model_code === b.model_code);
+        const sure = [...(match ? ["model_version", "description"] : []), ...(color ? ["model_code", "color"] : [])];
+        return {
+          ...b,
+          description: match?.model ?? b.description,
+          color: color?.color ?? b.color,
+          check: b.check.filter((c) => !sure.includes(c)),
+        };
+      }),
+      known,
+      existing_note: existing ? { id: existing.id, note_number: existing.noteNumber } : null,
+    },
+  };
+}
+
+// ─── Verify / cancel ──────────────────────────────────────────────────────────
+
 export async function updateDeliveryNote(
   id: string,
-  input: UpdateDeliveryNoteInput
+  input: UpdateDeliveryNoteInput,
+  userId: string
 ) {
   const note = await prisma.deliveryNote.findUnique({
     where: { id },
     include: { items: { include: { motorcycles: true } } },
   });
 
-  if (!note) {
-    const err = new Error("Delivery note not found") as Error & {
-      statusCode: number;
-    };
-    err.statusCode = 404;
-    throw err;
-  }
+  if (!note) throw httpError(404, "ไม่พบใบรับสินค้า");
 
   if (note.status !== "pending") {
-    const err = new Error(
+    throw httpError(
+      422,
       `Cannot update a delivery note with status "${note.status}". Only pending notes can be updated.`
-    ) as Error & { statusCode: number };
-    err.statusCode = 422;
-    throw err;
+    );
   }
 
-  if (input.status === "cancelled") {
-    // Cancelling takes back the stock this note added. Creating the note put its
-    // motorcycles in stock and added its parts to add-on stock, so leaving them
-    // would keep goods that were never received sellable.
-    const conflict = (message: string) =>
-      Object.assign(new Error(message), { statusCode: 409 });
+  if (input.status === "verified") {
+    await prisma.$transaction((tx) => verifyNote(tx, id, userId, input.notes), TX_OPTIONS);
+    return getDeliveryNote(id);
+  }
 
-    await prisma.$transaction(async (tx) => {
-      // Claim the note so a concurrent verify/cancel can't both go through
-      const claimed = await tx.deliveryNote.updateMany({
-        where: { id, status: "pending" },
-        data: {
-          status: "cancelled",
-          ...(input.notes !== undefined && { notes: input.notes }),
-        },
-      });
-      if (claimed.count !== 1) {
-        throw conflict("This delivery note is no longer pending");
-      }
-
-      for (const item of note.items) {
-        for (const m of item.motorcycles) {
-          if (m.status !== "in_stock") {
-            throw conflict(
-              `Motorcycle ${m.chassisNumber} from this note is already ${m.status}; cancel its sale or reservation first`
-            );
-          }
-          const sales = await tx.sale.count({ where: { motorcycleId: m.id } });
-          if (sales > 0) {
-            // A cancelled sale still references the bike, so it can't be deleted
-            throw conflict(
-              `Motorcycle ${m.chassisNumber} from this note has sales history and can't be removed automatically`
-            );
-          }
-          await tx.motorcycle.delete({ where: { id: m.id } });
-        }
-
-        if (item.itemType === "part" || item.itemType === "accessory") {
-          const addon = await tx.addon.findFirst({
-            where: { name: item.description, type: item.itemType },
-          });
-          if (addon) {
-            const taken = await tx.addon.updateMany({
-              where: { id: addon.id, stockQty: { gte: item.quantity } },
-              data: { stockQty: { decrement: item.quantity } },
-            });
-            if (taken.count !== 1) {
-              throw conflict(
-                `Only ${addon.stockQty} of "${item.description}" left in stock; some from this note were already used`
-              );
-            }
-          }
-        }
-      }
-    });
-  } else {
-    await prisma.deliveryNote.update({
-      where: { id },
+  await prisma.$transaction(async (tx) => {
+    // Claim the note so a concurrent verify/cancel can't both go through
+    const claimed = await tx.deliveryNote.updateMany({
+      where: { id, status: "pending" },
       data: {
-        status: input.status,
+        status: "cancelled",
         ...(input.notes !== undefined && { notes: input.notes }),
       },
     });
-  }
+    if (claimed.count !== 1) {
+      throw httpError(409, "This delivery note is no longer pending");
+    }
+    if (note.stockPosted) await takeBackStock(tx, note.items);
+  }, TX_OPTIONS);
 
   return getDeliveryNote(id);
+}
+
+/**
+ * Older pending notes put their goods in stock on creation, so cancelling one
+ * has to take them out again.
+ */
+async function takeBackStock(tx: Tx, items: ItemRow[]) {
+  for (const item of items) {
+    for (const m of item.motorcycles) {
+      if (m.status !== "in_stock") {
+        throw httpError(
+          409,
+          `Motorcycle ${m.chassisNumber} from this note is already ${m.status}; cancel its sale or reservation first`
+        );
+      }
+      const sales = await tx.sale.count({ where: { motorcycleId: m.id } });
+      if (sales > 0) {
+        // A cancelled sale still references the bike, so it can't be deleted
+        throw httpError(
+          409,
+          `Motorcycle ${m.chassisNumber} from this note has sales history and can't be removed automatically`
+        );
+      }
+      await tx.motorcycle.delete({ where: { id: m.id } });
+    }
+
+    if (item.itemType === "part" || item.itemType === "accessory") {
+      const addon = await tx.addon.findFirst({
+        where: { name: item.description, type: item.itemType },
+      });
+      if (addon) {
+        const taken = await tx.addon.updateMany({
+          where: { id: addon.id, stockQty: { gte: item.quantity } },
+          data: { stockQty: { decrement: item.quantity } },
+        });
+        if (taken.count !== 1) {
+          throw httpError(
+            409,
+            `Only ${addon.stockQty} of "${item.description}" left in stock; some from this note were already used`
+          );
+        }
+      }
+    }
+  }
 }

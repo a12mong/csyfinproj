@@ -38,6 +38,9 @@ export interface Motorcycle {
   sellingPrice: number;
   status: "in_stock" | "reserved" | "sold";
   deliveryNoteItemId?: string;
+  /** "Version" and "Code" printed on the supplier's invoice */
+  modelVersion?: string | null;
+  modelCode?: string | null;
 }
 
 export interface FinancialInstitution {
@@ -265,6 +268,7 @@ export interface ContractPayment {
   paymentDate: string;
   paymentChannel: "cash" | "bank_transfer" | "line";
   slipImageUrl?: string | null;
+  notes?: string | null;
   verified: boolean;
   verifiedBy?: { id: string; name: string } | null;
 }

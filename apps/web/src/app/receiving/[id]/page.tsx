@@ -6,45 +6,8 @@ import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
-import { formatPrice, formatDate, TH, sumMoney, toNum, round2 } from "@/lib/format";
-
-// ─── API shapes (snake_case from backend) ─────────────────────────────────────
-
-interface MotorcycleRef {
-  id: string;
-  brand: string;
-  model: string;
-  year: number;
-  chassisNumber: string;
-  engineNumber: string;
-  color: string;
-  status: string;
-}
-
-interface DeliveryNoteItemApi {
-  id: string;
-  delivery_note_id: string;
-  item_type: "motorcycle" | "part" | "accessory";
-  description: string;
-  quantity: number;
-  unit_cost: number;
-  created_at: string;
-  motorcycles: MotorcycleRef[];
-}
-
-interface DeliveryNoteDetailApi {
-  id: string;
-  note_number: string;
-  supplier_name: string;
-  received_date: string;
-  received_by_user_id: string;
-  notes: string | null;
-  status: "pending" | "verified" | "cancelled";
-  created_at: string;
-  updated_at: string;
-  received_by?: { id: string; name: string; email: string };
-  items: DeliveryNoteItemApi[];
-}
+import { formatPrice, formatDate, formatDateTime, TH, sumMoney, todayLocalISO } from "@/lib/format";
+import { correctionDeadline, sameMoney, type DeliveryNoteDetailApi } from "@/lib/receiving";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -105,8 +68,10 @@ export default function ReceivingDetailPage() {
   async function handleVerify() {
     const ok = await confirm({
       title: "ยืนยันการตรวจรับใบรับสินค้า?",
-      text: "ใบรับสินค้าจะถูกทำเครื่องหมายว่าตรวจรับแล้ว และข้อมูลรถทั้งหมดจะถูกยืนยันเข้าคลังสินค้า",
-      confirmText: "ตรวจรับ",
+      text: note?.stock_posted
+        ? "ใบรับสินค้าจะถูกทำเครื่องหมายว่าตรวจรับแล้ว"
+        : "นับของครบ และเทียบเลขตัวถังกับเลขเครื่องของรถทุกคันแล้วใช่ไหม? ของจะเข้าสต็อกและขายได้ทันที หลังจากนี้จะแก้ใบรับไม่ได้",
+      confirmText: "ตรวจรับเข้าสต็อก",
       icon: "question",
     });
     if (!ok) return;
@@ -134,7 +99,9 @@ export default function ReceivingDetailPage() {
   async function handleCancel() {
     const ok = await confirm({
       title: "ยกเลิกใบรับสินค้า?",
-      text: "รถที่ยังไม่ถูกขายจะถูกยกเลิกการเชื่อมโยงกับใบรับนี้ และไม่สามารถย้อนกลับได้",
+      text: note?.stock_posted
+        ? "รถและอะไหล่จากใบนี้ที่ยังไม่ถูกขายจะถูกนำออกจากสต็อก และย้อนกลับไม่ได้"
+        : "ของในใบนี้ยังไม่เข้าสต็อก ยกเลิกแล้วจะไม่มีผลกับสต็อก และย้อนกลับไม่ได้",
       confirmText: "ยกเลิกใบรับ",
       icon: "warning",
     });
@@ -165,7 +132,7 @@ export default function ReceivingDetailPage() {
   if (loading) {
     return (
       <DashboardLayout>
-        <div className="px-8 py-6 max-w-5xl">
+        <div className="px-4 sm:px-8 py-6 max-w-5xl">
           <div className="h-5 w-40 bg-gray-100 rounded animate-pulse mb-6" />
           <div className="h-8 w-64 bg-gray-100 rounded animate-pulse mb-4" />
           <div className="grid grid-cols-4 gap-4 mb-6">
@@ -191,7 +158,7 @@ export default function ReceivingDetailPage() {
   if (error || !note) {
     return (
       <DashboardLayout>
-        <div className="px-8 py-6 max-w-5xl">
+        <div className="px-4 sm:px-8 py-6 max-w-5xl">
           <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 mb-4">
             {error ?? "ไม่พบใบรับสินค้า"}
           </div>
@@ -207,11 +174,35 @@ export default function ReceivingDetailPage() {
   }
 
   const isPending = note.status === "pending";
-  const totalValue = sumMoney(note.items, (it) => toNum(it.quantity) * toNum(it.unit_cost));
+  const canEdit = isPending && !note.stock_posted;
+  const subtotal = note.subtotal ?? sumMoney(note.items, (it) => it.amount);
+  const totalDiffers =
+    note.document_total !== null &&
+    note.grand_total !== null &&
+    !sameMoney(note.document_total, note.grand_total);
+  const deadline = correctionDeadline(note);
+  const deadlinePassed = deadline !== null && deadline < todayLocalISO();
+  const details = [
+    { label: "เลขที่เอกสาร", value: note.supplier_doc_number },
+    { label: "วันที่เอกสาร", value: note.document_date && formatDate(note.document_date) },
+    { label: "ครบกำหนดชำระ", value: note.due_date && formatDate(note.due_date) },
+    { label: "เงื่อนไขชำระเงิน", value: note.payment_terms },
+    { label: "เลขที่ใบสั่ง", value: note.order_number },
+    { label: "วันที่สั่ง", value: note.order_date && formatDate(note.order_date) },
+    { label: "เลขผู้เสียภาษีผู้จำหน่าย", value: note.supplier_tax_id },
+    { label: "สาขาผู้จำหน่าย", value: note.supplier_branch },
+    { label: "รหัสร้านกับผู้จำหน่าย", value: note.supplier_account_code },
+    { label: "Picking slip", value: note.picking_slip_number },
+    { label: "ผู้ส่งของ", value: note.carrier },
+    {
+      label: "ผู้ตรวจรับ",
+      value: note.verified_by && `${note.verified_by.name} · ${formatDateTime(note.verified_at)}`,
+    },
+  ].filter((d) => d.value);
 
   return (
     <DashboardLayout>
-      <div className="px-8 py-6 max-w-5xl">
+      <div className="px-4 sm:px-8 py-6 max-w-5xl">
         {/* Breadcrumb */}
         <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
           <Link href="/receiving" className="hover:text-gray-700 transition-colors">
@@ -222,7 +213,7 @@ export default function ReceivingDetailPage() {
         </div>
 
         {/* Header */}
-        <div className="flex items-start justify-between mb-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
           <div>
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-bold text-gray-900">
@@ -240,7 +231,15 @@ export default function ReceivingDetailPage() {
           </div>
 
           {isPending && (
-            <div className="flex gap-2 shrink-0">
+            <div className="flex flex-wrap gap-2 shrink-0">
+              {canEdit && (
+                <Link
+                  href={`/receiving/${note.id}/edit`}
+                  className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                >
+                  แก้ไข
+                </Link>
+              )}
               <button
                 onClick={handleCancel}
                 disabled={actionLoading}
@@ -253,11 +252,28 @@ export default function ReceivingDetailPage() {
                 disabled={actionLoading}
                 className="px-4 py-2 text-sm font-medium text-white bg-green-600 border border-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
               >
-                ตรวจรับ
+                {note.stock_posted ? "ตรวจรับ" : "ตรวจรับเข้าสต็อก"}
               </button>
             </div>
           )}
         </div>
+
+        {canEdit && (
+          <div className="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+            ของในใบนี้ยังไม่เข้าสต็อก กด &quot;ตรวจรับเข้าสต็อก&quot; เมื่อนับของครบแล้ว
+          </div>
+        )}
+        {totalDiffers && (
+          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            ยอดรวมไม่ตรงกับเอกสาร: ระบบคำนวณได้ {formatPrice(note.grand_total)} บนกระดาษเป็น{" "}
+            {formatPrice(note.document_total)}
+          </div>
+        )}
+        {deadline && note.status !== "cancelled" && !deadlinePassed && (
+          <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+            ถ้าเอกสารผิด แจ้งยามาฮ่าแก้ได้ถึง {formatDate(deadline)} (7 วันนับจากวันที่เอกสาร)
+          </div>
+        )}
 
         {/* Info cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -271,7 +287,9 @@ export default function ReceivingDetailPage() {
               label: "จำนวนรายการ",
               value: `${note.items.length} รายการ`,
             },
-            { label: "มูลค่ารวม", value: formatPrice(totalValue) },
+            note.grand_total !== null
+              ? { label: "ยอดรวม VAT", value: formatPrice(note.grand_total) }
+              : { label: "มูลค่ารวม", value: formatPrice(subtotal) },
           ].map((card) => (
             <div
               key={card.label}
@@ -284,6 +302,17 @@ export default function ReceivingDetailPage() {
             </div>
           ))}
         </div>
+
+        {details.length > 0 && (
+          <dl className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 mb-6 grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-3">
+            {details.map((d) => (
+              <div key={d.label}>
+                <dt className="text-xs text-gray-500">{d.label}</dt>
+                <dd className="text-sm text-gray-900 mt-0.5">{d.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
 
         {/* Notes */}
         {note.notes && (
@@ -316,16 +345,28 @@ export default function ReceivingDetailPage() {
                     >
                       {ITEM_TYPE_TH[item.item_type] ?? item.item_type}
                     </span>
+                    {item.part_number && (
+                      <span className="text-sm font-mono text-gray-600">{item.part_number}</span>
+                    )}
                     <span className="text-sm font-medium text-gray-900">
                       {item.description}
                     </span>
+                    {(item.model_version || item.model_code) && (
+                      <span className="text-xs text-gray-500">
+                        {[item.model_version && `แบบ ${item.model_version}`, item.model_code && `รหัส ${item.model_code}`]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
                   </div>
                   <div className="text-right shrink-0 ml-4">
                     <p className="text-sm font-semibold text-gray-900">
-                      {formatPrice(round2(toNum(item.quantity) * toNum(item.unit_cost)))}
+                      {formatPrice(item.amount)}
                     </p>
                     <p className="text-xs text-gray-400">
                       {item.quantity} × {formatPrice(item.unit_cost)}
+                      {!!item.discount_percent &&
+                        ` (${formatPrice(item.list_price)} ลด ${item.discount_percent}%)`}
                     </p>
                   </div>
                 </div>
@@ -400,14 +441,40 @@ export default function ReceivingDetailPage() {
 
                 {/* Motorcycle item with no records yet */}
                 {item.item_type === "motorcycle" &&
-                  item.motorcycles.length === 0 && (
+                  item.motorcycles.length === 0 &&
+                  (item.units.length > 0 ? (
+                    <ul className="mt-2 space-y-1 text-xs text-gray-600">
+                      {item.units.map((u) => (
+                        <li key={u.chassis_number}>
+                          เลขตัวถัง <span className="font-mono text-gray-900">{u.chassis_number}</span> · เลขเครื่องยนต์{" "}
+                          <span className="font-mono text-gray-900">{u.engine_number}</span>
+                          {item.color && ` · สี${item.color}`}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
                     <p className="mt-2 text-xs text-gray-400">
                       ยังไม่มีข้อมูลรถที่เชื่อมโยง
                     </p>
-                  )}
+                  ))}
               </div>
             ))}
           </div>
+
+          {note.grand_total !== null && (
+            <dl className="border-t border-gray-100 px-5 py-4 text-sm space-y-1">
+              {[
+                ["รวมเงินก่อน VAT", subtotal],
+                [`VAT ${note.vat_rate}%`, note.vat_amount],
+                ["รวมทั้งสิ้น", note.grand_total],
+              ].map(([label, value]) => (
+                <div key={label} className="flex justify-end gap-6">
+                  <dt className="text-gray-500">{label}</dt>
+                  <dd className="w-32 text-right font-medium text-gray-900 tabular-nums">{formatPrice(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </div>
       </div>
     </DashboardLayout>

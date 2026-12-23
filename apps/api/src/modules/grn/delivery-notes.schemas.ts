@@ -1,24 +1,87 @@
 import { z } from "zod";
+import { gregorianDate } from "./document-math.js";
 
-const deliveryNoteItemSchema = z.object({
-  item_type: z.enum(["motorcycle", "part", "accessory"]),
-  description: z.string().min(1).max(500),
-  quantity: z.number().int().positive(),
-  unit_cost: z.number().positive(),
-  // For motorcycle items: chassis/engine numbers (required per item when type=motorcycle)
-  chassis_numbers: z.array(z.string().min(1)).optional(),
-  engine_numbers: z.array(z.string().min(1)).optional(),
-  color: z.string().min(1).optional(),
-  year: z.number().int().min(1900).max(2100).optional(),
-  selling_price: z.number().positive().optional(),
-});
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD format")
+  .transform(gregorianDate)
+  .refine((d) => {
+    const parsed = new Date(d);
+    return !isNaN(parsed.getTime()) && parsed.toISOString().startsWith(d);
+  }, "Not a real date");
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => v || undefined);
+
+const deliveryNoteItemSchema = z
+  .object({
+    item_type: z.enum(["motorcycle", "part", "accessory"]),
+    description: z.string().trim().min(1).max(500),
+    quantity: z.number().int().positive().max(100_000),
+    // Cost per unit before VAT. Not needed when list_price is given: it is then
+    // calculated from list_price and discount_percent the way the supplier does.
+    unit_cost: z.number().nonnegative().optional(),
+    list_price: z.number().positive().optional(),
+    discount_percent: z.number().min(0).max(100).optional(),
+    selling_price: z.number().positive().optional(),
+    // Parts
+    part_number: optionalText(100),
+    /** Put the quantity on this existing stock item instead of matching by part number */
+    addon_id: optionalText(36),
+    // Motorcycles: one chassis and one engine number per unit
+    chassis_numbers: z.array(z.string().trim().min(1).max(100)).optional(),
+    engine_numbers: z.array(z.string().trim().min(1).max(100)).optional(),
+    model_version: optionalText(50),
+    model_code: optionalText(50),
+    color: optionalText(50),
+    year: z.number().int().min(1900).max(2100).optional(),
+  })
+  .superRefine((item, ctx) => {
+    if (item.list_price === undefined && !item.unit_cost) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["unit_cost"],
+        message: "unit_cost or list_price is required",
+      });
+    }
+  });
 
 export const createDeliveryNoteSchema = z.object({
-  note_number: z.string().min(1).max(50),
-  supplier_name: z.string().min(1).max(255),
-  received_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD format"),
+  /** Our own running number. Generated (GRN-YYYYMMDD-001) when left out. */
+  note_number: optionalText(50),
+  supplier_name: z.string().trim().min(1).max(255),
+  received_date: isoDate,
   notes: z.string().optional(),
-  items: z.array(deliveryNoteItemSchema).min(1),
+
+  // Header of the supplier's document
+  document_type: z.enum(["motorcycle", "parts"]).optional(),
+  supplier_doc_number: optionalText(50),
+  document_date: isoDate.nullish(),
+  due_date: isoDate.nullish(),
+  payment_terms: optionalText(50),
+  supplier_tax_id: optionalText(20),
+  supplier_branch: optionalText(50),
+  supplier_account_code: optionalText(50),
+  order_number: optionalText(100),
+  order_date: isoDate.nullish(),
+  picking_slip_number: optionalText(50),
+  carrier: optionalText(255),
+  vat_rate: z.number().min(0).max(100).optional(),
+
+  /** Grand total printed on the paper; must equal the calculated one … */
+  document_total: z.number().positive().nullish(),
+  /** … unless the user has seen the difference and accepts it */
+  accept_total_mismatch: z.boolean().optional(),
+
+  /** Goods were checked on arrival: verify the note and add to stock right away */
+  verify_now: z.boolean().optional(),
+
+  items: z.array(deliveryNoteItemSchema).min(1).max(500),
 });
 
 export const listDeliveryNotesSchema = z.object({
@@ -26,6 +89,8 @@ export const listDeliveryNotesSchema = z.object({
   limit: z.coerce.number().int().positive().max(100).default(20),
   status: z.enum(["pending", "verified", "cancelled"]).optional(),
   supplier: z.string().optional(),
+  /** Supplier, note number, supplier document number, part number or chassis number */
+  search: z.string().trim().max(100).optional(),
   date_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   date_to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
@@ -35,6 +100,31 @@ export const updateDeliveryNoteSchema = z.object({
   notes: z.string().optional(),
 });
 
+const codeList = z
+  .string()
+  .optional()
+  .transform((v) =>
+    (v ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 200)
+  );
+
+export const lookupSchema = z.object({
+  part_numbers: codeList,
+  part_names: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .transform((v) => (v === undefined ? [] : [v].flat()).filter(Boolean).slice(0, 200)),
+  model_versions: codeList,
+});
+
+export const readTextSchema = z.object({
+  text: z.string().min(1).max(200_000),
+});
+
 export type CreateDeliveryNoteInput = z.infer<typeof createDeliveryNoteSchema>;
+export type DeliveryNoteItemInput = CreateDeliveryNoteInput["items"][number];
 export type ListDeliveryNotesInput = z.infer<typeof listDeliveryNotesSchema>;
 export type UpdateDeliveryNoteInput = z.infer<typeof updateDeliveryNoteSchema>;

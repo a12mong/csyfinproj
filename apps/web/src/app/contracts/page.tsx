@@ -995,12 +995,20 @@ function ContractsPageContent() {
               ทั้งหมด {total} สัญญา
             </p>
           </div>
-          <button
-            onClick={() => setShowNewModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-          >
-            <span>+</span> สร้างสัญญา
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/contracts/import"
+              className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+            >
+              นำเข้าสัญญาเดิม
+            </Link>
+            <button
+              onClick={() => setShowNewModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+            >
+              <span>+</span> สร้างสัญญา
+            </button>
+          </div>
         </div>
 
         {/* Navigation Tabs (สไตล์เดียวกับหน้า /inventory) */}

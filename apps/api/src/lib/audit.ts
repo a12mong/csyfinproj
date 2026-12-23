@@ -60,6 +60,7 @@ const ENTITY_LABELS: Record<string, string> = {
   sales: "รายการขาย",
   customers: "ลูกค้า",
   contracts: "สัญญา",
+  "contract-imports": "นำเข้าสัญญาจาก Excel",
   installments: "งวดชำระ",
   payments: "การรับชำระ",
   finance: "การเงิน",
@@ -89,6 +90,12 @@ export function auditTap(req: Request, res: Response, next: NextFunction): void 
   }
   // LINE webhook is high-volume machine traffic; linking is logged separately
   if (req.path.startsWith("/webhooks/")) {
+    next();
+    return;
+  }
+
+  // Reads a document into the form without saving anything
+  if (req.path === "/delivery-notes/read") {
     next();
     return;
   }

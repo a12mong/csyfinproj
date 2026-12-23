@@ -127,6 +127,9 @@ export async function sendReminders(input: SendRemindersInput) {
   return { data: { sent, failed } };
 }
 
+/** Customers without a known phone are stored as "-" (old paper contracts, anonymized customers). */
+const hasPhone = (phone: string) => /\d/.test(phone);
+
 // Determine which channel+address pairs to use for a customer
 function resolveChannels(
   preferredChannel: "line" | "sms" | "email" | undefined,
@@ -138,7 +141,7 @@ function resolveChannels(
     // Use only the requested channel if customer has that contact info
     if (preferredChannel === "line" && customer.lineId) {
       results.push({ channel: "line", address: customer.lineId });
-    } else if (preferredChannel === "sms") {
+    } else if (preferredChannel === "sms" && hasPhone(customer.phone)) {
       results.push({ channel: "sms", address: customer.phone });
     } else if (preferredChannel === "email" && customer.email) {
       results.push({ channel: "email", address: customer.email });
@@ -150,7 +153,7 @@ function resolveChannels(
   // Default: prefer LINE → SMS → email
   if (customer.lineId) {
     results.push({ channel: "line", address: customer.lineId });
-  } else if (customer.phone) {
+  } else if (hasPhone(customer.phone)) {
     results.push({ channel: "sms", address: customer.phone });
   } else if (customer.email) {
     results.push({ channel: "email", address: customer.email });
