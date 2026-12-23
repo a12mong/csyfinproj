@@ -109,6 +109,21 @@ describe("Parts, accessories and services", () => {
     expect((await addon(id)).stock).toBe(12);
   });
 
+  it("changes only the fields it is sent", async () => {
+    const call = await asAdmin();
+    const { id } = await factories.createAddon({ type: "part", price: decimal(200) });
+    await call("PATCH", `/addons/${id}`, { price: 260 });
+    expect((await call("PATCH", `/addons/${id}`, { description: "Left side" })).status).toBe(200);
+    const part = await testPrisma.addon.findUniqueOrThrow({ where: { id } });
+    expect([Number(part.price), part.description]).toEqual([260, "Left side"]);
+
+    const made = (await call("POST", "/motorcycles", bike(1))).body.data;
+    await call("PATCH", `/motorcycles/${made.id}`, { selling_price: 64900 });
+    expect((await call("PATCH", `/motorcycles/${made.id}`, { color: "Red" })).status).toBe(200);
+    const moto = await testPrisma.motorcycle.findUniqueOrThrow({ where: { id: made.id } });
+    expect([Number(moto.sellingPrice), moto.color, moto.model]).toEqual([64900, "Red", "TEST155"]);
+  });
+
   it("refuses VAT above the cost", async () => {
     const call = await asAdmin();
     const item = { name: "Bolt", type: "part", price: 60 };
@@ -251,6 +266,38 @@ describe("Goods receiving", () => {
     expect((await patch("cancelled", opened.updated_at)).body.error).toBe(STALE);
     expect(await testPrisma.addon.count()).toBe(0);
     expect((await patch("verified", edited.updated_at)).status).toBe(200);
+  });
+
+  it("refuses to save over a correction made after the note was opened", async () => {
+    const call = await asAdmin();
+    const { id, updated_at } = (await call("POST", "/delivery-notes", note([part({ quantity: 400 })]))).body.data;
+    const put = (quantity: number, extra: object = {}) =>
+      call("PUT", `/delivery-notes/${id}`, note([part({ quantity })], extra));
+
+    expect((await put(4, { expected_updated_at: updated_at })).status).toBe(200);
+    expect(await put(400, { expected_updated_at: updated_at, verify_now: true })).toMatchObject({
+      status: 409,
+      body: { error: "ใบรับสินค้านี้ถูกแก้ไขหลังจากที่คุณเปิด กรุณาเปิดใหม่แล้วตรวจอีกครั้ง" },
+    });
+    const kept = (await call("GET", `/delivery-notes/${id}`)).body.data;
+    expect([kept.status, kept.items[0].quantity]).toEqual(["pending", 4]);
+    expect(await testPrisma.addon.count()).toBe(0);
+
+    expect((await put(5)).status).toBe(200);
+    const fresh = (await call("GET", `/delivery-notes/${id}`)).body.data;
+    expect((await put(6, { expected_updated_at: fresh.updated_at, verify_now: true })).status).toBe(200);
+    expect((await testPrisma.addon.findFirstOrThrow()).stockQty).toBe(6);
+    expect((await put(7, { expected_updated_at: updated_at })).body.error).toBe(
+      "แก้ไขได้เฉพาะใบรับที่ยังไม่ได้รับของเข้าสต็อก"
+    );
+  });
+
+  it("tells when a known part is switched off", async () => {
+    const call = await asAdmin();
+    await factories.createAddon({ sku: "TST-1", name: "Bolt", type: "part", active: false });
+    await factories.createAddon({ sku: "TST-2", name: "Nut", type: "part" });
+    const { data } = (await call("GET", "/delivery-notes/lookup?part_numbers=TST-1,TST-2,TST-3")).body;
+    expect(data.parts.map((p: any) => p.active)).toEqual([false, true, null]);
   });
 
   it("does not put a motorcycle on sale without a selling price", async () => {

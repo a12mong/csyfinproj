@@ -350,3 +350,14 @@ describe("Reminders", () => {
     expect(await lastMessage()).toContain(invoice.invoiceNumber);
   });
 });
+
+describe("Printable pages", () => {
+  it("load their script from where the page came from, also over plain http", async () => {
+    const { contract } = await factories.createContractDeal(admin);
+    const res = await makeRequest("GET", `/api/v1/contracts/${contract.id}/print/cover`, admin);
+    expect(res.status).toBe(200);
+    const policy = res.headers.get("content-security-policy") ?? "";
+    expect(policy).toContain("script-src 'self'");
+    expect(policy).not.toContain("upgrade-insecure-requests");
+  });
+});

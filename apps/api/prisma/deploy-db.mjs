@@ -9,7 +9,8 @@
 // _prisma_migrations history. The first time this script meets such a
 // database it switches it over, once:
 //   1. `prisma db push` (the old way) brings it up to the current schema
-//   2. every migration folder is marked as applied (`prisma migrate resolve`)
+//   2. every migration folder is marked as applied (`prisma migrate resolve`),
+//      the baseline last: an interrupted switch can simply be run again
 // From then on it only runs `prisma migrate deploy`.
 //
 // --accept-data-loss is passed to that one-time db push only (dev).
@@ -108,7 +109,9 @@ async function main() {
     // db push only creates structure. The data back-fills in the migrations
     // (UPDATE statements that touch only rows not filled yet) still have to run.
     await runBackfills(missing);
-    for (const name of missing) {
+    // The baseline goes last: it marks the switch as done, so a run that was
+    // interrupted before it starts over in full.
+    for (const name of [...missing.filter((m) => m !== baseline), baseline]) {
       prisma(["migrate", "resolve", "--applied", name]);
     }
   } else if (state.appTables === 0) {

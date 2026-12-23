@@ -122,22 +122,31 @@ export default function MotorcycleDetailPage() {
       if (!(await confirmCost(cost))) return;
     }
 
+    // Only what the user changed: someone else may have changed the rest meanwhile
+    const model = form.model.trim();
+    const color = form.color.trim();
+    const changes = {
+      ...(model !== moto.model && { model }),
+      ...(color !== moto.color && { color }),
+      ...(showsPrice && sellingPrice !== Number(moto.sellingPrice) && { selling_price: sellingPrice }),
+      ...(form.status !== moto.status && { status: form.status }),
+      ...(form.chassis_number !== moto.chassisNumber && { chassis_number: form.chassis_number }),
+      ...(form.engine_number !== moto.engineNumber && { engine_number: form.engine_number }),
+      ...(hasNewCost && costPayload(cost)),
+    };
+    if (Object.keys(changes).length === 0) {
+      toastSuccess("ไม่มีการเปลี่ยนแปลง");
+      setEditing(false);
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await apiFetch<{ data: Motorcycle }>(
         `/motorcycles/${params.id}`,
         {
           method: "PATCH",
-          body: JSON.stringify({
-            model: form.model.trim(),
-            color: form.color.trim(),
-            ...(showsPrice && { selling_price: sellingPrice }),
-            // Only what the user changed: a sale may have moved the status meanwhile
-            ...(form.status !== moto.status && { status: form.status }),
-            ...(form.chassis_number !== moto.chassisNumber && { chassis_number: form.chassis_number }),
-            ...(form.engine_number !== moto.engineNumber && { engine_number: form.engine_number }),
-            ...(hasNewCost && costPayload(cost)),
-          }),
+          body: JSON.stringify(changes),
         }
       );
       setMoto(res.data);

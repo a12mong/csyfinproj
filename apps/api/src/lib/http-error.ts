@@ -34,14 +34,26 @@ function duplicate(constraint: string): SafeError {
   return { status: 409, message: label ? `ข้อมูลซ้ำ: ${label}` : "ข้อมูลซ้ำ" };
 }
 
+// Prisma code → answer. P2010 (raw query) only when the database reports a deadlock.
+const CONFLICT: SafeError = { status: 409, message: "มีผู้อื่นทำรายการเดียวกันอยู่ กรุณาลองใหม่อีกครั้ง" };
+const KNOWN_CODES: Record<string, SafeError> = {
+  P2003: { status: 409, message: "ข้อมูลนี้ถูกอ้างถึงอยู่ หรืออ้างถึงข้อมูลที่ไม่มีแล้ว" },
+  P2025: { status: 404, message: "ไม่พบข้อมูล" },
+  P2028: { status: 503, message: "ระบบกำลังทำงานหนัก กรุณาลองใหม่" },
+  P2034: CONFLICT,
+};
+const DEADLOCK = /Code: `1213`|deadlock/i;
+
 const INVALID_DATA_CODES = new Set(["P2000", "P2006", "P2007", "P2020", "P2033"]);
 
 function fromDatabaseError(err: unknown): SafeError | null {
-  const e = (err ?? {}) as { code?: unknown; name?: unknown; meta?: { target?: unknown } };
+  const e = (err ?? {}) as { code?: unknown; name?: unknown; message?: unknown; meta?: { target?: unknown } };
   if (e.code === "P2002") return duplicate([e.meta?.target].flat().join(","));
-  if (typeof e.code === "string" && INVALID_DATA_CODES.has(e.code)) return { status: 400, message: INVALID_DATA };
   if (e.name === "PrismaClientValidationError") return { status: 400, message: INVALID_DATA };
-  return null;
+  if (typeof e.code !== "string") return null;
+  if (INVALID_DATA_CODES.has(e.code)) return { status: 400, message: INVALID_DATA };
+  if (e.code === "P2010" && DEADLOCK.test(String(e.message))) return CONFLICT;
+  return Object.hasOwn(KNOWN_CODES, e.code) ? KNOWN_CODES[e.code]! : null;
 }
 
 /**
@@ -66,7 +78,13 @@ export function sendError(res: Response, err: unknown): void {
     return;
   }
   const known = fromDatabaseError(err);
-  if (!known) console.error("[API] Unhandled error:", err);
+  if (!known) {
+    console.error("[API] Unhandled error:", err);
+  } else {
+    // Code only: the message can hold what the user typed. Duplicates are everyday answers.
+    const { code, name, meta } = err as { code?: string; name?: string; meta?: { modelName?: string } };
+    if (code !== "P2002") console.warn(`[API] Database error ${code ?? name} (${meta?.modelName ?? "-"}) -> ${known.status}`);
+  }
   res.status(known?.status ?? 500).json({ error: known?.message ?? INTERNAL_ERROR });
 }
 

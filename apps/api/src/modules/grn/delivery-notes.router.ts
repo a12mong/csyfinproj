@@ -7,6 +7,7 @@ import {
   listDeliveryNotesSchema,
   lookupSchema,
   readTextSchema,
+  replaceDeliveryNoteSchema,
   updateDeliveryNoteSchema,
 } from "./delivery-notes.schemas.js";
 import {
@@ -150,7 +151,7 @@ deliveryNotesRouter.post("/", requirePermission("receiving", "edit"), async (req
 
 // PUT /api/v1/delivery-notes/:id — correct a note that is not in stock yet
 deliveryNotesRouter.put("/:id", requirePermission("receiving", "edit"), async (req, res) => {
-  const parsed = createDeliveryNoteSchema.safeParse(req.body);
+  const parsed = replaceDeliveryNoteSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
     return;

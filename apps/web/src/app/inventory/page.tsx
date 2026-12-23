@@ -380,15 +380,17 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
     e.preventDefault();
     if (!validate()) return;
     if (hasNewCost && !(await confirmCost(cost))) return;
-    setSubmitting(true);
-    setSubmitError(null);
 
-    // Null clears a text. A service has no SKU, cost or stock, so none are sent.
+    const name = form.name.trim();
+    const description = form.description.trim() || null;
+    const price = parseFloat(form.price);
+    // Of an existing item only what was changed: someone else may have changed the
+    // rest meanwhile. Null clears a text. A service has no SKU, cost or stock.
     const body: Record<string, unknown> = {
-      name: form.name.trim(),
-      description: form.description.trim() || null,
-      price: parseFloat(form.price),
-      type: form.type,
+      ...(name !== addon?.name && { name }),
+      ...((!addon || description !== (addon.description || null)) && { description }),
+      ...((!addon || price !== Number(addon.price)) && { price }),
+      ...(form.type !== addon?.type && { type: form.type }),
       ...(form.type !== "service" &&
         form.sku.trim() !== (addon?.sku ?? "") && { sku: form.sku.trim() || null }),
       ...(hasNewCost && costPayload(cost)),
@@ -396,6 +398,14 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
       ...(form.type !== "service" && !addon && { stock_qty: Number(form.stock_qty || 0) }),
     };
 
+    if (Object.keys(body).length === 0) {
+      toastSuccess("ไม่มีการเปลี่ยนแปลง");
+      onCancel();
+      return;
+    }
+
+    setSubmitting(true);
+    setSubmitError(null);
     try {
       if (addon) {
         await apiFetch(`/addons/${addon.id}`, {

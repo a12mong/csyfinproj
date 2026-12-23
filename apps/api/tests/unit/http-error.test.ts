@@ -32,6 +32,26 @@ describe("sendError", () => {
     expect(answer(Object.assign(new Error("x"), { name: "PrismaClientValidationError" }))[0]).toBe(400);
   });
 
+  it("tells what to do about the known database errors, and logs their code", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const raw = (text: string) => Object.assign(new Error(`Raw query failed. ${text}`), { code: "P2010" });
+    const busy = [409, "มีผู้อื่นทำรายการเดียวกันอยู่ กรุณาลองใหม่อีกครั้ง"];
+    expect(answer(prismaError("P2034"))).toEqual(busy);
+    expect(answer(raw("Code: `1213`. Message: `Deadlock found when trying to get lock`"))).toEqual(busy);
+    expect(answer(prismaError("P2028"))).toEqual([503, "ระบบกำลังทำงานหนัก กรุณาลองใหม่"]);
+    expect(answer(prismaError("P2025"))).toEqual([404, "ไม่พบข้อมูล"]);
+    expect(answer(prismaError("P2003"))).toEqual([409, "ข้อมูลนี้ถูกอ้างถึงอยู่ หรืออ้างถึงข้อมูลที่ไม่มีแล้ว"]);
+    expect(answer(prismaError("P2000"))[0]).toBe(400);
+    expect(warn).toHaveBeenCalledTimes(6);
+    expect(warn.mock.calls[0]![0]).toContain("P2034");
+    warn.mockRestore();
+
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(answer(raw("Code: `1064`. Message: `You have an error in your SQL syntax`"))[0]).toBe(500);
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it("hides everything else", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(answer(new TypeError("cannot read x of undefined"))).toEqual([500, "เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่"]);

@@ -414,6 +414,12 @@ export default function RolesSettingsPage() {
                         <tr key={pm.page}>
                           <td className="py-2.5 font-medium text-gray-800">
                             {PAGE_LABELS[pm.page] ?? pm.page}
+                            {pm.page === "payments" && (
+                              <span className="block max-w-xs text-[11px] font-normal text-gray-500">
+                                บทบาทรับชำระต้องมีสิทธิ์ &quot;ดูลูกค้า&quot; และ &quot;ดูสัญญา&quot; ด้วย
+                                จึงจะค้นหาในหน้ารับชำระได้
+                              </span>
+                            )}
                           </td>
                           {["view", "edit"].map((action) => (
                             <td key={action} className="py-2.5 text-center">

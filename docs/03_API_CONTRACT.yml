@@ -3,6 +3,18 @@ api:
   version: v1
   auth: "Bearer JWT"
 
+# ─── Common rules ───
+# Errors: { error: "Thai text for the user", details?: field errors }
+#   400 invalid input · 401 no session, or ended by a password change · 403 no permission
+#   404 not found · 409 duplicate ("ข้อมูลซ้ำ: …"), changed by someone else, or two people
+#   at once (try again) · 429 too many wrong passwords · 503 busy (try again) · 500 unexpected
+# Paging: page >= 1, limit 1..100, else 400.
+# Dates: YYYY-MM-DD; Buddhist-era years are converted. "Today" is the day in Thailand.
+# cost_price / cost_vat are left out of every answer without inventory.view_cost_price;
+# ID card numbers are masked without customers.view_pii.
+# expected_updated_at: updated_at of the record as the user opened it; 409 when it was
+# changed since. Left out = not checked.
+
 # ─── Enums (from Prisma schema) ───
 enums:
   PaymentMethod: "cash | installment | finance_company"
@@ -19,10 +31,20 @@ endpoints:
       path: /api/v1/auth/login
       description: "User login"
       request:
-        body: { email: string, password: string }
+        body: { username: "string — user name or e-mail", password: string }
       response:
-        200: { token: string, user: User }
-        401: { error: "Invalid credentials" }
+        200: { user: User }   # the token is only in the HttpOnly cookie
+        401: { error: "Wrong user name or password" }
+        429: "10 wrong tries on one account, or 100 from one address over all accounts, in 15 minutes; correct ones don't count"
+
+    - method: POST
+      path: /api/v1/auth/change-password
+      description: "Change your own password; every other session of the user ends"
+      auth: required
+      request:
+        body: { current_password: string, new_password: "string — at least 8 characters" }
+      response:
+        200: { ok: true }
 
     - method: POST
       path: /api/v1/auth/register
@@ -52,7 +74,7 @@ endpoints:
 
     - method: POST
       path: /api/v1/motorcycles
-      description: "Add motorcycle to inventory"
+      description: "Add motorcycle to inventory. selling_price is required and more than 0; cost_price is required from users who may see costs"
       auth: required
       request:
         body: { model: string, year: number, chassis_number: string, engine_number: string, color: string, cost_price: number, cost_vat: number|null, selling_price: number }
@@ -61,12 +83,50 @@ endpoints:
 
     - method: PATCH
       path: /api/v1/motorcycles/:id
-      description: "Update motorcycle"
+      description: "Update motorcycle. Send only the fields that changed; the others keep their value"
       auth: required
       request:
-        body: { model?: string, color?: string, selling_price?: number, status?: string }
+        body: { model?: string, color?: string, cost_price?: number, cost_vat?: number|null, selling_price?: number, status?: "in_stock | reserved", chassis_number?: string, engine_number?: string }
       response:
         200: { data: Motorcycle }
+      errors:
+        403: "Chassis and engine numbers: admin only"
+        409: "The bike was sold (status, chassis and engine number), or a number is in use"
+
+  # --- Goods receiving --- (rules: receiving.md)
+  delivery_notes:
+    - method: POST
+      path: /api/v1/delivery-notes
+      description: "Create a note; verify_now puts the goods into stock right away"
+      auth: "receiving.edit"
+      errors:
+        409: "Received before; a bike without a selling price, or a free new part without one (when going into stock)"
+
+    - method: PUT
+      path: /api/v1/delivery-notes/:id
+      description: "Replace the contents of a note that is not in stock yet"
+      auth: "receiving.edit"
+      request:
+        body: "as POST, plus expected_updated_at?"
+      errors:
+        409: "Edited since it was opened, or no longer pending; nothing is changed"
+
+    - method: PATCH
+      path: /api/v1/delivery-notes/:id
+      description: "Receive into stock, or cancel"
+      auth: "receiving.edit"
+      request:
+        body: { status: "verified | cancelled", expected_updated_at?: string, notes?: string }
+      errors:
+        409: "Edited since it was opened, no longer pending, or a bike has no selling price"
+
+    - method: GET
+      path: /api/v1/delivery-notes/lookup
+      description: "What the shop knows about parts and bike versions. active = false: switched off for sales"
+      auth: "receiving.view"
+      query: { part_numbers?: "a,b", part_names?: string, model_versions?: "a,b" }
+      response:
+        200: { data: "{ parts, same_name, bikes }" }
 
   # --- Customers ---
   customers:
@@ -96,8 +156,10 @@ endpoints:
 
     - method: PATCH
       path: /api/v1/customers/:id
-      description: "Update customer"
+      description: "Update customer. Send only the fields that changed; an empty email, line_id or address clears it"
       auth: required
+      request:
+        body: { name?: string, phone?: string, id_card_number?: string, email?: string, line_id?: string, address?: string }
       response:
         200: { data: Customer }
 
@@ -112,9 +174,7 @@ endpoints:
         status?: "SaleStatus"
         customer_id?: string
         payment_method?: "PaymentMethod"
-        search?: "string — search by customer name or motorcycle model"
-        date_from?: "string (YYYY-MM-DD)"
-        date_to?: "string (YYYY-MM-DD)"
+        q?: "string — customer name or phone, chassis or engine number"
         page?: number
         limit?: number
       response:
@@ -139,7 +199,8 @@ endpoints:
           customer_id: string
           motorcycle_id: string
           total_price: number
-          down_payment: number
+          discount_amount?: number
+          down_payment: "number — not used for cash, where the net price is paid"
           finance_amount: "number — total_price minus down_payment"
           num_installments: "number — 0 for cash"
           interest_rate: "number — annual rate %, 0 for cash"
@@ -159,19 +220,21 @@ endpoints:
 
     - method: PATCH
       path: /api/v1/sales/:id
-      description: "Update sale (limited fields based on status)"
-      auth: required
+      description: |
+        Update status or notes. Cancelling returns the motorcycle and parts to stock and
+        rejects payments still waiting; approved money is refunded outside the system.
+      auth: "sales.edit"
       request:
         body:
           status?: "SaleStatus"
-          notes?: string
-          finance_company_name?: string
-          finance_reference_number?: string
+          notes?: "string — empty clears"
+          cancel_reason?: "string — required to cancel"
       response:
-        200: { data: SaleWithDetails }
+        200: { data: SaleWithDetails, approved_amount?: "number — money already approved, when cancelling" }
       errors:
-        400: "INVALID_STATUS_TRANSITION"
+        403: "Cancelling a sale with approved money: admin only"
         404: "SALE_NOT_FOUND"
+        409: "Already cancelled, a contract that is not cancelled is linked, or (completed) installments or the down payment not paid and approved in full"
 
   # --- Contracts (NEW — TDS-54) ---
   # Contract groups one or more sales under a single financing agreement.
@@ -232,11 +295,9 @@ endpoints:
       description: "List contracts with filters"
       auth: required
       query:
-        status?: "ContractStatus"
+        status?: "ContractStatus, or several: active,defaulted"
         customer_id?: string
-        search?: "string — search by contract_number or customer name"
-        date_from?: "string (YYYY-MM-DD)"
-        date_to?: "string (YYYY-MM-DD)"
+        q?: "string — contract number, customer name or phone"
         page?: number
         limit?: number
       response:
@@ -282,17 +343,21 @@ endpoints:
 
     - method: PATCH
       path: /api/v1/contracts/:id
-      description: "Update contract status or notes"
-      auth: required
+      description: |
+        Update contract status or notes. Linked installment sales follow the status;
+        cancelling makes them active again, so they can go on a new contract. A sale is
+        completed only once its down payment is approved in full too.
+      auth: "contracts.edit"
       request:
         body:
-          status?: "ContractStatus — allowed transitions: active→completed, active→defaulted, active→cancelled"
-          notes?: string
+          status?: "ContractStatus — anything but out of cancelled; defaulted only from active"
+          notes?: "string — empty clears"
       response:
-        200: { data: ContractDetail }
+        200: { data: ContractDetail, pending_payments?: "number, when cancelling", approved_amount?: "number, when cancelling" }
       errors:
-        400: "INVALID_STATUS_TRANSITION"
+        403: "Cancelling a contract with approved money: admin only"
         404: "CONTRACT_NOT_FOUND"
+        409: "Transition not allowed, or closing with installments, late fees or unapproved payments left"
 
     - method: GET
       path: /api/v1/contract-imports/template
@@ -368,12 +433,13 @@ endpoints:
           first_due_date: "string (YYYY-MM-DD) — after today and the start date, at most 2 months after the start date"
           monthly_amount: "number — from the formula's amount at the contract's own rate, up to 2% above the rounded standard amount"
           reason: "string — required"
+          expected_updated_at?: string
       response:
         200: { data: "Contract with installments" }
       errors:
         403: "No contracts.edit_schedule permission"
         404: "CONTRACT_NOT_FOUND"
-        409: "Locked — a payment exists (rejected ones don't count), the first due date has come, or the contract is not active"
+        409: "Edited since it was opened, or locked — a payment exists (rejected ones don't count), the first due date has come, or the contract is not active"
         422: "Outside the limits above, or nothing changed"
 
     - method: GET
@@ -495,7 +561,7 @@ endpoints:
     - method: GET
       path: /api/v1/installments
       description: "List installments across all sales and contracts"
-      auth: required
+      auth: "payments.view, contracts.view or finance.view"
       query:
         sale_id?: string
         contract_id?: string
@@ -516,45 +582,75 @@ endpoints:
 
   # --- Payments ---
   payments:
+    - method: GET
+      path: /api/v1/payments
+      description: "List payments with customer, bike, item, recorder and approver"
+      auth: "payments.view"
+      query:
+        verified?: "true = approved, false = waiting for approval (without rejected ones)"
+        rejected?: "true | false"
+        date?: "string — payment date"
+        decided_on?: "string — day it was approved or rejected, with verified=true or rejected=true"
+        contract_id?: string
+        contract_number?: string
+        installment_id?: string
+        sale_id?: string
+        payment_channel?: PaymentChannel
+        page?: number
+        limit?: number
+      response:
+        200: { data: "Payment[] — with batchTotal and batchCount of the same receipt", total: number }
+
     - method: POST
       path: /api/v1/payments
-      description: "Record a payment for a sale installment (with optional slip upload)"
-      auth: required
+      description: |
+        Record money, to be approved. It goes to a contract (installment_id or contract_id;
+        oldest open installment first, one payment per installment) or to one item of a sale
+        (sale_id + purpose).
+      auth: "payments.edit"
       request:
         content_type: multipart/form-data
         body:
-          installment_id: string
-          contract_id?: "string — optional, links payment to contract directly"
-          amount: number
-          payment_date: string
+          installment_id?: string
+          contract_id?: string
+          sale_id?: string
+          purpose?: "down_payment | finance_payout | commission | addon | motorcycle — with sale_id"
+          addon_id?: "string — with purpose addon"
+          amount: "number — at most what is owed"
+          late_fee_amount?: number
+          payment_date: "string — not in the future, at most 365 days back"
           payment_channel?: "cash | bank_transfer | line"
-          slip_image?: file
+          slip_image?: "file — required for bank_transfer"
           notes?: string
       response:
-        201: { data: Payment }
+        201: { data: Payment, warnings?: "string[]" }
       errors:
-        400: "VALIDATION_ERROR"
-        404: "INSTALLMENT_NOT_FOUND"
+        400: "Invalid, or more than is owed"
+        404: "Not found"
+        409: "The contract is closed or cancelled, or the sale is cancelled"
+        422: "Every installment already has a payment recorded"
 
     - method: PATCH
       path: /api/v1/payments/:id/verify
-      description: "Verify a payment slip"
-      auth: required
+      description: "Approve (true) or reject (false, reason in notes). Approving issues the tax invoice, except for late fees"
+      auth: "payments.approve_payment"
       request:
-        body: { verified: boolean, notes?: string }
+        body: { verified: boolean, notes?: string, amount?: "number — LINE slips: the amount on the slip" }
       response:
         200: { data: Payment }
+      errors:
+        409: "Decided the other way already, or the contract or sale is cancelled (it can still be rejected)"
 
   # --- Notifications ---
   notifications:
     - method: POST
       path: /api/v1/notifications/send-reminders
-      description: "Trigger payment reminders for overdue installments"
-      auth: required
+      description: "Remind every overdue installment. LINE only reaches customers who linked their account; SMS and email are not connected"
+      auth: "finance.send_reminder"
       request:
         body: { channel?: "line | sms | email", customer_id?: string }
       response:
-        200: { sent: number, failed: number }
+        200: { data: { sent: number, failed: number, failures: "reasons with counts" } }
 
     - method: GET
       path: /api/v1/notifications/logs
@@ -575,12 +671,34 @@ endpoints:
 
     - method: POST
       path: /api/v1/addons
-      description: "Create add-on service"
-      auth: required
+      description: "Create a part, accessory or service (a service has no SKU or stock)"
+      auth: "inventory.edit"
       request:
-        body: { name: string, description?: string, price: number }
+        body: { name: string, description?: string|null, price: number, type?: "part | accessory | service", sku?: string|null, cost_price?: number, cost_vat?: number|null, stock_qty?: number }
       response:
         201: { data: Addon }
+
+    - method: PATCH
+      path: /api/v1/addons/:id
+      description: "Update. Send only the fields that changed; the others keep their value"
+      auth: "inventory.edit"
+      request:
+        body:
+          name?: string
+          description?: "string | null"
+          price?: number
+          type?: "part | accessory | service"
+          sku?: "string | null"
+          cost_price?: number
+          cost_vat?: "number | null"
+          active?: boolean
+          stock_delta?: "number — pieces to add or take away"
+          stock_qty?: "number — counted figure, needs expected_stock_qty"
+          expected_stock_qty?: "number — stock the user saw"
+      response:
+        200: { data: Addon }
+      errors:
+        409: "Not enough stock, stock changed since, or the SKU is in use"
 
 # ─── Types ───
 types:
@@ -619,7 +737,11 @@ types:
     motorcycle: Motorcycle
     installments: Installment[]
     addons: Addon[]
-    contract_sales: "ContractSaleRef[] | [] — linked contract(s) if any"
+    linkedContract: "the contract that is not cancelled, or null"
+    cancelledContracts: "{ id, contractNumber }[]"
+    receivables: "{ purpose, addon_id, label, expected, approved, pending, rejected, outstanding }[] — money due outside the installments"
+    payments: "payments on the sale itself"
+    soldBy: { id: uuid, name: string }
 
   # Contract types (NEW — TDS-54)
   Contract:
@@ -695,16 +817,21 @@ types:
     installment_id: "uuid | null"
     contract_id: "uuid | null"
     amount: number
+    purpose: "installment | late_fee | down_payment | motorcycle | finance_payout | commission | addon | null (old rows)"
+    batch_id: "uuid | null — same for all rows of one receipt"
     payment_date: date
     payment_channel: PaymentChannel
     slip_image_url: "string | null"
-    verified: boolean
+    verified: "boolean — false with rejected_at = rejected, without = waiting"
     verified_by_user_id: "uuid | null"
+    recorded_by_user_id: "uuid | null"
+    rejected_at: "timestamp | null"
+    rejected_by_user_id: "uuid | null"
     notes: "string | null"
     created_at: timestamp
 
   # Other types
-  Addon: { id: uuid, name: string, description?: string, price: number, active: boolean }
+  Addon: { id: uuid, name: string, description?: string, type: "part | accessory | service", sku: "string | null", price: number, cost_price: number, cost_vat: "number | null", stock_qty: number, active: boolean }
   NotificationLog: { id: uuid, customer_id: uuid, installment_id?: uuid, channel: string, message: string, status: string, sent_at?: timestamp }
 
 # ─── Workflow: Sales with Contract (TDS-54) ───

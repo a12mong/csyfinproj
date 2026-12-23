@@ -91,6 +91,12 @@ export const createDeliveryNoteSchema = z.object({
   items: z.array(deliveryNoteItemSchema).min(1).max(500),
 });
 
+/** Correcting a note: the same contents, checked against what the user opened */
+export const replaceDeliveryNoteSchema = createDeliveryNoteSchema.extend({
+  /** `updated_at` of the note as the user saw it; refused when it was edited since */
+  expected_updated_at: z.string().datetime({ offset: true }).optional(),
+});
+
 export const listDeliveryNotesSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
@@ -134,6 +140,7 @@ export const readTextSchema = z.object({
 });
 
 export type CreateDeliveryNoteInput = z.infer<typeof createDeliveryNoteSchema>;
+export type ReplaceDeliveryNoteInput = z.infer<typeof replaceDeliveryNoteSchema>;
 export type DeliveryNoteItemInput = CreateDeliveryNoteInput["items"][number];
 export type ListDeliveryNotesInput = z.infer<typeof listDeliveryNotesSchema>;
 export type UpdateDeliveryNoteInput = z.infer<typeof updateDeliveryNoteSchema>;
