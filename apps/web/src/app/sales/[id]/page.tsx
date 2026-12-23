@@ -18,7 +18,26 @@ import type { SaleDetail } from "./types";
 // "Overdue" is worked out from the due date; the stored status never says it
 const isInstallmentOverdue = (i: Installment) => installmentLabel(i) === TH.installmentStatus.overdue;
 
-function InstallmentBadge({ installment }: { installment: Installment }) {
+type InstallmentRow = SaleDetail["installments"][number];
+
+/** What was paid on an installment itself, late fees left out. */
+const paidOn = (i: InstallmentRow, state: PaymentState) =>
+  sumMoney((i.payments ?? []).filter((p) => !p.isLateFee && paymentState(p) === state), (p) => p.amount);
+
+const hasWaitingPayment = (i: InstallmentRow) =>
+  (i.payments ?? []).some((p) => !p.isLateFee && paymentState(p) === "pending");
+
+/** An installment is marked paid when the money is recorded; it counts once that is approved. */
+const isPaid = (i: InstallmentRow) => i.status === "paid" && !hasWaitingPayment(i);
+
+function InstallmentBadge({ installment }: { installment: InstallmentRow }) {
+  if (installment.status === "paid" && !isPaid(installment)) {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-50 text-yellow-700">
+        จ่ายครบ รออนุมัติ
+      </span>
+    );
+  }
   const style = isInstallmentOverdue(installment)
     ? "bg-red-50 text-red-700"
     : installment.status === "paid"
@@ -128,12 +147,16 @@ export default function SaleDetailPage() {
   const showCost = hasAction("inventory", "view_cost_price");
   const discount = toNum(sale.discountAmount);
 
-  const paidCount = (sale.installments ?? []).filter((i) => i.status === "paid").length;
-  const overdueCount = (sale.installments ?? []).filter(isInstallmentOverdue).length;
-  const totalPaid = sumMoney(sale.installments ?? [], (i) => i.amountPaid);
+  const installments: InstallmentRow[] = sale.installments ?? [];
+  const paidCount = installments.filter(isPaid).length;
+  const waitingCount = installments.filter((i) => i.status === "paid" && !isPaid(i)).length;
+  const overdueCount = installments.filter(isInstallmentOverdue).length;
+  const totalPaid = sumMoney(installments, (i) => paidOn(i, "approved"));
+  const totalWaiting = sumMoney(installments, (i) => paidOn(i, "pending"));
   // What is left to pay includes the interest once there is a contract
   const linkedContract = sale.linkedContract;
   const remaining = round2(toNum(linkedContract?.totalAmount ?? sale.financeAmount) - totalPaid);
+  const toReturn = isCancelled ? [] : sale.cancelledContracts.filter((c) => c.approvedAmount > 0);
 
   return (
     <DashboardLayout>
@@ -237,6 +260,17 @@ export default function SaleDetailPage() {
           </p>
         )}
 
+        {toReturn.length > 0 && (
+          <div role="alert" className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            {toReturn.map((c) => (
+              <p key={c.id}>
+                สัญญา {c.contractNumber} ที่ยกเลิกแล้วรับเงินไว้ {formatPrice(c.approvedAmount)}{" "}
+                ต้องคืนเงินหรือหักกับสัญญาใหม่นอกระบบ
+              </p>
+            ))}
+          </div>
+        )}
+
         {/* Summary cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
@@ -274,6 +308,9 @@ export default function SaleDetailPage() {
                   >
                     {formatPrice(Math.max(0, remaining))}
                   </p>
+                  {totalWaiting > 0 && (
+                    <p className="text-xs text-amber-600 mt-0.5">รออนุมัติ {formatPrice(totalWaiting)}</p>
+                  )}
                 </div>
               )}
             </>
@@ -366,7 +403,10 @@ export default function SaleDetailPage() {
                           label: "ความคืบหน้า",
                           value: (
                             <span>
-                              ชำระแล้ว {paidCount} / {sale.installments.length} งวด
+                              ชำระแล้ว {paidCount} / {installments.length} งวด
+                              {waitingCount > 0 && (
+                                <span className="ml-2 text-amber-600">(รออนุมัติ {waitingCount} งวด)</span>
+                              )}
                               {overdueCount > 0 && (
                                 <span className="ml-2 text-red-600">
                                   (เกินกำหนด {overdueCount} งวด)
@@ -434,7 +474,7 @@ export default function SaleDetailPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {sale.installments.map((installment) => {
+                    {installments.map((installment) => {
                       const linkedPayments = (installment as any).payments || [];
                       return (
                         <tr
@@ -442,7 +482,7 @@ export default function SaleDetailPage() {
                           className={`border-b border-gray-50 ${
                             isInstallmentOverdue(installment)
                               ? "bg-red-50/30"
-                              : installment.status === "paid"
+                              : isPaid(installment)
                               ? "bg-green-50/20"
                               : ""
                           }`}
@@ -529,7 +569,7 @@ export default function SaleDetailPage() {
           </div>
         )}
 
-        {isInstallment && sale.status === "active" && sale.installments.length === 0 && !linkedContract && (
+        {isInstallment && sale.status === "active" && sale.installments.length === 0 && !linkedContract && toNum(sale.financeAmount) > 0 && (
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-5 mb-6">
             <h3 className="text-sm font-semibold text-yellow-800 mb-1">
               สัญญายังไม่ถูกสร้าง

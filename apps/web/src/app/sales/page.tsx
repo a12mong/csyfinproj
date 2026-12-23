@@ -19,6 +19,7 @@ import type {
   PaginatedResponse,
   FinancialInstitution,
 } from "@csyfinproj/shared";
+import { loadError } from "../payments/helpers";
 
 const STATUS_OPTIONS = [
   { value: "", label: "ทุกสถานะ" },
@@ -105,6 +106,8 @@ function StepIndicator({ current }: { current: number }) {
   );
 }
 
+const customersError = (err: unknown) => loadError(err, "ข้อมูลลูกค้า", "ดูลูกค้า");
+
 // ─── Step 1 — Customer ────────────────────────────────────────────────────────
 
 function StepCustomer({
@@ -117,6 +120,7 @@ function StepCustomer({
   const [search, setSearch] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchCustomers = useCallback(async (q: string) => {
     setLoading(true);
@@ -125,8 +129,10 @@ function StepCustomer({
       if (q) params.set("search", q);
       const res = await apiFetch<PaginatedResponse<Customer>>(`/customers?${params}`);
       setCustomers(res.data);
-    } catch {
+      setError(null);
+    } catch (err) {
       setCustomers([]);
+      setError(customersError(err));
     } finally {
       setLoading(false);
     }
@@ -152,6 +158,8 @@ function StepCustomer({
           Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-12 bg-gray-100 rounded-lg animate-pulse" />
           ))
+        ) : error ? (
+          <p role="alert" className="text-sm text-red-600 py-4 text-center">{error}</p>
         ) : customers.length === 0 ? (
           <p className="text-sm text-gray-400 py-4 text-center">ไม่พบลูกค้า</p>
         ) : (
@@ -195,6 +203,7 @@ function StepMotorcycle({
   const [search, setSearch] = useState("");
   const [motorcycles, setMotorcycles] = useState<Motorcycle[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchMotos = useCallback(async (q: string) => {
     setLoading(true);
@@ -203,8 +212,10 @@ function StepMotorcycle({
       if (q) params.set("search", q);
       const res = await apiFetch<PaginatedResponse<Motorcycle>>(`/motorcycles?${params}`);
       setMotorcycles(res.data);
-    } catch {
+      setError(null);
+    } catch (err) {
       setMotorcycles([]);
+      setError(loadError(err, "ข้อมูลรถ", "ดูคลังสินค้า"));
     } finally {
       setLoading(false);
     }
@@ -230,6 +241,8 @@ function StepMotorcycle({
           Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-14 bg-gray-100 rounded-lg animate-pulse" />
           ))
+        ) : error ? (
+          <p role="alert" className="text-sm text-red-600 py-4 text-center">{error}</p>
         ) : motorcycles.length === 0 ? (
           <p className="text-sm text-gray-400 py-4 text-center">ไม่มีรถจักรยานยนต์ในสต็อก</p>
         ) : (
@@ -330,6 +343,7 @@ function StepPricing({
   const [buyerSearch, setBuyerSearch] = useState("");
   const [buyerCandidates, setBuyerCandidates] = useState<Customer[]>([]);
   const [buyerLoading, setBuyerLoading] = useState(false);
+  const [buyerLoadError, setBuyerLoadError] = useState<string | null>(null);
   const [institutions, setInstitutions] = useState<FinancialInstitution[]>([]);
 
   useEffect(() => {
@@ -375,8 +389,10 @@ function StepPricing({
       if (q) params.set("search", q);
       const res = await apiFetch<PaginatedResponse<Customer>>(`/customers?${params}`);
       setBuyerCandidates(res.data);
-    } catch {
+      setBuyerLoadError(null);
+    } catch (err) {
       setBuyerCandidates([]);
+      setBuyerLoadError(customersError(err));
     } finally {
       setBuyerLoading(false);
     }
@@ -489,6 +505,8 @@ function StepPricing({
               Array.from({ length: 3 }).map((_, i) => (
                 <div key={i} className="h-12 bg-amber-100 rounded-lg animate-pulse" />
               ))
+            ) : buyerLoadError ? (
+              <p role="alert" className="text-sm text-red-600 py-3 text-center">{buyerLoadError}</p>
             ) : buyerCandidates.length === 0 ? (
               <p className="text-sm text-amber-700 py-3 text-center">
                 ไม่พบลูกค้าบุคคลทั่วไป
@@ -727,6 +745,7 @@ function StepPricing({
 function StepAddons({
   addons,
   loading,
+  error,
   selected,
   onToggle,
   billingOptions,
@@ -735,6 +754,7 @@ function StepAddons({
 }: {
   addons: Addon[];
   loading: boolean;
+  error: string | null;
   selected: string[];
   onToggle: (id: string) => void;
   billingOptions: Record<string, BillingOption>;
@@ -766,6 +786,8 @@ function StepAddons({
         Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="h-12 bg-gray-100 rounded-lg animate-pulse mb-2" />
         ))
+      ) : error ? (
+        <p role="alert" className="text-sm text-red-600 py-4 text-center">{error}</p>
       ) : addons.length === 0 ? (
         <p className="text-sm text-gray-400 py-4 text-center">ไม่มีบริการเสริม</p>
       ) : (
@@ -1106,6 +1128,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
   const [addonBillingOptions, setAddonBillingOptions] = useState<Record<string, BillingOption>>({});
   const [addons, setAddons] = useState<Addon[]>([]);
   const [addonsLoading, setAddonsLoading] = useState(false);
+  const [addonsError, setAddonsError] = useState<string | null>(null);
   const [pricingErrors, setPricingErrors] = useState<Partial<PricingForm>>({});
   const [buyerCustomerError, setBuyerCustomerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -1117,7 +1140,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
     setAddonsLoading(true);
     apiFetch<{ data: Addon[] }>("/addons")
       .then((res) => setAddons(res.data.filter((a) => a.active)))
-      .catch(() => setAddons([]))
+      .catch((err) => setAddonsError(loadError(err, "สินค้าและบริการเสริม", "ดูคลังสินค้า")))
       .finally(() => setAddonsLoading(false));
   }, []);
 
@@ -1417,6 +1440,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
         <StepAddons
           addons={addons}
           loading={addonsLoading}
+          error={addonsError}
           selected={addonIds}
           onToggle={toggleAddon}
           billingOptions={addonBillingOptions}

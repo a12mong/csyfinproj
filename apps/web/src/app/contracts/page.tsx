@@ -28,6 +28,7 @@ import type {
   SavedLateFeeTerms,
   Schedule,
 } from "@csyfinproj/shared";
+import { loadError } from "../payments/helpers";
 
 // ─── Customer type badge ──────────────────────────────────────────────────────
 
@@ -197,6 +198,7 @@ function StepCustomer({
   const [search, setSearch] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchCustomers = useCallback(async (q: string) => {
     setLoading(true);
@@ -205,8 +207,10 @@ function StepCustomer({
       if (q) params.set("search", q);
       const res = await apiFetch<PaginatedResponse<Customer>>(`/customers?${params}`);
       setCustomers(res.data);
-    } catch {
+      setError(null);
+    } catch (err) {
       setCustomers([]);
+      setError(loadError(err, "ข้อมูลลูกค้า", "ดูลูกค้า"));
     } finally {
       setLoading(false);
     }
@@ -231,6 +235,8 @@ function StepCustomer({
           Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-12 bg-gray-100 rounded-lg animate-pulse" />
           ))
+        ) : error ? (
+          <p role="alert" className="text-sm text-red-600 py-4 text-center">{error}</p>
         ) : customers.length === 0 ? (
           <p className="text-sm text-gray-400 py-4 text-center">ไม่พบลูกค้า</p>
         ) : (
@@ -882,6 +888,16 @@ function NewContractForm({
   // Sum of finance amounts from selected sales
   const suggestedPrincipal = sumMoney(selectedSales, (s) => s.financeAmount);
 
+  // Sales and terms belong to one customer
+  function selectCustomer(next: Customer) {
+    if (next.id !== customer?.id) {
+      setSelectedSales([]);
+      setTerms(INITIAL_TERMS);
+      setTermsErrors({});
+    }
+    setCustomer(next);
+  }
+
   function toggleSale(sale: Sale) {
     setSelectedSales((prev) => {
       const exists = prev.find((s) => s.id === sale.id);
@@ -983,7 +999,7 @@ function NewContractForm({
     <form onSubmit={(e) => e.preventDefault()}>
       <StepIndicator current={step} />
 
-      {step === 1 && <StepCustomer selected={customer} onSelect={setCustomer} />}
+      {step === 1 && <StepCustomer selected={customer} onSelect={selectCustomer} />}
       {step === 2 && customer && (
         <StepSales
           customerId={customer.id}

@@ -103,6 +103,7 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
   const [notes, setNotes] = useState(contract.notes ?? "");
   const [saving, setSaving] = useState(false);
   const [lateFees, setLateFees] = useState<number | null>(null);
+  const { user } = useAuth();
 
   useEffect(() => {
     apiFetch<{ data: ContractLateFees }>(`/late-fees/contracts/${contract.id}`)
@@ -121,6 +122,8 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
 
   const changesStatus = status !== contract.status;
   const notesChanged = notes.trim() !== (contract.notes ?? "").trim();
+  // The API refuses it too
+  const adminMustCancel = approvedAmount > 0 && user?.role !== "admin" && contract.status !== "cancelled";
   const canClose = owed <= 0 && (lateFees ?? 0) <= 0 && waiting.length === 0;
   const blocked = changesStatus && status === "completed" && !canClose;
 
@@ -190,10 +193,15 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
           onChange={(e) => setStatus(e.target.value as ContractStatus)}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
         >
-          {NEXT_STATUSES[contract.status].map((s) => (
-            <option key={s} value={s}>{TH.contractStatus[s]}</option>
-          ))}
+          {NEXT_STATUSES[contract.status]
+            .filter((s) => !(s === "cancelled" && adminMustCancel))
+            .map((s) => (
+              <option key={s} value={s}>{TH.contractStatus[s]}</option>
+            ))}
         </select>
+        {adminMustCancel && (
+          <p className="mt-1 text-xs text-gray-500">สัญญานี้รับเงินแล้ว ยกเลิกได้เฉพาะผู้ดูแลระบบ</p>
+        )}
       </div>
       {blocked && (
         <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -314,7 +322,10 @@ export default function ContractDetailPage() {
   const totalPaid = sumMoney(installmentPayments.filter((p) => paymentState(p) === "approved"), (p) => p.amount);
   const totalWaiting = sumMoney(installmentPayments.filter((p) => paymentState(p) === "pending"), (p) => p.amount);
   const totalAmount = toNum(contract.totalAmount);
-  const remainingAmount = Math.max(0, round2(totalAmount - totalPaid));
+  // A cancelled contract is owed nothing any more
+  const isCancelled = contract.status === "cancelled";
+  const remainingAmount = isCancelled ? 0 : Math.max(0, round2(totalAmount - totalPaid));
+  const remainingInstallments = isCancelled ? 0 : installments.length - paidInstallments;
 
   // Determine if installments have amortization data
   const hasAmortizationData = contract.installments.some(
@@ -426,7 +437,7 @@ export default function ContractDetailPage() {
                   />
                 )}
                 <InfoRow
-                  label={totalWaiting > 0 ? "คงเหลือ (ยังไม่หักยอดรออนุมัติ)" : "คงเหลือ"}
+                  label={totalWaiting > 0 && !isCancelled ? "คงเหลือ (ยังไม่หักยอดรออนุมัติ)" : "คงเหลือ"}
                   value={formatPrice(remainingAmount)}
                 />
                 {contract.notes && <InfoRow label="หมายเหตุ" value={<span className="whitespace-pre-line">{contract.notes}</span>} />}
@@ -777,7 +788,7 @@ export default function ContractDetailPage() {
                 <>
                   <div className="flex justify-between text-xs text-gray-500 mb-1.5">
                     <span>ชำระแล้ว {paidInstallments} งวด</span>
-                    <span>คงเหลือ {contract.installments.length - paidInstallments} งวด</span>
+                    <span>คงเหลือ {remainingInstallments} งวด</span>
                   </div>
                   <div className="w-full bg-gray-100 rounded-full h-2">
                     <div

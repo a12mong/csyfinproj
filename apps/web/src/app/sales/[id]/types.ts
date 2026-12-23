@@ -34,7 +34,8 @@ export interface SalePayment {
 export interface SaleDetail extends SaleWithInstallments {
   discountAmount?: number | string;
   soldBy?: Person;
-  cancelledContracts: Array<{ id: string; contractNumber: string }>;
+  /** `approvedAmount` = money received on it, to give back or set against the next contract */
+  cancelledContracts: Array<{ id: string; contractNumber: string; approvedAmount: number }>;
   receivables: Receivable[];
   payments: SalePayment[];
   /** Everything approved for the sale, installments included */
