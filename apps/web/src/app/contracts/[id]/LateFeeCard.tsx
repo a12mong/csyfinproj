@@ -10,19 +10,42 @@ import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, toNum, todayLocalISO } from "@/lib/format";
 import { alertError, toastSuccess } from "@/lib/swal";
 
+/**
+ * What the API adds for the card. Optional: an API that is still on the version
+ * before these fields simply doesn't send them.
+ */
+type FeeLine = LateFeeLine & {
+  /** Taken off this installment's fee because too much was received on another */
+  credit_applied?: number;
+};
+type ContractFees = Omit<ContractLateFees, "lines"> & {
+  lines: FeeLine[];
+  /** Received beyond every fee of the contract */
+  overpaid?: number;
+  /** Staff chose "no late fee" for this contract; false = never set */
+  decided_none?: boolean;
+  waivers?: Array<{
+    installment_number: number;
+    amount: number;
+    reason: string;
+    created_by: { id: string; name: string } | null;
+    created_at: string;
+  }>;
+};
+
 /** A contract's late fees: what is owed per installment, the terms, and waiving. */
 export default function LateFeeCard({ contract, onChanged }: { contract: ContractDetail; onChanged: () => void }) {
   const { hasAction } = useAuth();
   const open = contract.status === "active" || contract.status === "defaulted";
   const canManage = open && hasAction("contracts", "late_fee");
-  const [fees, setFees] = useState<ContractLateFees | null>(null);
+  const [fees, setFees] = useState<ContractFees | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [waiving, setWaiving] = useState<LateFeeLine | null>(null);
+  const [waiving, setWaiving] = useState<FeeLine | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await apiFetch<{ data: ContractLateFees }>(`/late-fees/contracts/${contract.id}`);
+      const res = await apiFetch<{ data: ContractFees }>(`/late-fees/contracts/${contract.id}`);
       setFees(res.data);
       setError(null);
     } catch (err) {
@@ -30,11 +53,12 @@ export default function LateFeeCard({ contract, onChanged }: { contract: Contrac
     }
   }, [contract.id]);
 
+  // Again when the contract changes: a new status or schedule moves the fees
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, contract]);
 
-  function saved(next: ContractLateFees) {
+  function saved(next: ContractFees) {
     setFees(next);
     setEditing(false);
     setWaiving(null);
@@ -62,9 +86,18 @@ export default function LateFeeCard({ contract, onChanged }: { contract: Contrac
         {fees && (
           <>
             <p className="text-gray-600">
-              {fees.terms ? `คิด ${fees.terms.text}` : "สัญญานี้ไม่คิดค่าปรับ"}
+              {fees.terms
+                ? `คิด ${fees.terms.text}`
+                : fees.decided_none
+                  ? "ไม่คิดค่าปรับ (กำหนดไว้กับสัญญานี้)"
+                  : "ยังไม่ได้ตั้งค่าปรับให้สัญญานี้ จึงไม่คิดค่าปรับ"}
               {fees.terms && fees.from && ` เฉพาะงวดที่ครบกำหนดตั้งแต่ ${formatDate(fees.from)}`}
             </p>
+            {(fees.overpaid ?? 0) > 0 && (
+              <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-800">
+                รับค่าปรับเกิน {formatPrice(fees.overpaid)} ต้องคืนลูกค้าหรือตกลงกับลูกค้า (ทำนอกระบบ)
+              </p>
+            )}
             {fees.lines.length > 0 && (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -93,7 +126,14 @@ export default function LateFeeCard({ contract, onChanged }: { contract: Contrac
                         </td>
                         <td className="py-2 text-right text-gray-600">{line.paid > 0 ? formatPrice(line.paid) : "—"}</td>
                         <td className="py-2 text-right text-gray-600">{line.waived > 0 ? formatPrice(line.waived) : "—"}</td>
-                        <td className="py-2 text-right font-semibold text-gray-900">{formatPrice(line.outstanding)}</td>
+                        <td className="py-2 text-right font-semibold text-gray-900">
+                          {formatPrice(line.outstanding)}
+                          {(line.credit_applied ?? 0) > 0 && (
+                            <span className="block text-[10px] font-normal text-gray-500">
+                              หักจากค่าปรับที่รับเกิน {formatPrice(line.credit_applied)}
+                            </span>
+                          )}
+                        </td>
                         {canManage && (
                           <td className="py-2 pl-3 text-right">
                             {line.outstanding > 0 && (
@@ -121,10 +161,23 @@ export default function LateFeeCard({ contract, onChanged }: { contract: Contrac
                 </span>
               </div>
             )}
+            {(fees.waivers?.length ?? 0) > 0 && (
+              <div>
+                <p className="text-xs font-medium text-gray-500 mb-1">รายการที่ยกเว้น</p>
+                <ul className="space-y-1 text-xs text-gray-600">
+                  {fees.waivers!.map((w, i) => (
+                    <li key={i}>
+                      {formatDate(w.created_at)} · งวดที่ {w.installment_number} · {formatPrice(w.amount)} · {w.reason}
+                      {w.created_by && ` · โดย ${w.created_by.name}`}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {open && fees.outstanding > 0 && (
               <p className="text-xs text-gray-500">
                 รับค่าปรับได้ที่หน้า{" "}
-                <Link href="/payments" className="text-primary-600 hover:underline">รับชำระ</Link>{" "}
+                <Link href={`/payments?contractId=${contract.id}`} className="text-primary-600 hover:underline">รับชำระ</Link>{" "}
                 สัญญาจะปิดเมื่อรับหรือยกเว้นค่าปรับครบ
               </p>
             )}
@@ -157,10 +210,11 @@ function TermsForm({
   onSaved,
 }: {
   contract: ContractDetail;
-  fees: ContractLateFees;
-  onSaved: (fees: ContractLateFees) => void;
+  fees: ContractFees;
+  onSaved: (fees: ContractFees) => void;
 }) {
   const [form, setForm] = useState(() => toLateFeeForm(fees.terms));
+  const [unset, setUnset] = useState(fees.terms === null && !fees.decided_none);
   // First set-up: don't charge for installments that were already late
   const [from, setFrom] = useState(fees.terms ? fees.from?.slice(0, 10) ?? "" : todayLocalISO());
   const [saving, setSaving] = useState(false);
@@ -168,7 +222,7 @@ function TermsForm({
   async function save() {
     setSaving(true);
     try {
-      const res = await apiFetch<{ data: ContractLateFees }>(`/late-fees/contracts/${contract.id}`, {
+      const res = await apiFetch<{ data: ContractFees }>(`/late-fees/contracts/${contract.id}`, {
         method: "PUT",
         body: JSON.stringify({ terms: fromLateFeeForm(form), from: from || null }),
       });
@@ -182,7 +236,15 @@ function TermsForm({
 
   return (
     <div className="space-y-4">
-      <LateFeeFields form={form} onChange={setForm} exampleAmount={toNum(contract.installments[0]?.amountDue)} />
+      <LateFeeFields
+        form={form}
+        unset={unset}
+        onChange={(next) => {
+          setForm(next);
+          setUnset(false);
+        }}
+        exampleAmount={toNum(contract.installments[0]?.amountDue)}
+      />
       {form.type !== "none" && (
         <div>
           <label htmlFor="contract-late-fee-from" className="block text-sm text-gray-700 mb-1">
@@ -200,7 +262,7 @@ function TermsForm({
       <p className="text-xs text-gray-500">
         ค่าปรับที่ยังไม่ได้รับจะคิดใหม่ตามเงื่อนไขนี้ ตรวจให้ตรงกับสัญญาที่ลูกค้าเซ็น
       </p>
-      <button type="button" onClick={save} disabled={saving || lateFeeError(form) !== null} className={SAVE}>
+      <button type="button" onClick={save} disabled={saving || unset || lateFeeError(form) !== null} className={SAVE}>
         {saving ? "กำลังบันทึก…" : "บันทึก"}
       </button>
     </div>
@@ -213,8 +275,8 @@ function WaiveForm({
   onSaved,
 }: {
   contractId: string;
-  line: LateFeeLine;
-  onSaved: (fees: ContractLateFees) => void;
+  line: FeeLine;
+  onSaved: (fees: ContractFees) => void;
 }) {
   const [amount, setAmount] = useState(String(line.outstanding));
   const [reason, setReason] = useState("");
@@ -225,7 +287,7 @@ function WaiveForm({
   async function save() {
     setSaving(true);
     try {
-      const res = await apiFetch<{ data: ContractLateFees }>(`/late-fees/contracts/${contractId}/waive`, {
+      const res = await apiFetch<{ data: ContractFees }>(`/late-fees/contracts/${contractId}/waive`, {
         method: "POST",
         body: JSON.stringify({ installment_id: line.installment_id, amount: value, reason: reason.trim() }),
       });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { businessDate } from "../../lib/dates.js";
 import { lateFeeTermsSchema } from "../late-fees/late-fees.schemas.js";
 import { MAX_RATE, ROUNDING_STEPS, type RoundingStep } from "./installment-schedule.js";
 
@@ -19,6 +20,9 @@ const interestRate = z.coerce
   .nonnegative()
   // The column keeps two decimals; a third would be dropped after the maths used it
   .refine(twoDecimals, { message: "interest_rate can have at most 2 decimals" });
+
+// Staff may date a contract a little ahead, or key in an old one
+const startDate = businessDate({ minYear: 2000, maxFutureDays: 366 });
 
 const numInstallments = z.coerce.number().int().positive().max(120);
 
@@ -46,7 +50,7 @@ export const createContractSchema = z
     interest_rate: interestRate,
     installment_rounding: roundingStep.optional(),
     num_installments: numInstallments,
-    start_date: z.string().date(),
+    start_date: startDate,
     notes: z.string().optional(),
     // null = no late fee; left out = the shop's default terms
     late_fee: lateFeeTermsSchema.nullable().optional(),
@@ -72,7 +76,7 @@ export const previewScheduleSchema = z
     interest_rate: interestRate,
     installment_rounding: roundingStep.optional(),
     num_installments: numInstallments,
-    start_date: z.string().date(),
+    start_date: startDate,
   })
   .superRefine(checkRateUnit);
 
@@ -91,6 +95,8 @@ export const editScheduleSchema = z.object({
     message: "monthly_amount can have at most 2 decimals",
   }),
   reason: z.string().trim().min(3).max(500),
+  /** `updatedAt` of the contract the form was opened with */
+  expected_updated_at: z.string().datetime({ offset: true }).optional(),
 });
 
 export const updateContractSchema = z.object({
@@ -101,10 +107,14 @@ export const updateContractSchema = z.object({
 export const listContractsQuerySchema = z.object({
   customer_id: z.string().uuid().optional(),
   sale_id: z.string().uuid().optional(),
-  status: contractStatusEnum.optional(),
-  q: z.string().optional(),
-  page: z.coerce.number().int().positive().default(1),
-  limit: z.coerce.number().int().positive().max(100).default(20),
+  /** One status or several: active,defaulted */
+  status: z
+    .string()
+    .transform((s) => s.split(",").map((v) => v.trim()).filter(Boolean))
+    .pipe(z.array(contractStatusEnum))
+    .optional()
+    .transform((list) => (list?.length ? list : undefined)),
+  q: z.string().trim().optional(),
 });
 
 // After superRefine, total_principal may still be undefined when sale_ids are present

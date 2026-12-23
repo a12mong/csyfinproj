@@ -1,22 +1,25 @@
+import { Prisma, type ContractStatus, type SaleStatus } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { todayInBangkok } from "../../lib/dates.js";
+import { httpError, type Paging } from "../../lib/http-error.js";
+import { lockContract, lockSales, type Tx } from "../../lib/locks.js";
+import { OPEN_INSTALLMENT_STATUSES } from "../../lib/sale-receivables.js";
 import type {
   CreateContractInput,
   UpdateContractInput,
   ListContractsQuery,
   PreviewScheduleInput,
 } from "./contracts.schemas.js";
-import { Prisma } from "@prisma/client";
 import {
   buildSchedule,
   DEFAULT_ROUNDING,
-  type RoundingStep,
+  formatBaht,
   type Schedule,
 } from "./installment-schedule.js";
 import { scheduleLockReason, termsOf } from "./schedule-edit.service.js";
-import { defaultLateFeeTerms, lateFeeColumns } from "../late-fees/late-fees.service.js";
+import { assessContract, defaultLateFeeTerms, lateFeeColumns } from "../late-fees/late-fees.service.js";
 import { toTerms } from "../late-fees/late-fees.schemas.js";
 
-type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Db = typeof prisma | Tx;
 
 /**
@@ -24,10 +27,7 @@ type Db = typeof prisma | Tx;
  * NNN auto-increments per month based on existing contracts.
  */
 async function generateContractNumber(db: Db = prisma): Promise<string> {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const prefix = `CTR-${year}${month}-`;
+  const prefix = `CTR-${todayInBangkok().toISOString().slice(0, 7).replace("-", "")}-`;
 
   const lastContract = await db.contract.findFirst({
     where: { contractNumber: { startsWith: prefix } },
@@ -44,96 +44,25 @@ async function generateContractNumber(db: Db = prisma): Promise<string> {
   return `${prefix}${String(sequence).padStart(3, "0")}`;
 }
 
+const STATUS_TEXT: Record<ContractStatus | SaleStatus, string> = {
+  active: "กำลังผ่อน",
+  completed: "ปิดแล้ว",
+  defaulted: "ผิดนัดชำระ",
+  cancelled: "ยกเลิก",
+};
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 export async function createContract(input: CreateContractInput, userId: string) {
-  // Resolve linked sales upfront (needed for auto-sum and party auto-creation)
-  const saleIds = Array.from(new Set(input.sale_ids ?? []));
-  const linkedSales =
-    saleIds.length > 0
-      ? await prisma.sale.findMany({
-          where: { id: { in: saleIds } },
-          include: {
-            customer: true,
-            invoiceCustomer: true,
-            contractSales: { include: { contract: { select: { status: true, contractNumber: true } } } },
-          },
-        })
-      : [];
-
-  if (linkedSales.length !== saleIds.length) {
-    throw Object.assign(new Error("Some of the selected sales were not found"), { statusCode: 404 });
-  }
-
-  // Contracts exist only for in-house installment sales (เช่าซื้อกับร้าน).
-  // Finance-company sales are paid in full by the institution — no contract, no schedule.
-  const nonInstallmentSale = linkedSales.find((s) => s.paymentMethod !== "installment");
-  if (nonInstallmentSale) {
-    throw Object.assign(
-      new Error(
-        "สัญญาเช่าซื้อสร้างได้เฉพาะรายการขายแบบผ่อนกับร้านเท่านั้น (การขายเงินสด/ผ่านไฟแนนซ์ไม่ต้องทำสัญญา)"
-      ),
-      { statusCode: 400 }
-    );
-  }
-
-  for (const sale of linkedSales) {
-    if (sale.status !== "active") {
-      throw Object.assign(
-        new Error(`Sale ${sale.id} is ${sale.status}; only active sales can be put on a contract`),
-        { statusCode: 409 }
-      );
-    }
-    // One live contract per sale — a second one would bill the customer twice
-    const live = sale.contractSales.find((cs) => cs.contract.status !== "cancelled");
-    if (live) {
-      throw Object.assign(
-        new Error(`This sale already has contract ${live.contract.contractNumber}`),
-        { statusCode: 409 }
-      );
-    }
-    if (sale.customerId !== input.customer_id && sale.buyerCustomerId !== input.customer_id) {
-      throw Object.assign(
-        new Error("The contract customer must be the buyer on the selected sales"),
-        { statusCode: 400 }
-      );
-    }
-  }
-
-  // Auto-sum totalPrincipal from linked sales' financeAmount when not explicitly provided
-  const resolvedPrincipal =
-    input.total_principal ??
-    Math.round(linkedSales.reduce((sum, s) => sum + Number(s.financeAmount), 0) * 100) / 100;
-
-  if (resolvedPrincipal <= 0) {
-    throw Object.assign(
-      new Error("total_principal must be positive (computed from linked sales financeAmount)"),
-      { statusCode: 400 }
-    );
-  }
-
-  const roundTo = input.installment_rounding ?? DEFAULT_ROUNDING[input.interest_method];
-  const schedule = buildSchedule({
-    method: input.interest_method,
-    principal: resolvedPrincipal,
-    rate: input.interest_rate,
-    numInstallments: input.num_installments,
-    roundTo,
-    startDate: new Date(input.start_date),
-  });
-
-  // Installment sales use the 2-party workflow: CSY + customer
-  const installmentSale = linkedSales.find(
-    (s) => s.paymentMethod === "installment"
-  );
-
-  // Everything below is one transaction: a failure part-way must not leave a
+  // Everything is one transaction: a failure part-way must not leave a
   // contract with half a schedule. Retry a few times if two contracts were
   // numbered at the same moment (unique contract_number).
   for (let attempt = 1; ; attempt++) {
     try {
-      return await prisma.$transaction(
-        (tx) => writeContract(tx, input, userId, { linkedSales, installmentSale, resolvedPrincipal, roundTo, schedule }),
-        { maxWait: 10000, timeout: 60000 }
-      );
+      return await prisma.$transaction((tx) => writeContract(tx, input, userId), {
+        maxWait: 10000,
+        timeout: 60000,
+      });
     } catch (err) {
       const isNumberClash =
         err instanceof Prisma.PrismaClientKnownRequestError &&
@@ -144,31 +73,68 @@ export async function createContract(input: CreateContractInput, userId: string)
   }
 }
 
-async function writeContract(
-  tx: Tx,
-  input: CreateContractInput,
-  userId: string,
-  ctx: {
-    linkedSales: Array<{
-      id: string;
-      customerId: string;
-      invoiceCustomerId: string | null;
-      customer: { name: string };
-      invoiceCustomer: { name: string; type: string } | null;
-    }>;
-    installmentSale?: {
-      id: string;
-      customerId: string;
-      invoiceCustomerId: string | null;
-      customer: { name: string };
-      invoiceCustomer: { name: string; type: string } | null;
-    };
-    resolvedPrincipal: number;
-    roundTo: RoundingStep;
-    schedule: Schedule;
+/** Lock the sales to be put on a contract, and check that each may be. */
+async function claimSales(tx: Tx, saleIds: string[], customerId: string) {
+  await lockSales(tx, saleIds);
+  const sales = await tx.sale.findMany({
+    where: { id: { in: saleIds } },
+    include: {
+      customer: true,
+      invoiceCustomer: true,
+      contractSales: { include: { contract: { select: { status: true, contractNumber: true } } } },
+    },
+    orderBy: { id: "asc" },
+  });
+
+  for (const sale of sales) {
+    // Contracts exist only for in-house installment sales (เช่าซื้อกับร้าน).
+    // Finance-company sales are paid in full by the institution — no contract, no schedule.
+    if (sale.paymentMethod !== "installment") {
+      throw httpError(
+        400,
+        "สัญญาเช่าซื้อสร้างได้เฉพาะรายการขายแบบผ่อนกับร้านเท่านั้น (การขายเงินสด/ผ่านไฟแนนซ์ไม่ต้องทำสัญญา)"
+      );
+    }
+    // One live contract per sale — a second one would bill the customer twice
+    const live = sale.contractSales.find((cs) => cs.contract.status !== "cancelled");
+    if (live) throw httpError(409, `รายการขายนี้มีสัญญา ${live.contract.contractNumber} อยู่แล้ว`);
+    if (sale.status !== "active") {
+      throw httpError(409, `รายการขาย ${sale.id.slice(0, 8)} สถานะ${STATUS_TEXT[sale.status]} ทำสัญญาไม่ได้`);
+    }
+    if (sale.customerId !== customerId && sale.buyerCustomerId !== customerId) {
+      throw httpError(400, "ลูกค้าในสัญญาต้องเป็นผู้ซื้อของรายการขายที่เลือก");
+    }
   }
-) {
-  const { linkedSales, installmentSale, resolvedPrincipal, roundTo, schedule } = ctx;
+  return sales;
+}
+
+async function writeContract(tx: Tx, input: CreateContractInput, userId: string) {
+  // Must stay the first statement: two people may confirm the same sale together
+  const linkedSales = await claimSales(tx, input.sale_ids, input.customer_id);
+  // Installment sales use the 2-party workflow: CSY + customer
+  const installmentSale = linkedSales[0];
+
+  const financed = round2(linkedSales.reduce((sum, s) => sum + Number(s.financeAmount), 0));
+  const principal = input.total_principal ?? financed;
+  if (principal <= 0) throw httpError(400, "ยอดจัดต้องมากกว่า 0");
+  const warnings: string[] = [];
+  if (linkedSales.length > 0 && Math.abs(principal - financed) > 1) {
+    warnings.push(
+      `ยอดจัดไม่ตรงกับยอดจัดของรายการขาย (สัญญา ${formatBaht(principal)} รายการขาย ${formatBaht(financed)} บาท)`
+    );
+  }
+
+  const roundTo = input.installment_rounding ?? DEFAULT_ROUNDING[input.interest_method];
+  const startDate = new Date(input.start_date);
+  const schedule = buildSchedule({
+    method: input.interest_method,
+    principal,
+    rate: input.interest_rate,
+    numInstallments: input.num_installments,
+    roundTo,
+    startDate,
+  });
+
   const contractNumber = await generateContractNumber(tx);
   const lateFee =
     input.late_fee === undefined ? await defaultLateFeeTerms(tx) : input.late_fee && toTerms(input.late_fee);
@@ -177,7 +143,7 @@ async function writeContract(
     data: {
       contractNumber,
       customerId: input.customer_id,
-      totalPrincipal: resolvedPrincipal,
+      totalPrincipal: principal,
       totalInterest: schedule.totalInterest,
       totalAmount: schedule.totalAmount,
       numInstallments: input.num_installments,
@@ -185,9 +151,12 @@ async function writeContract(
       interestRate: input.interest_rate,
       installmentRounding: roundTo,
       ...lateFeeColumns(lateFee, null),
-      startDate: new Date(input.start_date),
+      // Value 0 without a type: staff decided on no late fee, so the shop's
+      // default must not be put on this contract later
+      ...(input.late_fee === null && { lateFeeValue: 0 }),
+      startDate,
       status: "active",
-      notes: input.notes ?? null,
+      notes: input.notes?.trim() || null,
       createdByUserId: userId,
     },
   });
@@ -258,7 +227,7 @@ async function writeContract(
     },
   });
 
-  return { data: { ...result, installments } };
+  return { data: { ...result, installments }, ...(warnings.length > 0 && { warnings }) };
 }
 
 async function insertSchedule(db: Db, contractId: string, schedule: Schedule, saleId?: string) {
@@ -287,11 +256,9 @@ export function previewSchedule(input: PreviewScheduleInput) {
   };
 }
 
-export async function listContracts(query: ListContractsQuery) {
-  const { customer_id, sale_id, status, q, page, limit } = query;
-  const skip = (page - 1) * limit;
-
-  const where: Record<string, unknown> = {};
+export async function listContracts(query: ListContractsQuery, { page, limit, skip }: Paging) {
+  const { customer_id, sale_id, status, q } = query;
+  const where: Prisma.ContractWhereInput = {};
 
   if (customer_id) {
     where.customerId = customer_id;
@@ -300,10 +267,14 @@ export async function listContracts(query: ListContractsQuery) {
     where.contractSales = { some: { saleId: sale_id } };
   }
   if (status) {
-    where.status = status;
+    where.status = { in: status };
   }
   if (q) {
-    where.contractNumber = { contains: q };
+    where.OR = [
+      { contractNumber: { contains: q } },
+      { customer: { name: { contains: q } } },
+      { customer: { phone: { contains: q } } },
+    ];
   }
 
   const [data, total] = await Promise.all([
@@ -334,7 +305,7 @@ export async function listContracts(query: ListContractsQuery) {
         },
         _count: { select: { installments: true, payments: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }),
     prisma.contract.count({ where }),
   ]);
@@ -375,69 +346,84 @@ export async function getContractDetail(id: string) {
   });
 
   if (!contract) {
-    throw Object.assign(new Error("Contract not found"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบสัญญา");
   }
 
   // Why the schedule can no longer be edited; null while it still can
   return { data: { ...contract, scheduleLockReason: scheduleLockReason(contract) } };
 }
 
+/** Payments recorded for the contract that nobody approved or rejected yet. */
+const waitingPayments = (contractId: string): Prisma.PaymentWhereInput => ({
+  OR: [{ contractId }, { installment: { contractId } }],
+  verified: false,
+  rejectedAt: null,
+});
+
+/** Refuse to close a contract by hand while money is still to come in, whoever asks. */
+async function assertSettled(tx: Tx, contractId: string) {
+  const { contract, outstanding: lateFees } = await assessContract(tx, contractId, todayInBangkok());
+  const open = contract.installments.filter((i) => OPEN_INSTALLMENT_STATUSES.includes(i.status));
+  const owed = round2(open.reduce((sum, i) => sum + Number(i.amountDue) - Number(i.amountPaid), 0));
+  const waiting = await tx.payment.count({ where: waitingPayments(contractId) });
+  if (open.length === 0 && lateFees <= 0 && waiting === 0) return;
+  throw httpError(
+    409,
+    `ยังปิดสัญญาไม่ได้: ค้างค่างวด ${formatBaht(owed)} บาท ค่าปรับ ${formatBaht(lateFees)} บาท รออนุมัติ ${waiting} รายการ`
+  );
+}
+
+async function changeStatus(tx: Tx, id: string, from: ContractStatus, to: ContractStatus) {
+  if (from === "cancelled") throw httpError(409, "สัญญาที่ยกเลิกแล้วเปิดใหม่ไม่ได้ กรุณาสร้างสัญญาใหม่");
+  if (to === "completed") await assertSettled(tx, id);
+  if (to === "defaulted" && from !== "active") {
+    throw httpError(409, "ตั้งเป็นผิดนัดชำระได้เฉพาะสัญญาที่กำลังผ่อนอยู่");
+  }
+
+  // Linked installment sales follow the contract, except into "cancelled": the
+  // sale may be put on a new contract. A cancelled sale stays cancelled, its
+  // motorcycle is back in stock or sold to someone else.
+  if (to === "cancelled") return;
+  const linked: Prisma.SaleWhereInput = {
+    contractSales: { some: { contractId: id } },
+    paymentMethod: "installment",
+  };
+  if (to === "active" && (await tx.sale.count({ where: { ...linked, status: "cancelled" } })) > 0) {
+    throw httpError(409, "รายการขายของสัญญานี้ถูกยกเลิกแล้ว เปิดสัญญาใหม่ไม่ได้");
+  }
+  await tx.sale.updateMany({ where: { ...linked, status: { not: "cancelled" } }, data: { status: to } });
+}
+
 export async function updateContract(id: string, input: UpdateContractInput) {
-  const contract = await prisma.contract.findUnique({ where: { id } });
+  return prisma.$transaction(async (tx) => {
+    const contract = await lockContract(tx, id);
+    const changesStatus = input.status !== undefined && input.status !== contract.status;
+    if (changesStatus) await changeStatus(tx, id, contract.status, input.status!);
 
-  if (!contract) {
-    throw Object.assign(new Error("Contract not found"), { statusCode: 404 });
-  }
-
-  if (
-    input.status !== undefined &&
-    input.status !== contract.status &&
-    contract.status === "cancelled"
-  ) {
-    throw Object.assign(
-      new Error("A cancelled contract cannot be reopened. Create a new contract instead."),
-      { statusCode: 409 }
-    );
-  }
-
-  const updated = await prisma.$transaction(async (tx) => {
-    const result = await tx.contract.update({
+    const updated = await tx.contract.update({
       where: { id },
       data: {
-        ...(input.status !== undefined && { status: input.status }),
-        ...(input.notes !== undefined && { notes: input.notes }),
+        ...(changesStatus && { status: input.status }),
+        ...(input.notes !== undefined && { notes: input.notes.trim() || null }),
       },
       include: {
         customer: true,
         createdBy: { select: { id: true, name: true } },
       },
     });
+    if (!changesStatus || input.status !== "cancelled") return { data: updated };
 
-    // Keep linked installment sales in step with the contract:
-    // ปิดสัญญา (completed) means the sale is fully paid too.
-    // Cancelled is not propagated — the sale may be re-contracted.
-    if (input.status !== undefined && input.status !== contract.status) {
-      const saleStatusByContractStatus: Partial<Record<string, "active" | "completed" | "defaulted">> = {
-        active: "active",
-        completed: "completed",
-        defaulted: "defaulted",
-      };
-      const saleStatus = saleStatusByContractStatus[input.status];
-      if (saleStatus) {
-        await tx.sale.updateMany({
-          where: {
-            contractSales: { some: { contractId: id } },
-            paymentMethod: "installment",
-          },
-          data: { status: saleStatus },
-        });
-      }
-    }
-
-    return result;
+    // What is left to do by hand: waiting payments to reject, approved money to give back
+    const approved = await tx.payment.aggregate({
+      where: { OR: [{ contractId: id }, { installment: { contractId: id } }], verified: true },
+      _sum: { amount: true },
+    });
+    return {
+      data: updated,
+      pending_payments: await tx.payment.count({ where: waitingPayments(id) }),
+      approved_amount: Number(approved._sum.amount ?? 0),
+    };
   });
-
-  return { data: updated };
 }
 
 export async function generateContractInstallments(id: string) {
@@ -450,14 +436,11 @@ export async function generateContractInstallments(id: string) {
   });
 
   if (!contract) {
-    throw Object.assign(new Error("Contract not found"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบสัญญา");
   }
 
   if (contract._count.installments > 0) {
-    throw Object.assign(
-      new Error("Installments already exist for this contract. Delete them before regenerating."),
-      { statusCode: 409 }
-    );
+    throw httpError(409, "สัญญานี้มีตารางค่างวดแล้ว");
   }
 
   // Keep the sale link, like createContract does, so LINE slips and reminders

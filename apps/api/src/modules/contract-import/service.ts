@@ -632,14 +632,16 @@ async function fillGaps(tx: Tx, id: string, input: CompleteContractInput, userId
   if (input.motorcycle) {
     if (existingSale) throw httpError(409, "สัญญานี้มีใบขายแล้ว");
     const m = input.motorcycle;
+    const bike = {
+      brand: m.brand, model: m.model, color: m.color, year: m.year,
+      chassis: m.chassis_number.replace(/[\s-]/g, "").toUpperCase(),
+      engine: m.engine_number.replace(/\s/g, "").toUpperCase(),
+    };
+    await refuseOtherMotorcycle(tx, bike);
     const saleId = await createSaleFor(tx, {
       contractId: id,
       customerId: customer.id,
-      bike: {
-        brand: m.brand, model: m.model, color: m.color, year: m.year,
-        chassis: m.chassis_number.replace(/[\s-]/g, "").toUpperCase(),
-        engine: m.engine_number.replace(/\s/g, "").toUpperCase(),
-      },
+      bike,
       saleDate: contract.startDate,
       totalPrice: principal + down,
       down,
@@ -650,6 +652,23 @@ async function fillGaps(tx: Tx, id: string, input: CompleteContractInput, userId
       userId,
     });
     await tx.installment.updateMany({ where: { contractId: id }, data: { saleId } });
+  }
+}
+
+/**
+ * An old contract's motorcycle left the shop long ago. One that is in the system
+ * under the typed chassis number is another motorcycle, or a typing mistake;
+ * taking it would mark a motorcycle on the shop floor as sold.
+ */
+async function refuseOtherMotorcycle(tx: Tx, bike: { chassis: string; engine: string }) {
+  const existing = await tx.motorcycle.findUnique({ where: { chassisNumber: bike.chassis } });
+  if (!existing) return;
+  const loose = (s: string) => s.replace(/[\s-]/g, "").toUpperCase();
+  if (loose(existing.engineNumber) !== loose(bike.engine)) {
+    throw httpError(409, `รถเลขตัวถังนี้ในระบบมีเลขเครื่อง ${existing.engineNumber} ไม่ตรงกับที่กรอก`);
+  }
+  if (existing.status !== "sold") {
+    throw httpError(409, "รถเลขตัวถังนี้ยังอยู่ในสต็อกของร้าน ใช้กับสัญญาเดิมไม่ได้ กรุณาตรวจเลขตัวถังอีกครั้ง");
   }
 }
 

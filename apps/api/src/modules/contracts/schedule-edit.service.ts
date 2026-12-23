@@ -1,5 +1,7 @@
 import type { Contract, Installment, Payment } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { httpError } from "../../lib/http-error.js";
+import { lockContract } from "../../lib/locks.js";
 import type { EditScheduleInput, PreviewScheduleEditInput } from "./contracts.schemas.js";
 import {
   buildSchedule,
@@ -73,7 +75,7 @@ const lockInclude = {
   payments: { select: { rejectedAt: true } },
 };
 
-const notFound = () => Object.assign(new Error("Contract not found"), { statusCode: 404 });
+const notFound = () => httpError(404, "ไม่พบสัญญา");
 
 /** What an edit would produce, what is wrong with it, and the range it must stay in. */
 export async function previewScheduleEdit(id: string, input: PreviewScheduleEditInput) {
@@ -112,9 +114,16 @@ export async function editSchedule(
     async (tx) => {
       // Hold the contract row so a payment can't be recorded, and nobody else can
       // edit, between the checks and the writes (recordPayment takes the same lock)
-      await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${id} FOR UPDATE`;
-      const contract = await tx.contract.findUnique({ where: { id }, include: lockInclude });
-      if (!contract) throw notFound();
+      await lockContract(tx, id);
+      const contract = await tx.contract.findUniqueOrThrow({ where: { id }, include: lockInclude });
+
+      // Someone saved after this form was opened: their change must not vanish
+      if (
+        input.expected_updated_at !== undefined &&
+        new Date(input.expected_updated_at).getTime() !== contract.updatedAt.getTime()
+      ) {
+        throw httpError(409, "ตารางนี้ถูกแก้ไขโดยผู้อื่นแล้ว กรุณาเปิดใหม่");
+      }
 
       const locked = scheduleLockReason(contract, today);
       if (locked) {
@@ -164,6 +173,8 @@ export async function editSchedule(
       await tx.contract.update({
         where: { id },
         data: {
+          // The version expected_updated_at is checked against, also when only dates moved
+          updatedAt: new Date(),
           numInstallments: input.num_installments,
           totalInterest: schedule.totalInterest,
           totalAmount: schedule.totalAmount,
