@@ -104,42 +104,44 @@ export default function BatchesTab({ batches, loading, onRefresh }: BatchesTabPr
                     {expanded && (
                       <tr>
                         <td colSpan={7} className="px-6 py-3 bg-gray-50/70">
-                          <table className="w-full text-xs">
-                            <thead>
-                              <tr className="text-gray-400">
-                                <th className="text-left py-1.5 font-medium">ลูกค้า</th>
-                                <th className="text-left py-1.5 font-medium">สัญญา</th>
-                                <th className="text-right py-1.5 font-medium">ยอด</th>
-                                <th className="text-center py-1.5 font-medium">ช่องทางที่ใช้</th>
-                                <th className="text-center py-1.5 font-medium">ผลการส่ง</th>
-                                <th className="text-left py-1.5 font-medium">หมายเหตุ</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100">
-                              {batch.items.map((item) => (
-                                <tr key={item.id}>
-                                  <td className="py-1.5 text-gray-700">{item.customerName ?? "—"}</td>
-                                  <td className="py-1.5 font-mono text-gray-600">{item.contractNumber ?? "—"}</td>
-                                  <td className="py-1.5 text-right text-gray-700">
-                                    {item.amount != null ? formatPrice(Number(item.amount)) : "—"}
-                                  </td>
-                                  <td className="py-1.5 text-center text-gray-600">
-                                    {channelLabel(item.channel) ?? "—"}
-                                  </td>
-                                  <td className="py-1.5 text-center">
-                                    {item.status === "sent" ? (
-                                      <span className="text-green-700 font-semibold">✓ ส่งแล้ว</span>
-                                    ) : item.status === "failed" ? (
-                                      <span className="text-red-600 font-semibold">✗ ไม่สำเร็จ</span>
-                                    ) : (
-                                      <span className="text-gray-400">รอส่ง</span>
-                                    )}
-                                  </td>
-                                  <td className="py-1.5 text-gray-500">{item.error ?? ""}</td>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-xs">
+                              <thead>
+                                <tr className="text-gray-400">
+                                  <th className="text-left py-1.5 font-medium">ลูกค้า</th>
+                                  <th className="text-left py-1.5 font-medium">สัญญา</th>
+                                  <th className="text-right py-1.5 font-medium">ยอด</th>
+                                  <th className="text-center py-1.5 font-medium">ช่องทางที่ใช้</th>
+                                  <th className="text-center py-1.5 font-medium">ผลการส่ง</th>
+                                  <th className="text-left py-1.5 font-medium">หมายเหตุ</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                              </thead>
+                              <tbody className="divide-y divide-gray-100">
+                                {batch.items.map((item) => (
+                                  <tr key={item.id}>
+                                    <td className="py-1.5 text-gray-700">{item.customerName ?? "—"}</td>
+                                    <td className="py-1.5 font-mono text-gray-600">{item.contractNumber ?? "—"}</td>
+                                    <td className="py-1.5 text-right text-gray-700">
+                                      {item.amount != null ? formatPrice(Number(item.amount)) : "—"}
+                                    </td>
+                                    <td className="py-1.5 text-center text-gray-600">
+                                      {channelLabel(item.channel) ?? "—"}
+                                    </td>
+                                    <td className="py-1.5 text-center">
+                                      {item.status === "sent" ? (
+                                        <span className="text-green-700 font-semibold">✓ ส่งแล้ว</span>
+                                      ) : item.status === "failed" ? (
+                                        <span className="text-red-600 font-semibold">✗ ไม่สำเร็จ</span>
+                                      ) : (
+                                        <span className="text-gray-400">รอส่ง</span>
+                                      )}
+                                    </td>
+                                    <td className="py-1.5 text-gray-500 whitespace-normal min-w-[12rem]">{item.error ?? ""}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
                         </td>
                       </tr>
                     )}
