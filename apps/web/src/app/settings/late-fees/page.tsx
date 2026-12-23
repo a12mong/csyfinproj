@@ -113,7 +113,8 @@ export default function LateFeeSettingsPage() {
               <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-gray-900">สัญญาเดิมที่ยังไม่มีค่าปรับ</h2>
                 <p className="text-sm text-gray-600">
-                  มี {saved.contracts_without} สัญญาที่กำลังผ่อนอยู่และยังไม่คิดค่าปรับ รวมสัญญาที่นำเข้าจาก Excel
+                  มี {saved.contracts_without} สัญญาที่กำลังผ่อนอยู่และยังไม่ได้ตั้งค่าปรับ (ไม่รวมสัญญาที่กำหนดว่าไม่คิดค่าปรับ)
+                  รวมสัญญาที่นำเข้าจาก Excel
                 </p>
                 <div className="flex flex-wrap items-end gap-3">
                   <div>

@@ -10,8 +10,8 @@ export default function SettingsPage() {
       <DashboardLayout>
         <div className="px-8 py-8">
           <div className="mb-8">
-            <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-            <p className="text-sm text-gray-500 mt-1">Manage your system configuration</p>
+            <h1 className="text-2xl font-bold text-gray-900">ตั้งค่า</h1>
+            <p className="text-sm text-gray-500 mt-1">ตั้งค่าระบบ ผู้ใช้ และบัญชีของคุณ</p>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -30,12 +30,12 @@ export default function SettingsPage() {
                   <path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z" />
                 </svg>
               </div>
-              <h2 className="text-sm font-semibold text-gray-900 mb-1">User Management</h2>
+              <h2 className="text-sm font-semibold text-gray-900 mb-1">ผู้ใช้งาน</h2>
               <p className="text-sm text-gray-500">
-                Create, edit, and manage user accounts and roles.
+                เพิ่ม แก้ไข ปิดใช้งาน และรีเซ็ตรหัสผ่านผู้ใช้
               </p>
               <span className="mt-4 inline-flex items-center text-xs font-medium text-primary-600 group-hover:text-primary-700">
-                Manage users
+                จัดการผู้ใช้
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   className="ml-1 h-3.5 w-3.5"
@@ -103,7 +103,7 @@ export default function SettingsPage() {
               </div>
               <h2 className="text-sm font-semibold text-gray-900 mb-1">ตั้งค่าระบบ</h2>
               <p className="text-sm text-gray-500">
-                รูปแบบวันที่/ทศนิยม และนโยบายเก็บข้อมูล (PDPA)
+                รูปแบบวันที่ และนโยบายเก็บข้อมูล (PDPA)
               </p>
               <span className="mt-4 inline-flex items-center text-xs font-medium text-slate-600 group-hover:text-slate-700">
                 ตั้งค่า
@@ -170,12 +170,12 @@ export default function SettingsPage() {
                   <path d="M15 7v2a4 4 0 01-4 4H9.828l-1.766 1.767c.28.149.599.233.938.233h2l3 3v-3h2a2 2 0 002-2V9a2 2 0 00-2-2h-1z" />
                 </svg>
               </div>
-              <h2 className="text-sm font-semibold text-gray-900 mb-1">LINE Settings</h2>
+              <h2 className="text-sm font-semibold text-gray-900 mb-1">ตั้งค่า LINE</h2>
               <p className="text-sm text-gray-500">
-                Configure LINE integration, webhook, and notification settings.
+                การเชื่อมต่อ LINE, webhook และการแจ้งเตือน
               </p>
               <span className="mt-4 inline-flex items-center text-xs font-medium text-green-600 group-hover:text-green-700">
-                Configure LINE
+                ตั้งค่า LINE
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   className="ml-1 h-3.5 w-3.5"
@@ -188,6 +188,23 @@ export default function SettingsPage() {
                     clipRule="evenodd"
                   />
                 </svg>
+              </span>
+            </Link>
+
+            {/* Own password Card */}
+            <Link
+              href="/settings/password"
+              className="group relative rounded-xl border border-gray-200 bg-white p-6 shadow-sm hover:border-primary-300 hover:shadow-md transition-all"
+            >
+              <div className="mb-4 w-10 h-10 rounded-lg bg-sky-50 flex items-center justify-center group-hover:bg-sky-100 transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-sky-600" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M18 8a6 6 0 01-7.743 5.743L10 14l-1 1-1 1H6v2H2v-4l4.257-4.257A6 6 0 1118 8zm-6-4a1 1 0 100 2 2 2 0 012 2 1 1 0 102 0 4 4 0 00-4-4z" clipRule="evenodd" />
+                </svg>
+              </div>
+              <h2 className="text-sm font-semibold text-gray-900 mb-1">เปลี่ยนรหัสผ่าน</h2>
+              <p className="text-sm text-gray-500">เปลี่ยนรหัสผ่านของบัญชีที่ใช้อยู่</p>
+              <span className="mt-4 inline-flex items-center text-xs font-medium text-sky-600 group-hover:text-sky-700">
+                เปลี่ยนรหัสผ่าน
               </span>
             </Link>
           </div>

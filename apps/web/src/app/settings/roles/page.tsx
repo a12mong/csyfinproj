@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, FormEvent } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
+import FormModal from "@/components/FormModal";
 import PermissionGuard from "@/components/PermissionGuard";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
 
@@ -46,15 +48,97 @@ const ACTION_LABELS: Record<string, string> = {
   approve_payment: "อนุมัติ/ปฏิเสธการชำระ",
 };
 
+// ─── Name dialog ──────────────────────────────────────────────────────────────
+
+type NameDialog = { mode: "add"; parent: Role | null } | { mode: "rename"; role: Role };
+
+function nameDialogTitle(dialog: NameDialog): string {
+  if (dialog.mode === "rename") return `แก้ชื่อ role "${dialog.role.name}"`;
+  return dialog.parent ? `เพิ่ม sub-role ใต้ ${dialog.parent.name}` : "เพิ่ม role";
+}
+
+interface RoleNameFormProps {
+  initial: string;
+  /** Saves the name; what it throws is shown in the form */
+  onSubmit: (name: string) => Promise<void>;
+  onCancel: () => void;
+}
+
+function RoleNameForm({ initial, onSubmit, onCancel }: RoleNameFormProps) {
+  const [name, setName] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) {
+      setError("กรุณาระบุชื่อ role");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      await onSubmit(name.trim());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div>
+        <label htmlFor="role-name" className="block text-sm font-medium text-gray-700 mb-1">
+          ชื่อ role
+        </label>
+        <input
+          id="role-name"
+          type="text"
+          autoFocus
+          maxLength={100}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+        />
+      </div>
+      {error && (
+        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+      )}
+      <div className="flex gap-3 pt-2 border-t border-gray-100">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+        >
+          ยกเลิก
+        </button>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="flex-1 px-5 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
+        >
+          {submitting ? "กำลังบันทึก…" : "บันทึก"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function RolesSettingsPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [roles, setRoles] = useState<Role[]>([]);
   const [meta, setMeta] = useState<PageMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
-  const [matrix, setMatrix] = useState<Record<string, boolean>>({});
-  const [matrixLoading, setMatrixLoading] = useState(false);
+  const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
+  // Rights of the selected role; null until its own answer has arrived, so that
+  // one role's ticks are never shown or saved under another
+  const [matrix, setMatrix] = useState<Record<string, boolean> | null>(null);
+  const [matrixError, setMatrixError] = useState<string | null>(null);
+  const openRequest = useRef(0);
   const [saving, setSaving] = useState(false);
 
   const fetchRoles = useCallback(async () => {
@@ -78,52 +162,41 @@ export default function RolesSettingsPage() {
   }, [fetchRoles]);
 
   async function openRole(role: Role) {
+    const request = ++openRequest.current;
     setSelectedRole(role);
-    setMatrix({});
+    setMatrix(null);
+    setMatrixError(null);
     if (role.isSystem) return;
-    setMatrixLoading(true);
     try {
       const res = await apiFetch<{ data: Record<string, boolean> }>(
         `/roles/${role.id}/permissions`
       );
-      setMatrix(res.data);
+      if (request === openRequest.current) setMatrix(res.data);
     } catch (err) {
-      alertError(err instanceof Error ? err.message : "โหลดสิทธิ์ไม่สำเร็จ");
-    } finally {
-      setMatrixLoading(false);
+      if (request === openRequest.current) {
+        setMatrixError(err instanceof Error ? err.message : "โหลดสิทธิ์ไม่สำเร็จ");
+      }
     }
   }
 
-  async function handleAddRole(parent: Role | null) {
-    const name = window.prompt(
-      parent ? `ชื่อ sub-role ใหม่ (ใต้ ${parent.name}):` : "ชื่อ role ใหม่:"
-    );
-    if (!name || !name.trim()) return;
-    try {
+  async function saveName(dialog: NameDialog, name: string) {
+    if (dialog.mode === "rename") {
+      const { role } = dialog;
+      if (name !== role.name) {
+        await apiFetch(`/roles/${role.id}`, { method: "PATCH", body: JSON.stringify({ name }) });
+        toastSuccess("เปลี่ยนชื่อแล้ว");
+        setSelectedRole((prev) => (prev?.id === role.id ? { ...prev, name } : prev));
+        fetchRoles();
+      }
+    } else {
       await apiFetch("/roles", {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), parent_id: parent?.id ?? null }),
+        body: JSON.stringify({ name, parent_id: dialog.parent?.id ?? null }),
       });
-      toastSuccess(`สร้าง role "${name.trim()}" แล้ว`);
+      toastSuccess(`สร้าง role "${name}" แล้ว`);
       fetchRoles();
-    } catch (err) {
-      alertError(err instanceof Error ? err.message : "สร้าง role ไม่สำเร็จ");
     }
-  }
-
-  async function handleRename(role: Role) {
-    const name = window.prompt("ชื่อใหม่:", role.name);
-    if (!name || !name.trim() || name.trim() === role.name) return;
-    try {
-      await apiFetch(`/roles/${role.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name: name.trim() }),
-      });
-      toastSuccess("เปลี่ยนชื่อแล้ว");
-      fetchRoles();
-    } catch (err) {
-      alertError(err instanceof Error ? err.message : "เปลี่ยนชื่อไม่สำเร็จ");
-    }
+    setNameDialog(null);
   }
 
   async function handleDelete(role: Role) {
@@ -146,7 +219,7 @@ export default function RolesSettingsPage() {
   }
 
   async function handleSaveMatrix() {
-    if (!selectedRole) return;
+    if (!selectedRole || !matrix) return;
     setSaving(true);
     try {
       const entries = meta.flatMap((pm) =>
@@ -217,12 +290,14 @@ export default function RolesSettingsPage() {
                 และกำหนดสิทธิ์รายหน้าจอ
               </p>
             </div>
-            <button
-              onClick={() => handleAddRole(null)}
-              className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors"
-            >
-              + เพิ่ม Role
-            </button>
+            {isAdmin && (
+              <button
+                onClick={() => setNameDialog({ mode: "add", parent: null })}
+                className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors"
+              >
+                + เพิ่ม Role
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -258,19 +333,19 @@ export default function RolesSettingsPage() {
                         </span>
                       </span>
                       <span className="flex gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                        {depth < 2 && (
+                        {isAdmin && depth < 2 && !role.isSystem && (
                           <button
-                            onClick={() => handleAddRole(role)}
+                            onClick={() => setNameDialog({ mode: "add", parent: role })}
                             title="เพิ่ม sub-role"
                             className="text-xs text-primary-600 hover:underline"
                           >
                             +sub
                           </button>
                         )}
-                        {!role.isSystem && (
+                        {isAdmin && !role.isSystem && (
                           <>
                             <button
-                              onClick={() => handleRename(role)}
+                              onClick={() => setNameDialog({ mode: "rename", role })}
                               className="text-xs text-gray-500 hover:underline"
                             >
                               แก้ชื่อ
@@ -296,10 +371,10 @@ export default function RolesSettingsPage() {
                 <h2 className="text-sm font-semibold text-gray-900">
                   {selectedRole ? `สิทธิ์ของ "${selectedRole.name}"` : "เลือก role เพื่อกำหนดสิทธิ์"}
                 </h2>
-                {selectedRole && !selectedRole.isSystem && (
+                {isAdmin && selectedRole && !selectedRole.isSystem && (
                   <button
                     onClick={handleSaveMatrix}
-                    disabled={saving || matrixLoading}
+                    disabled={saving || !matrix}
                     className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
                   >
                     {saving ? "กำลังบันทึก…" : "บันทึกสิทธิ์"}
@@ -315,7 +390,9 @@ export default function RolesSettingsPage() {
                 <div className="px-5 py-12 text-center text-sm text-gray-500">
                   🔒 Role ระบบ (Admin) มีสิทธิ์ทุกอย่างเสมอ แก้ไขไม่ได้
                 </div>
-              ) : matrixLoading ? (
+              ) : matrixError ? (
+                <div className="px-5 py-12 text-center text-sm text-red-600">{matrixError}</div>
+              ) : !matrix ? (
                 <div className="px-5 py-12 text-center text-sm text-gray-400">กำลังโหลดสิทธิ์…</div>
               ) : (
                 <div className="p-5 space-y-4">
@@ -387,6 +464,21 @@ export default function RolesSettingsPage() {
             </div>
           </div>
         </div>
+
+        <FormModal
+          open={nameDialog !== null}
+          onClose={() => setNameDialog(null)}
+          title={nameDialog ? nameDialogTitle(nameDialog) : ""}
+          maxWidth="max-w-md"
+        >
+          {nameDialog && (
+            <RoleNameForm
+              initial={nameDialog.mode === "rename" ? nameDialog.role.name : ""}
+              onSubmit={(name) => saveName(nameDialog, name)}
+              onCancel={() => setNameDialog(null)}
+            />
+          )}
+        </FormModal>
       </DashboardLayout>
     </PermissionGuard>
   );
