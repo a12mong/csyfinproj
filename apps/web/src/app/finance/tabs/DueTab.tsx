@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
 import { formatPrice, formatDate, sumMoney } from "@/lib/format";
-import type { UpcomingDue, ReminderChannel } from "../types";
+import { CHANNEL_LABELS, type UpcomingDue, type ReminderChannel } from "../types";
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -34,6 +35,9 @@ export default function DueTab({
   canSendReminder,
   onSent,
 }: DueTabProps) {
+  const { hasPermission } = useAuth();
+  const canReceivePayment = hasPermission("payments", "canEdit");
+  const columns = canSendReminder ? 7 : 6;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkChannel, setBulkChannel] = useState<ReminderChannel>("line");
   const [bulkSending, setBulkSending] = useState(false);
@@ -66,7 +70,7 @@ export default function DueTab({
         (i) => `<tr>
           <td style="padding:4px 8px;text-align:left;border-bottom:1px solid #eee;">${escapeHtml(i.customer?.name ?? "—")}${
             bulkChannel === "line" && !i.customer?.isLineLinked
-              ? ' <span style="color:#b45309;font-size:11px;">(ไม่มี LINE)</span>'
+              ? ' <span style="color:#b45309;font-size:11px;">(ยังไม่เชื่อม LINE)</span>'
               : ""
           }</td>
           <td style="padding:4px 8px;text-align:left;border-bottom:1px solid #eee;font-family:monospace;">${escapeHtml(i.contract_number ?? "—")}</td>
@@ -77,11 +81,17 @@ export default function DueTab({
       )
       .join("");
 
+    const warning =
+      bulkChannel !== "line"
+        ? `ยังไม่ได้เปิดใช้การส่ง ${CHANNEL_LABELS[bulkChannel]} — รายการเหล่านี้จะส่งไม่สำเร็จ`
+        : noLine.length > 0
+          ? `${noLine.length} รายการยังไม่เชื่อม LINE — จะส่งไม่สำเร็จ เพราะยังไม่ได้เปิดใช้ SMS/อีเมล`
+          : "";
     const totalAmount = sumMoney(selected, (i) => i.remaining);
     const html = `
       <div style="text-align:left;font-size:13px;max-height:320px;overflow-y:auto;">
-        <p style="margin-bottom:8px;">ส่งแจ้งเตือนผ่านช่องทาง <b>${bulkChannel.toUpperCase()}</b> จำนวน <b>${selected.length}</b> รายการ รวม <b>${formatPrice(totalAmount)}</b></p>
-        ${noLine.length > 0 && bulkChannel === "line" ? `<p style="color:#b45309;margin-bottom:8px;">⚠ ${noLine.length} รายการไม่มี LINE — ระบบจะส่งช่องทางสำรอง (SMS/Email) แทน</p>` : ""}
+        <p style="margin-bottom:8px;">ส่งแจ้งเตือนผ่านช่องทาง <b>${CHANNEL_LABELS[bulkChannel]}</b> จำนวน <b>${selected.length}</b> รายการ รวม <b>${formatPrice(totalAmount)}</b></p>
+        ${warning ? `<p style="color:#b45309;margin-bottom:8px;">⚠ ${warning}</p>` : ""}
         <table style="width:100%;border-collapse:collapse;font-size:12px;">
           <thead><tr style="color:#6b7280;">
             <th style="padding:4px 8px;text-align:left;">ลูกค้า</th>
@@ -116,14 +126,14 @@ export default function DueTab({
         }
       );
       if (res.data.failed > 0) {
-        alertError(`ส่งสำเร็จ ${res.data.sent} รายการ, ล้มเหลว ${res.data.failed} รายการ — ดูรายละเอียดในแท็บประวัติการส่ง`);
+        alertError(`ส่งสำเร็จ ${res.data.sent} รายการ, ไม่สำเร็จ ${res.data.failed} รายการ — ดูเหตุผลในแท็บประวัติแจ้งเตือน`);
       } else {
         toastSuccess(`ส่งแจ้งเตือนสำเร็จ ${res.data.sent} รายการ`);
       }
       setSelectedIds(new Set());
       onSent();
     } catch (err) {
-      alertError(err instanceof Error ? err.message : "Failed to send bulk reminders");
+      alertError(err instanceof Error ? err.message : "ส่งแจ้งเตือนไม่สำเร็จ");
     } finally {
       setBulkSending(false);
     }
@@ -135,7 +145,8 @@ export default function DueTab({
       <div className="px-5 py-3 border-b border-gray-100 bg-gray-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2">
           <p className="text-xs text-gray-500">
-            เกินกำหนด + วันนี้ + {data?.days ?? dueDays} วันข้างหน้า — เลือกรายการเพื่อส่งแจ้งเตือนแบบกลุ่ม
+            เกินกำหนด + วันนี้ + {data?.days ?? dueDays} วันข้างหน้า
+            {canSendReminder && " — เลือกรายการเพื่อส่งแจ้งเตือนแบบกลุ่ม"}
           </p>
           {data && data.summary.partial_count > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-orange-100 text-orange-700">
@@ -160,23 +171,26 @@ export default function DueTab({
             <option value={14}>14 วัน</option>
             <option value={30}>30 วัน</option>
           </select>
-          <select
-            value={bulkChannel}
-            onChange={(e) => setBulkChannel(e.target.value as ReminderChannel)}
-            className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs bg-white focus:border-primary-500 focus:outline-none"
-          >
-            <option value="line">LINE</option>
-            <option value="sms">SMS</option>
-            <option value="email">Email</option>
-          </select>
-          <button
-            onClick={handleBulkSend}
-            disabled={!canSendReminder || selectedIds.size === 0 || bulkSending}
-            title={canSendReminder ? "" : "ไม่มีสิทธิ์ส่งแจ้งเตือน"}
-            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-40 transition-colors"
-          >
-            {bulkSending ? "กำลังส่ง…" : `ส่งแจ้งเตือน (${selectedIds.size})`}
-          </button>
+          {canSendReminder && (
+            <>
+              <select
+                value={bulkChannel}
+                onChange={(e) => setBulkChannel(e.target.value as ReminderChannel)}
+                className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs bg-white focus:border-primary-500 focus:outline-none"
+              >
+                <option value="line">LINE</option>
+                <option value="sms">SMS (ยังไม่เปิดใช้)</option>
+                <option value="email">อีเมล (ยังไม่เปิดใช้)</option>
+              </select>
+              <button
+                onClick={handleBulkSend}
+                disabled={selectedIds.size === 0 || bulkSending}
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-40 transition-colors"
+              >
+                {bulkSending ? "กำลังส่ง…" : `ส่งแจ้งเตือน (${selectedIds.size})`}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -185,16 +199,19 @@ export default function DueTab({
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-white shadow-[0_1px_0_0_#f3f4f6]">
             <tr className="bg-gray-50/50">
-              <th className="px-4 py-2.5 w-10 text-center">
-                <input
-                  type="checkbox"
-                  checked={
-                    !!data && data.items.length > 0 && selectedIds.size === data.items.length
-                  }
-                  onChange={toggleSelectAll}
-                  className="rounded border-gray-300"
-                />
-              </th>
+              {canSendReminder && (
+                <th className="px-4 py-2.5 w-10 text-center">
+                  <input
+                    type="checkbox"
+                    aria-label="เลือกทั้งหมด"
+                    checked={
+                      !!data && data.items.length > 0 && selectedIds.size === data.items.length
+                    }
+                    onChange={toggleSelectAll}
+                    className="rounded border-gray-300"
+                  />
+                </th>
+              )}
               <th className="text-left px-4 py-2.5 font-medium text-gray-500">ลูกค้า</th>
               <th className="text-left px-4 py-2.5 font-medium text-gray-500">สัญญา</th>
               <th className="text-center px-4 py-2.5 font-medium text-gray-500">งวด</th>
@@ -207,7 +224,7 @@ export default function DueTab({
             {loading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i}>
-                  {Array.from({ length: 7 }).map((__, j) => (
+                  {Array.from({ length: columns }).map((__, j) => (
                     <td key={j} className="px-4 py-3">
                       <div className="h-4 bg-gray-100 rounded animate-pulse" />
                     </td>
@@ -216,8 +233,8 @@ export default function DueTab({
               ))
             ) : !data || data.items.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-sm text-gray-400">
-                  ไม่มีงวดครบกำหนดในช่วงนี้ 🎉
+                <td colSpan={columns} className="px-4 py-10 text-center text-sm text-gray-400">
+                  {data ? "ไม่มีงวดครบกำหนดในช่วงนี้ 🎉" : "ไม่มีข้อมูล"}
                 </td>
               </tr>
             ) : (
@@ -230,16 +247,27 @@ export default function DueTab({
                       item.bucket === "overdue" ? "bg-red-50/20" : ""
                     }`}
                   >
-                    <td className="px-4 py-3 text-center">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(item.installment_id)}
-                        onChange={() => toggleSelected(item.installment_id)}
-                        className="rounded border-gray-300"
-                      />
-                    </td>
+                    {canSendReminder && (
+                      <td className="px-4 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(item.installment_id)}
+                          onChange={() => toggleSelected(item.installment_id)}
+                          className="rounded border-gray-300"
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-3">
-                      <p className="font-medium text-gray-900">{item.customer?.name ?? "—"}</p>
+                      {item.customer ? (
+                        <Link
+                          href={`/finance/${item.customer.id}`}
+                          className="font-medium text-gray-900 hover:text-primary-600 hover:underline"
+                        >
+                          {item.customer.name}
+                        </Link>
+                      ) : (
+                        <p className="font-medium text-gray-900">—</p>
+                      )}
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="text-xs text-gray-500">{item.customer?.phone}</span>
                         {item.customer?.isLineLinked ? (
@@ -248,7 +276,7 @@ export default function DueTab({
                           </span>
                         ) : (
                           <span className="inline-flex px-1.5 py-0.5 rounded-full text-[10px] bg-gray-50 text-gray-400 border border-gray-200">
-                            No LINE
+                            ยังไม่เชื่อม LINE
                           </span>
                         )}
                       </div>
@@ -300,6 +328,55 @@ export default function DueTab({
             )}
           </tbody>
         </table>
+
+        {data && data.late_fee_only.length > 0 && (
+          <div className="border-t border-gray-200">
+            <h3 className="px-4 pt-4 pb-1 text-sm font-semibold text-gray-900">
+              ค้างเฉพาะค่าปรับ ({data.late_fee_only.length})
+            </h3>
+            <p className="px-4 pb-2 text-xs text-gray-500">
+              ค่าปรับของงวดที่ชำระค่างวดครบแล้ว ยังไม่รวมในยอดด้านบน
+            </p>
+            <table className="w-full text-sm">
+              <tbody className="divide-y divide-gray-100">
+                {data.late_fee_only.map((item) => (
+                  <tr key={item.contract_id} className="hover:bg-gray-50/50">
+                    <td className="px-4 py-3">
+                      <Link
+                        href={`/finance/${item.customer.id}`}
+                        className="font-medium text-gray-900 hover:text-primary-600 hover:underline"
+                      >
+                        {item.customer.name}
+                      </Link>
+                      <p className="text-xs text-gray-500 mt-0.5">{item.customer.phone}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Link
+                        href={`/contracts/${item.contract_id}`}
+                        className="font-mono text-xs text-primary-600 hover:underline"
+                      >
+                        {item.contract_number}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold text-red-600">
+                      ค่าปรับ {formatPrice(item.late_fee)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {canReceivePayment && (
+                        <Link
+                          href={`/payments?contractId=${item.contract_id}`}
+                          className="text-xs font-medium text-primary-600 hover:underline"
+                        >
+                          รับชำระ
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
