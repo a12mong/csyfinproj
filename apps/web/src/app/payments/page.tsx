@@ -39,9 +39,9 @@ function ReceivePanel({ params, version, onChanged }: { params: string; version:
         key={formNumber}
         preset={preset}
         version={version}
-        onSaved={(message) => {
+        onSaved={(message, mode) => {
           setSaved(message);
-          setPreset({ mode: preset.mode });
+          setPreset({ mode });
           setFormNumber((n) => n + 1);
           onChanged();
         }}

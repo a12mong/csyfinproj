@@ -21,6 +21,14 @@ export function lookupError(err: unknown, what: string): string {
   return err instanceof Error ? err.message : `ค้นหา${what}ไม่สำเร็จ`;
 }
 
+/** Text for a list that a form could not load. Names the missing right, so an admin knows what to add. */
+export function loadError(err: unknown, what: string, right: string): string {
+  if (err instanceof ApiError && err.status === 403) {
+    return `ไม่มีสิทธิ์ดู${what} ให้ผู้ดูแลระบบเพิ่มสิทธิ์ "${right}" ให้บทบาทนี้`;
+  }
+  return err instanceof Error ? err.message : `โหลด${what}ไม่สำเร็จ`;
+}
+
 /**
  * Guards against late answers: `const isCurrent = begin()` before a request,
  * then drop the answer when `isCurrent()` is false because a newer one started.

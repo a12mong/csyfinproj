@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { TH, formatDate, formatPrice } from "@/lib/format";
 import { bikeLabel, isLive, lookupError, useLatest } from "./helpers";
 import type { PickerProps } from "./ContractPickers";
-import type { Receivable, SaleDetail, SaleRow } from "./types";
+import type { Receivable, SaleDetail, SaleRow, Target } from "./types";
 import { Label, Notice, ResultButton, SearchBox } from "./ui";
 
 const MAX_RESULTS = 20;
@@ -26,6 +26,8 @@ interface SalePickerProps extends PickerProps {
   initialPurpose?: string;
   initialAddonId?: string;
   onOpenContract: (contractId: string) => void;
+  /** The chosen item with balances read again: what was typed stays */
+  onRefresh: (target: Target) => void;
 }
 
 /** Money for the sale itself: down payment, finance payout, commission, add-ons, cash price. */
@@ -37,6 +39,7 @@ export function SalePicker({
   target,
   onSelect,
   onOpenContract,
+  onRefresh,
 }: SalePickerProps) {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
@@ -55,7 +58,7 @@ export function SalePicker({
   );
 
   const load = useCallback(
-    async (id: string, pick: (items: Receivable[]) => Receivable | undefined) => {
+    async (id: string, pick: (items: Receivable[]) => Receivable | undefined, isReload = false) => {
       const isCurrent = begin();
       setError(null);
       setLoading(true);
@@ -64,14 +67,16 @@ export function SalePicker({
         if (!isCurrent()) return;
         setSale(data);
         const payable = data.status === "cancelled" ? [] : (data.receivables ?? []).filter((r) => r.outstanding > 0);
-        choose(data, pick(payable));
+        const item = pick(payable);
+        if (isReload && item) onRefresh({ kind: "sale", sale: data, item });
+        else choose(data, item);
       } catch (err) {
         if (isCurrent()) setError(lookupError(err, "รายการขาย"));
       } finally {
         if (isCurrent()) setLoading(false);
       }
     },
-    [begin, choose]
+    [begin, choose, onRefresh]
   );
 
   useEffect(() => {
@@ -90,7 +95,7 @@ export function SalePicker({
   useEffect(() => {
     if (seenVersion.current === version) return;
     seenVersion.current = version;
-    if (saleId) load(saleId, (items) => items.find((r) => itemKey(r) === chosen.current));
+    if (saleId) load(saleId, (items) => items.find((r) => itemKey(r) === chosen.current), true);
   }, [version, saleId, load]);
 
   function reset() {

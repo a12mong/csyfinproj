@@ -13,11 +13,16 @@ import { Notice } from "./ui";
 
 type Tab = "pending" | "approved" | "rejected" | "all";
 
-const TABS: Record<Tab, { label: string; query: string }> = {
+/** `day` = what the date box filters on. A slip of last month decided today belongs to today's work */
+const TABS: Record<Tab, { label: string; query: string; day?: { param: string; label: string } }> = {
   pending: { label: "รออนุมัติ", query: "verified=false" },
-  approved: { label: "อนุมัติแล้ว", query: "verified=true" },
-  rejected: { label: "ปฏิเสธแล้ว", query: "rejected=true" },
-  all: { label: "ทั้งหมด", query: "" },
+  approved: {
+    label: "อนุมัติแล้ว",
+    query: "verified=true",
+    day: { param: "decided_on", label: "วันที่ชำระหรืออนุมัติ" },
+  },
+  rejected: { label: "ปฏิเสธแล้ว", query: "rejected=true", day: { param: "decided_on", label: "วันที่ปฏิเสธ" } },
+  all: { label: "ทั้งหมด", query: "", day: { param: "date", label: "วันที่ชำระ" } },
 };
 
 const PAGE_SIZE = 20;
@@ -49,7 +54,8 @@ export function PaymentQueue({
   const load = useCallback(async () => {
     const isCurrent = begin();
     const params = new URLSearchParams(TABS[tab].query);
-    if (tab !== "pending" && date) params.set("date", date);
+    const { day } = TABS[tab];
+    if (day && date) params.set(day.param, date);
     params.set("page", String(page));
     params.set("limit", String(PAGE_SIZE));
     try {
@@ -126,6 +132,7 @@ export function PaymentQueue({
     onReject: canApprove ? setRejecting : undefined,
     onShowSlip: setSlip,
   };
+  const { day } = TABS[tab];
   const pages = Math.max(1, Math.ceil((result?.total ?? 0) / PAGE_SIZE));
 
   return (
@@ -134,13 +141,16 @@ export function PaymentQueue({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-gray-900">รายการรับชำระ</h2>
           <div className="flex items-center gap-2 text-xs">
-            {tab === "pending" ? (
+            {!day ? (
               <span className="text-gray-500">แสดงทุกวันที่</span>
             ) : (
               <>
+                <label htmlFor="queue-date" className="text-gray-500">
+                  {day.label}
+                </label>
                 <input
+                  id="queue-date"
                   type="date"
-                  aria-label="วันที่ชำระ"
                   value={date}
                   onChange={(e) => show({ date: e.target.value })}
                   className="rounded-lg border border-gray-300 px-2 py-1 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"

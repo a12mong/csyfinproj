@@ -57,7 +57,8 @@ export function ReceiveForm({
   preset: Preset;
   /** Raised when a payment was approved or rejected, so balances may have changed */
   version: number;
-  onSaved: (message: string) => void;
+  /** `mode` = the way of searching in use, to go on with */
+  onSaved: (message: string, mode: Mode) => void;
 }) {
   const [picker, setPicker] = useState<Preset>(preset);
   const [target, setTarget] = useState<Target | null>(null);
@@ -74,6 +75,11 @@ export function ReceiveForm({
     setTarget(next);
     setAmount(suggested ? String(suggested) : "");
     setError(null);
+  }, []);
+
+  const refresh = useCallback((next: Target) => {
+    setTarget(next);
+    setAmount((typed) => (toNum(typed) > balanceOf(next) ? String(balanceOf(next)) : typed));
   }, []);
 
   function changePicker(next: Preset) {
@@ -96,7 +102,13 @@ export function ReceiveForm({
   const owedFees = contractId && !lateFees.loading ? lateFees.data : null;
   const owedFee = owedFees?.outstanding ?? 0;
   const [lateFeeAmount, setLateFeeAmount] = useState("");
+  // Filled in for each contract and date; what the cashier typed since then stays
+  const feeTyped = useRef(false);
   useEffect(() => {
+    feeTyped.current = false;
+  }, [contractId, paymentDate]);
+  useEffect(() => {
+    if (feeTyped.current) return;
     setLateFeeAmount(owedFee > 0 ? String(owedFee) : "");
   }, [owedFees, owedFee]);
 
@@ -176,7 +188,7 @@ export function ReceiveForm({
       const message = `บันทึกรับชำระ ${formatPrice(round2(paid + fee))} จาก ${payerOf(target)} แล้ว รออนุมัติ`;
       if (warnings?.length) alertInfo("บันทึกการรับชำระแล้ว", warnings.join("\n"));
       else toastSuccess("บันทึกการรับชำระแล้ว");
-      onSaved(message);
+      onSaved(message, picker.mode);
     } catch (err) {
       const message = err instanceof Error ? err.message : "บันทึกการรับชำระไม่สำเร็จ";
       alertError(message);
@@ -219,6 +231,7 @@ export function ReceiveForm({
           {...pickerProps}
           initialPurpose={picker.purpose}
           initialAddonId={picker.addonId}
+          onRefresh={refresh}
           onOpenContract={(id) => changePicker({ mode: "contract", id })}
         />
       )}
@@ -263,7 +276,10 @@ export function ReceiveForm({
             max={owedFee}
             step="0.01"
             value={lateFeeAmount}
-            onChange={(e) => setLateFeeAmount(e.target.value)}
+            onChange={(e) => {
+              feeTyped.current = true;
+              setLateFeeAmount(e.target.value);
+            }}
             className={inputClass}
           />
           <p className="text-xs text-red-700">
