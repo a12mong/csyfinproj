@@ -4,7 +4,8 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
-import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { ApiError, apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
 import { formatPrice, formatDate, formatDateTime, TH, sumMoney, todayLocalISO } from "@/lib/format";
 import { amountText, correctionDeadline, type DeliveryNoteDetailApi } from "@/lib/receiving";
@@ -40,6 +41,7 @@ const ITEM_TYPE_TH: Record<string, string> = {
 
 export default function ReceivingDetailPage() {
   const params = useParams<{ id: string }>();
+  const mayEdit = useAuth().hasPermission("receiving", "canEdit");
   const [note, setNote] = useState<DeliveryNoteDetailApi | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +68,27 @@ export default function ReceivingDetailPage() {
     fetchNote();
   }, [fetchNote]);
 
+  async function changeStatus(status: "verified" | "cancelled", done: string, failed: string) {
+    setActionLoading(true);
+    try {
+      const res = await apiFetch<{ data: DeliveryNoteDetailApi }>(
+        `/delivery-notes/${params.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ status, expected_updated_at: note?.updated_at }),
+        }
+      );
+      setNote(res.data);
+      toastSuccess(done);
+    } catch (err) {
+      alertError(err instanceof Error ? err.message : failed);
+      // Edited, received or cancelled by someone else: show the note as it is now
+      if (err instanceof ApiError && (err.status === 409 || err.status === 422)) fetchNote();
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
   async function handleVerify() {
     const ok = await confirm({
       title: "ยืนยันการตรวจรับใบรับสินค้า?",
@@ -75,26 +98,7 @@ export default function ReceivingDetailPage() {
       confirmText: "ตรวจรับเข้าสต็อก",
       icon: "question",
     });
-    if (!ok) return;
-
-    setActionLoading(true);
-    try {
-      const res = await apiFetch<{ data: DeliveryNoteDetailApi }>(
-        `/delivery-notes/${params.id}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ status: "verified" }),
-        }
-      );
-      setNote(res.data);
-      toastSuccess("ตรวจรับใบรับสินค้าเรียบร้อยแล้ว");
-    } catch (err) {
-      alertError(
-        err instanceof Error ? err.message : "ตรวจรับใบรับสินค้าไม่สำเร็จ"
-      );
-    } finally {
-      setActionLoading(false);
-    }
+    if (ok) await changeStatus("verified", "ตรวจรับใบรับสินค้าเรียบร้อยแล้ว", "ตรวจรับใบรับสินค้าไม่สำเร็จ");
   }
 
   async function handleCancel() {
@@ -106,26 +110,7 @@ export default function ReceivingDetailPage() {
       confirmText: "ยกเลิกใบรับ",
       icon: "warning",
     });
-    if (!ok) return;
-
-    setActionLoading(true);
-    try {
-      const res = await apiFetch<{ data: DeliveryNoteDetailApi }>(
-        `/delivery-notes/${params.id}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ status: "cancelled" }),
-        }
-      );
-      setNote(res.data);
-      toastSuccess("ยกเลิกใบรับสินค้าแล้ว");
-    } catch (err) {
-      alertError(
-        err instanceof Error ? err.message : "ยกเลิกใบรับสินค้าไม่สำเร็จ"
-      );
-    } finally {
-      setActionLoading(false);
-    }
+    if (ok) await changeStatus("cancelled", "ยกเลิกใบรับสินค้าแล้ว", "ยกเลิกใบรับสินค้าไม่สำเร็จ");
   }
 
   // ── Loading skeleton ───────────────────────────────────────────────────────
@@ -175,11 +160,16 @@ export default function ReceivingDetailPage() {
   }
 
   const isPending = note.status === "pending";
-  const canEdit = isPending && !note.stock_posted;
+  const waitsForStock = isPending && !note.stock_posted;
+  const bikesWithoutPrice = waitsForStock
+    ? note.items.filter((it) => it.item_type === "motorcycle" && !it.selling_price)
+    : [];
+  // The API leaves prices out for users who may not see them
+  const hasPrices = note.items.some((it) => it.amount !== undefined);
   const subtotal = note.subtotal ?? sumMoney(note.items, (it) => it.amount);
   // Saved with totals from the paper that the items don't add up to
   const itemsTotal = sumMoney(note.items, (it) => it.total ?? it.amount);
-  const totalDiffers = note.grand_total !== null && !sameMoney(itemsTotal, note.grand_total);
+  const totalDiffers = note.grand_total != null && !sameMoney(itemsTotal, note.grand_total);
   const deadline = correctionDeadline(note);
   const deadlinePassed = deadline !== null && deadline < todayLocalISO();
   const details = [
@@ -230,9 +220,9 @@ export default function ReceivingDetailPage() {
             <p className="text-sm text-gray-500 mt-1">{note.supplier_name}</p>
           </div>
 
-          {isPending && (
+          {isPending && mayEdit && (
             <div className="flex flex-wrap gap-2 shrink-0">
-              {canEdit && (
+              {waitsForStock && (
                 <Link
                   href={`/receiving/${note.id}/edit`}
                   className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
@@ -258,9 +248,15 @@ export default function ReceivingDetailPage() {
           )}
         </div>
 
-        {canEdit && (
+        {waitsForStock && (
           <div className="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
             ของในใบนี้ยังไม่เข้าสต็อก กด &quot;ตรวจรับเข้าสต็อก&quot; เมื่อนับของครบแล้ว
+          </div>
+        )}
+        {bikesWithoutPrice.length > 0 && (
+          <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            ยังไม่มีราคาขาย: {bikesWithoutPrice.map((it) => it.description).join(", ")} กด &quot;แก้ไข&quot;
+            เพื่อใส่ราคาขายก่อนตรวจรับ
           </div>
         )}
         {totalDiffers && (
@@ -287,9 +283,11 @@ export default function ReceivingDetailPage() {
               label: "จำนวนรายการ",
               value: `${note.items.length} รายการ`,
             },
-            note.grand_total !== null
-              ? { label: "ราคารวม VAT", value: formatPrice(note.grand_total) }
-              : { label: "มูลค่ารวม", value: formatPrice(subtotal) },
+            ...(!hasPrices
+              ? []
+              : note.grand_total != null
+                ? [{ label: "ราคารวม VAT", value: formatPrice(note.grand_total) }]
+                : [{ label: "มูลค่ารวม", value: formatPrice(subtotal) }]),
           ].map((card) => (
             <div
               key={card.label}
@@ -360,23 +358,32 @@ export default function ReceivingDetailPage() {
                     )}
                   </div>
                   <div className="text-right shrink-0 ml-4">
-                    <dl className="grid grid-cols-3 gap-x-4 text-xs text-gray-400 tabular-nums">
-                      {[
-                        ["ก่อน VAT", item.amount],
-                        ["VAT", item.vat_amount],
-                        ["รวม VAT", item.total],
-                      ].map(([label, value]) => (
-                        <div key={label}>
-                          <dt>{label}</dt>
-                          <dd className="text-sm font-semibold text-gray-900">{amountText(value as number | null)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                    <p className="text-xs text-gray-400">
-                      {item.quantity} × {formatPrice(item.unit_cost)} ก่อน VAT
-                      {!!item.discount_percent &&
-                        ` (${formatPrice(item.list_price)}${note.prices_include_vat ? " รวม VAT" : ""} ลด ${item.discount_percent}%)`}
-                    </p>
+                    {hasPrices ? (
+                      <>
+                        <dl className="grid grid-cols-3 gap-x-4 text-xs text-gray-400 tabular-nums">
+                          {[
+                            ["ก่อน VAT", item.amount],
+                            ["VAT", item.vat_amount],
+                            ["รวม VAT", item.total],
+                          ].map(([label, value]) => (
+                            <div key={label}>
+                              <dt>{label}</dt>
+                              <dd className="text-sm font-semibold text-gray-900">{amountText(value as number | null)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        <p className="text-xs text-gray-400">
+                          {item.quantity} × {formatPrice(item.unit_cost)} ก่อน VAT
+                          {!!item.discount_percent &&
+                            ` (${formatPrice(item.list_price)}${note.prices_include_vat ? " รวม VAT" : ""} ลด ${item.discount_percent}%)`}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-gray-500">จำนวน {item.quantity}</p>
+                    )}
+                    {item.selling_price != null && (
+                      <p className="text-xs text-gray-500">ราคาขายรวม VAT {formatPrice(item.selling_price)}</p>
+                    )}
                   </div>
                 </div>
 
@@ -470,7 +477,7 @@ export default function ReceivingDetailPage() {
             ))}
           </div>
 
-          {note.grand_total !== null && (
+          {hasPrices && note.grand_total != null && (
             <dl className="border-t border-gray-100 px-5 py-4 text-sm space-y-1">
               {[
                 ["ราคาก่อน VAT", subtotal],
