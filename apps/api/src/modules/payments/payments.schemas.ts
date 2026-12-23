@@ -64,20 +64,28 @@ const flag = z
   .transform((v) => v === "true")
   .optional();
 
-export const listPaymentsQuerySchema = z.object({
-  installment_id: z.string().uuid().optional(),
-  contract_id: z.string().uuid().optional(),
-  contract_number: z.string().optional(),
-  sale_id: z.string().uuid().optional(),
-  payment_channel: paymentChannelEnum.optional(),
-  // false = waiting for approval, so without the rejected ones
-  verified: flag,
-  rejected: flag,
-  date: businessDate({ maxFutureDays: 3660 }).optional(),
-  // Checked by parsePaging
-  page: z.unknown(),
-  limit: z.unknown(),
-});
+export const listPaymentsQuerySchema = z
+  .object({
+    installment_id: z.string().uuid().optional(),
+    contract_id: z.string().uuid().optional(),
+    contract_number: z.string().optional(),
+    sale_id: z.string().uuid().optional(),
+    payment_channel: paymentChannelEnum.optional(),
+    // false = waiting for approval, so without the rejected ones
+    verified: flag,
+    rejected: flag,
+    /** Day of payment */
+    date: businessDate({ maxFutureDays: 3660 }).optional(),
+    /** Day the payment was rejected or approved. An approval has no time of its own: see listPayments */
+    decided_on: businessDate({ maxFutureDays: 3660 }).optional(),
+    // Checked by parsePaging
+    page: z.unknown(),
+    limit: z.unknown(),
+  })
+  .refine((q) => !q.decided_on || q.verified || q.rejected, {
+    message: "decided_on ใช้ได้กับรายการที่อนุมัติหรือปฏิเสธแล้วเท่านั้น",
+    path: ["decided_on"],
+  });
 
 export type CreatePaymentInput = Omit<z.infer<typeof createPaymentBodySchema>, "late_fee_amount"> & {
   late_fee_amount?: number;

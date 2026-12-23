@@ -1,13 +1,15 @@
 import crypto from "crypto";
-import type { Payment, Prisma } from "@prisma/client";
+import type { Payment, Prisma, Sale } from "@prisma/client";
 import { bangkokDayRange, todayInBangkok } from "../../lib/dates.js";
 import { httpError, parsePaging } from "../../lib/http-error.js";
-import { lockContract, lockCustomer, lockSales, type Tx } from "../../lib/locks.js";
+import { lockContract, lockCustomer, lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import { prisma } from "../../lib/prisma.js";
 import {
   LIVE_CONTRACT_STATUSES,
   OPEN_INSTALLMENT_STATUSES,
+  downPaymentSettled,
   effectivePurpose,
+  ofContract,
   saleReceivables,
   type PaymentPurpose,
 } from "../../lib/sale-receivables.js";
@@ -64,6 +66,23 @@ export async function listPayments(query: ListPaymentsQuery) {
     const { start, end } = bangkokDayRange(new Date(query.date));
     where.paymentDate = { gte: start, lt: end };
   }
+  if (query.decided_on) {
+    const start = new Date(`${query.decided_on}T00:00:00+07:00`);
+    const decided = { gte: start, lt: new Date(start.getTime() + 86_400_000) };
+    if (query.rejected) {
+      where.rejectedAt = decided;
+    } else {
+      // The invoice is made by the approval, so it tells the day. Payments without
+      // one (late fees, paper imports) are found by the day they were paid
+      const paid = bangkokDayRange(new Date(query.decided_on));
+      where.AND = {
+        OR: [
+          { paymentDate: { gte: paid.start, lt: paid.end } },
+          { taxInvoices: { some: { issuedAt: decided } } },
+        ],
+      };
+    }
+  }
 
   const [rows, total] = await Promise.all([
     prisma.payment.findMany({
@@ -88,7 +107,12 @@ export async function listPayments(query: ListPaymentsQuery) {
         rejectedBy: person,
         taxInvoices: true,
       },
-      orderBy: [{ paymentDate: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+      orderBy: [
+        ...(query.rejected ? [{ rejectedAt: "desc" as const }] : []),
+        { paymentDate: "desc" },
+        { createdAt: "desc" },
+        { id: "asc" },
+      ],
     }),
     prisma.payment.count({ where }),
   ]);
@@ -131,6 +155,11 @@ type SharedColumns = Pick<
   "paymentDate" | "paymentChannel" | "slipImageUrl" | "notes" | "recordedByUserId" | "batchId"
 >;
 
+interface Recorded {
+  data: Payment;
+  warnings?: string[];
+}
+
 const TRANSACTION = {
   // Lump-sum payoff (โปะปิดสัญญา) allocates across every open installment —
   // dozens of sequential writes to a remote DB exceed the 5s default
@@ -138,10 +167,34 @@ const TRANSACTION = {
   timeout: 60000,
 };
 
+/** Not refused: a customer may well pay the same amount twice in a day. */
+const duplicateWarning = (amount: number) =>
+  `มีรายการรับชำระยอด ${amount.toFixed(2)} บาท วันที่เดียวกันของรายการนี้อยู่แล้ว โปรดตรวจว่าไม่ได้บันทึกซ้ำ`;
+
+/**
+ * Whether the same money was already taken on this contract that day. One
+ * payment is saved as a row per installment, so rows of a slip count together.
+ */
+async function recordedOnContract(tx: Tx, contractId: string, input: CreatePaymentInput): Promise<boolean> {
+  // With money for installments that amount decides: the fee is no longer owed the second time
+  const isLateFee = input.amount <= 0;
+  const amount = isLateFee ? input.late_fee_amount ?? 0 : input.amount;
+  const rows = await tx.payment.findMany({
+    where: { ...ofContract(contractId), isLateFee, paymentDate: new Date(input.payment_date), rejectedAt: null },
+    select: { id: true, batchId: true, amount: true },
+  });
+  const slips = new Map<string, number>();
+  for (const row of rows) {
+    const slip = row.batchId ?? row.id;
+    slips.set(slip, round2((slips.get(slip) ?? 0) + Number(row.amount)));
+  }
+  return [...slips.values()].includes(round2(amount));
+}
+
 export async function recordPayment(
   input: CreatePaymentInput,
   userId: string
-): Promise<{ data: Payment; warnings?: string[] }> {
+): Promise<Recorded> {
   if (input.payment_channel === "bank_transfer" && !input.slip_image) {
     throw httpError(400, "รับชำระแบบโอนธนาคารต้องแนบรูปสลิป");
   }
@@ -172,13 +225,13 @@ export async function recordPayment(
 }
 
 /** Down payment, finance payout, commission, add-on or cash price: one item of the sale. */
-async function recordSalePayment(saleId: string, input: CreatePaymentInput, shared: SharedColumns) {
+async function recordSalePayment(saleId: string, input: CreatePaymentInput, shared: SharedColumns): Promise<Recorded> {
   const { purpose } = input;
   if (!purpose) throw httpError(400, "กรุณาเลือกรายการที่รับชำระ");
   if (purpose === "addon" && !input.addon_id) throw httpError(400, "กรุณาเลือกสินค้า/บริการเสริมที่รับชำระ");
   const addonId = purpose === "addon" ? input.addon_id! : null;
 
-  const payment = await prisma.$transaction(async (tx) => {
+  const record = async (tx: Tx) => {
     const [sale] = await lockSales(tx, [saleId]);
     if (sale!.status === "cancelled") throw httpError(409, "รายการขายนี้ถูกยกเลิกแล้ว");
 
@@ -187,9 +240,14 @@ async function recordSalePayment(saleId: string, input: CreatePaymentInput, shar
     if (input.amount > row.outstanding) {
       throw httpError(400, `ยอดเกินกว่าที่ค้างของรายการนี้ (ค้าง ${row.outstanding.toFixed(2)} บาท)`);
     }
-    return tx.payment.create({ data: { ...shared, saleId, addonId, purpose, amount: input.amount } });
-  }, TRANSACTION);
-  return { data: payment };
+    const sameDay = await tx.payment.findMany({
+      where: { saleId, addonId, amount: input.amount, paymentDate: shared.paymentDate, rejectedAt: null },
+    });
+    const isDuplicate = sameDay.some((p) => effectivePurpose(p, sale) === purpose);
+    const data = await tx.payment.create({ data: { ...shared, saleId, addonId, purpose, amount: input.amount } });
+    return { data, ...(isDuplicate && { warnings: [duplicateWarning(input.amount)] }) };
+  };
+  return retryOnDeadlock(() => prisma.$transaction(record, TRANSACTION));
 }
 
 /** An installment of an old sale that has no contract. */
@@ -198,9 +256,9 @@ async function recordLooseInstallmentPayment(
   saleId: string | null,
   input: CreatePaymentInput,
   shared: SharedColumns
-) {
+): Promise<Recorded> {
   if (input.late_fee_amount) throw httpError(400, "ค่าปรับรับได้เฉพาะรายการของสัญญา");
-  const payment = await prisma.$transaction(async (tx) => {
+  const record = async (tx: Tx) => {
     if (saleId) {
       const [sale] = await lockSales(tx, [saleId]);
       if (sale!.status === "cancelled") throw httpError(409, "รายการขายนี้ถูกยกเลิกแล้ว");
@@ -210,27 +268,35 @@ async function recordLooseInstallmentPayment(
     if (input.amount > outstanding) {
       throw httpError(400, `รับเงินเกินยอดค้างของงวดนี้ (ค้าง ${Math.max(0, outstanding).toFixed(2)} บาท)`);
     }
-    const created = await tx.payment.create({
+    const duplicates = await tx.payment.count({
+      where: { installmentId, amount: input.amount, paymentDate: shared.paymentDate, isLateFee: false, rejectedAt: null },
+    });
+    const data = await tx.payment.create({
       data: { ...shared, installmentId, purpose: "installment", amount: input.amount },
     });
     await addToInstallment(tx, inst, input.amount);
     if (saleId) await completeLooseSaleIfSettled(tx, saleId);
-    return created;
-  }, TRANSACTION);
-  return { data: payment };
+    return { data, ...(duplicates > 0 && { warnings: [duplicateWarning(input.amount)] }) };
+  };
+  return retryOnDeadlock(() => prisma.$transaction(record, TRANSACTION));
 }
 
 /** Installments first, oldest due date first; then the late fees, also oldest first. */
-async function recordContractPayment(contractId: string, input: CreatePaymentInput, shared: SharedColumns) {
+async function recordContractPayment(
+  contractId: string,
+  input: CreatePaymentInput,
+  shared: SharedColumns
+): Promise<Recorded> {
   const lateFeeAmount = input.late_fee_amount ?? 0;
 
-  const { payment, overpaid } = await prisma.$transaction(async (tx) => {
+  const record = async (tx: Tx) => {
     // Wait for a schedule edit (or another payment) on this contract to finish,
     // so the amounts read below are the ones that count
     const contract = await lockContract(tx, contractId);
     if (!LIVE_CONTRACT_STATUSES.includes(contract.status)) {
       throw httpError(409, `สัญญานี้${contract.status === "cancelled" ? "ถูกยกเลิก" : "ปิด"}แล้ว รับชำระไม่ได้`);
     }
+    const isDuplicate = await recordedOnContract(tx, contractId, input);
     const created: Payment[] = [];
 
     if (input.amount > 0) {
@@ -295,17 +361,19 @@ async function recordContractPayment(contractId: string, input: CreatePaymentInp
     await completeContractIfSettled(tx, contractId);
 
     // An installment recorded with an earlier date can shrink a fee that was already paid
-    return { payment: created[0]!, overpaid: (await assessContract(tx, contractId, todayInBangkok())).overpaid };
-  }, TRANSACTION);
-
-  return {
-    data: payment,
-    ...(overpaid > 0 && {
-      warnings: [
-        `รับค่าปรับไว้เกินค่าปรับจริง ${overpaid.toFixed(2)} บาท (ระบบนำไปหักค่าปรับงวดอื่นแล้ว ส่วนที่เหลือต้องคืนลูกค้านอกระบบ)`,
-      ],
-    }),
+    return { payment: created[0]!, isDuplicate, overpaid: (await assessContract(tx, contractId, todayInBangkok())).overpaid };
   };
+  const { payment, isDuplicate, overpaid } = await retryOnDeadlock(() => prisma.$transaction(record, TRANSACTION));
+
+  const warnings = [
+    ...(isDuplicate ? [duplicateWarning(input.amount > 0 ? input.amount : lateFeeAmount)] : []),
+    ...(overpaid > 0
+      ? [
+          `รับค่าปรับไว้เกินค่าปรับจริง ${overpaid.toFixed(2)} บาท (ระบบนำไปหักค่าปรับงวดอื่นแล้ว ส่วนที่เหลือต้องคืนลูกค้านอกระบบ)`,
+        ]
+      : []),
+  ];
+  return { data: payment, ...(warnings.length > 0 && { warnings }) };
 }
 
 async function addToInstallment(
@@ -336,6 +404,27 @@ async function completeLooseSaleIfSettled(tx: Tx, saleId: string) {
     where: { id: saleId, status: { in: ["active", "defaulted"] } },
     data: { status: "completed" },
   });
+}
+
+/**
+ * Close an installment sale once its down payment is approved in full, when
+ * nothing else is owed: its contract is closed, or it never needed one. The
+ * caller holds the lock on the sale.
+ */
+async function completeSaleIfSettled(tx: Tx, sale: Sale) {
+  if (sale.paymentMethod !== "installment" || !["active", "defaulted"].includes(sale.status)) return;
+  if (!(await downPaymentSettled(tx, sale.id))) return;
+
+  const contracts = await tx.contract.findMany({
+    where: { contractSales: { some: { saleId: sale.id } }, status: { not: "cancelled" } },
+    select: { status: true },
+  });
+  const settled =
+    contracts.length > 0
+      ? contracts.some((c) => c.status === "completed")
+      : Number(sale.financeAmount) === 0 &&
+        (await tx.installment.count({ where: { saleId: sale.id, contractId: null } })) === 0;
+  if (settled) await tx.sale.update({ where: { id: sale.id }, data: { status: "completed" } });
 }
 
 // ─── Approve / reject ─────────────────────────────────────────────────────────
@@ -401,9 +490,10 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
     sale: saleId ? (await lockSales(tx, [saleId]))[0]! : null,
   });
   /** Close what this decision settled. */
-  const completeIfSettled = async (tx: Tx) => {
+  const completeIfSettled = async (tx: Tx, sale: Sale | null) => {
     if (contractId) await completeContractIfSettled(tx, contractId);
     else if (saleId && payment.installmentId) await completeLooseSaleIfSettled(tx, saleId);
+    else if (sale) await completeSaleIfSettled(tx, sale);
   };
 
   // ── Reject ────────────────────────────────────────────────────────────────
@@ -415,8 +505,8 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
       );
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      await lockOwner(tx);
+    const reject = async (tx: Tx) => {
+      const locked = await lockOwner(tx);
       // Claim the payment so a double click cannot reverse the amount twice
       const claimed = await tx.payment.updateMany({
         where: { id, verified: false, rejectedAt: null },
@@ -438,12 +528,12 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
         await reverseInstallmentPayment(tx, payment.installmentId, amount);
       }
       // A slip without an amount can be all that kept a paid-up contract open
-      await completeIfSettled(tx);
+      await completeIfSettled(tx, locked.sale);
 
       return tx.payment.findUniqueOrThrow({ where: { id } });
-    }, TRANSACTION);
+    };
 
-    return { data: result };
+    return { data: await retryOnDeadlock(() => prisma.$transaction(reject, TRANSACTION)) };
   }
 
   // ── Approve ───────────────────────────────────────────────────────────────
@@ -459,7 +549,7 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
   if (needsAmount && !input.amount) throw httpError(400, "กรุณากรอกยอดเงินตามสลิปก่อนอนุมัติ");
   if (needsAmount && !payment.installmentId) throw httpError(422, "รายการนี้ไม่ได้ผูกกับงวดชำระ อนุมัติไม่ได้");
 
-  const result = await prisma.$transaction(async (tx) => {
+  const approve = async (tx: Tx) => {
     const locked = await lockOwner(tx);
     if (locked.contract?.status === "cancelled") {
       throw httpError(409, "สัญญานี้ถูกยกเลิกแล้ว อนุมัติไม่ได้ กรุณากดปฏิเสธรายการนี้");
@@ -494,7 +584,7 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
       }
       await addToInstallment(tx, inst, finalAmount);
     }
-    await completeIfSettled(tx);
+    await completeIfSettled(tx, locked.sale);
 
     const updated = await tx.payment.findUniqueOrThrow({ where: { id } });
 
@@ -528,7 +618,8 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
     });
 
     return updated;
-  }, TRANSACTION);
+  };
+  const result = await retryOnDeadlock(() => prisma.$transaction(approve, TRANSACTION));
 
   // The confirmation is worded as a tax invoice, so it doesn't fit a late fee
   if (payment.isLateFee) return { data: result };
@@ -582,7 +673,7 @@ export async function createLinePayment(options: {
   });
   if (!sender) return { result: "unknown_sender" as const };
 
-  return prisma.$transaction(async (tx) => {
+  const save = async (tx: Tx) => {
     const customer = await lockCustomer(tx, sender.id);
 
     // LINE may redeliver the same event, also while the first is still being
@@ -617,5 +708,6 @@ export async function createLinePayment(options: {
       },
     });
     return { result: "created" as const, payment, customer, installment };
-  }, TRANSACTION);
+  };
+  return retryOnDeadlock(() => prisma.$transaction(save, TRANSACTION));
 }

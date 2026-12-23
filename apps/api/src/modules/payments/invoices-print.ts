@@ -68,6 +68,12 @@ export function generateInvoiceHtml(invoice: any, options: { maskId: boolean }):
         )
       : "");
 
+  const contract = payment?.contract ?? payment?.installment?.contract;
+  const cancelled = [
+    sale?.status === "cancelled" && "รายการขายนี้ถูกยกเลิกแล้ว",
+    contract?.status === "cancelled" && "สัญญาของใบกำกับนี้ถูกยกเลิกแล้ว",
+  ].filter(Boolean);
+
   return `
     <!DOCTYPE html>
     <html>
@@ -105,11 +111,12 @@ export function generateInvoiceHtml(invoice: any, options: { maskId: boolean }):
       <div class="no-print" style="margin-bottom: 20px; text-align: right;">
         <button type="button" data-print style="padding: 10px 20px; background: #0284c7; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">พิมพ์เอกสาร (Print)</button>
       </div>
-${
-  sale?.status === "cancelled"
-    ? `      <div style="border: 2px solid #dc2626; color: #dc2626; padding: 8px 12px; margin-bottom: 15px; text-align: center; font-weight: bold;">รายการขายนี้ถูกยกเลิกแล้ว</div>`
-    : ""
-}
+${cancelled
+  .map(
+    (text) =>
+      `      <div style="border: 2px solid #dc2626; color: #dc2626; padding: 8px 12px; margin-bottom: 15px; text-align: center; font-weight: bold;">${text}</div>`
+  )
+  .join("\n")}
 
       <table class="header-table">
         <tr>

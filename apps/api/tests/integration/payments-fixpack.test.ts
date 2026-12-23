@@ -151,6 +151,115 @@ describe("Payments fix pack", () => {
     });
   });
 
+  describe("slips from LINE", () => {
+    const slipsOf = (contractId: string) => prisma.payment.count({ where: { contractId, paymentChannel: "line" } });
+
+    it("keeps every slip that arrives while another payment of the customer is approved", async () => {
+      const customer = await factories.createCustomer({ lineId: "U-e1-deadlock", isLineLinked: true });
+      const { contract } = await factories.createContractDeal(admin, { customer });
+      for (let round = 1; round <= 6; round++) {
+        // Each locks what the other needs next: the customer and the contract
+        const waiting = await pay({ contract_id: contract.id, amount: 100 + round });
+        const [slip, approval] = await Promise.all([
+          lineEvent("U-e1-deadlock", `77000${round}`),
+          verify(waiting.body.data.id, { verified: true }),
+        ]);
+        expect([slip.status, approval.status]).toEqual([200, 200]);
+        expect(await slipsOf(contract.id)).toBe(round);
+      }
+      expect(await prisma.taxInvoice.count()).toBe(6);
+    });
+
+    it("answers 200 for a sender nobody linked, and saves nothing", async () => {
+      const customer = await factories.createCustomer({ lineId: "U-e1-linked", isLineLinked: true });
+      const { contract } = await factories.createContractDeal(admin, { customer });
+      expect((await lineEvent("U-e1-stranger", "880001")).status).toBe(200);
+      expect(await prisma.payment.count({ where: { paymentChannel: "line" } })).toBe(0);
+      expect((await lineEvent("U-e1-linked", "880002")).status).toBe(200);
+      expect(await slipsOf(contract.id)).toBe(1);
+    });
+  });
+
+  describe("closing a sale", () => {
+    const saleStatus = async (id: string) => (await prisma.sale.findUniqueOrThrow({ where: { id } })).status;
+    const downOf = (saleId: string) => prisma.payment.findFirstOrThrow({ where: { saleId, purpose: "down_payment" } });
+
+    /** Every installment approved while the down payment still waits */
+    async function paidExceptDown() {
+      const deal = await factories.createContractDeal(admin, { sale: { down_payment: 5000 } });
+      await pay({ contract_id: deal.contract.id, amount: 20000 });
+      for (const p of await prisma.payment.findMany({ where: { contractId: deal.contract.id } })) {
+        expect((await verify(p.id, { verified: true })).status).toBe(200);
+      }
+      expect([await statusOf(deal.contract.id), await saleStatus(deal.sale.id)]).toEqual(["completed", "active"]);
+      return deal;
+    }
+
+    it("waits for the down payment, and closes when it is approved", async () => {
+      const { sale } = await paidExceptDown();
+      expect((await verify((await downOf(sale.id)).id, { verified: true })).status).toBe(200);
+      expect(await saleStatus(sale.id)).toBe("completed");
+    });
+
+    it("stays open when the down payment is rejected, until it is received again", async () => {
+      const { sale } = await paidExceptDown();
+      await verify((await downOf(sale.id)).id, { verified: false });
+      expect(await saleStatus(sale.id)).toBe("active");
+      for (const amount of [2000, 3000]) {
+        expect(await saleStatus(sale.id)).toBe("active");
+        const again = await pay({ sale_id: sale.id, purpose: "down_payment", amount });
+        await verify(again.body.data.id, { verified: true });
+      }
+      expect(await saleStatus(sale.id)).toBe("completed");
+    });
+
+    it("closes a sale paid in full by its down payment, which never gets a contract", async () => {
+      const customer = await factories.createCustomer();
+      const made = await call("POST", "/sales", {
+        invoice_customer_id: customer.id,
+        buyer_customer_id: customer.id,
+        motorcycle_id: (await factories.createMotorcycle()).id,
+        total_price: 25000,
+        down_payment: 25000,
+        payment_method: "installment",
+      });
+      expect([made.status, made.body.data.status]).toEqual([201, "active"]);
+      await verify((await downOf(made.body.data.id)).id, { verified: true });
+      expect(await saleStatus(made.body.data.id)).toBe("completed");
+    });
+  });
+
+  describe("the same money recorded twice", () => {
+    const TWICE = /วันที่เดียวกันของรายการนี้อยู่แล้ว/;
+
+    it("is saved with a warning on a contract, also when it covers two installments", async () => {
+      const { contract } = await factories.createContractDeal(admin);
+      const record = (amount: number, date = todayIso()) => pay({ contract_id: contract.id, amount, payment_date: date });
+      const first = await record(3000);
+      expect([first.status, first.body.warnings]).toEqual([201, undefined]);
+      const second = await record(3000);
+      expect(second.status).toBe(201);
+      expect(second.body.warnings).toEqual([
+        "มีรายการรับชำระยอด 3000.00 บาท วันที่เดียวกันของรายการนี้อยู่แล้ว โปรดตรวจว่าไม่ได้บันทึกซ้ำ",
+      ]);
+      // Another amount (one row of the first slip was 2,500), or another day
+      expect((await record(2500)).body.warnings).toBeUndefined();
+      expect((await record(3000, dayFromNow(-1))).body.warnings).toBeUndefined();
+    });
+
+    it("counts no rejected payment, and compares one item of a sale", async () => {
+      const sale = await saleWithoutPayments({ payment_method: "installment" });
+      const down = () => pay({ sale_id: sale.id, purpose: "down_payment", amount: 1000 });
+      const first = await down();
+      expect(first.body.warnings).toBeUndefined();
+      await verify(first.body.data.id, { verified: false });
+      expect((await down()).body.warnings).toBeUndefined();
+      const third = await down();
+      expect(third.status).toBe(201);
+      expect(third.body.warnings[0]).toMatch(TWICE);
+    });
+  });
+
   describe("recording on a contract", () => {
     it("refuses more than the contract owes, and says so when nothing is open", async () => {
       const { contract } = await factories.createContractDeal(admin);
@@ -338,6 +447,35 @@ describe("Payments fix pack", () => {
       for (const bad of ["page=0", "limit=101", "verified=x", "date=2026-13-45"]) {
         expect((await call("GET", `/payments?${bad}`)).status).toBe(400);
       }
+    });
+  });
+
+  describe("the list by day of decision", () => {
+    it("shows a back-dated payment on the day it was rejected or approved", async () => {
+      const { contract } = await factories.createContractDeal(admin);
+      const record = async (amount: number, daysAgo: number) =>
+        (await pay({ contract_id: contract.id, amount, payment_date: dayFromNow(-daysAgo) })).body.data.id as string;
+      const rejected = await record(100, 60);
+      const rejectedBefore = await record(101, 0);
+      const approved = await record(102, 60);
+      await verify(rejectedBefore, { verified: false });
+      await verify(rejected, { verified: false });
+      await verify(approved, { verified: true });
+      const ids = async (q: string) => (await call("GET", `/payments?${q}`)).body.data.map((p: any) => p.id);
+
+      const today = todayIso();
+      expect(await ids(`rejected=true&decided_on=${today}`)).toEqual([rejected, rejectedBefore]);
+      expect(await ids(`rejected=true&decided_on=${dayFromNow(-60)}`)).toEqual([]);
+      expect(await ids(`verified=true&decided_on=${today}`)).toEqual([approved]);
+      expect(await ids(`verified=true&decided_on=${dayFromNow(-60)}`)).toEqual([approved]);
+      expect(await ids(`verified=true&decided_on=${dayFromNow(-1)}`)).toEqual([]);
+      // The day of payment still filters for other callers
+      expect(await ids(`rejected=true&date=${today}`)).toEqual([rejectedBefore]);
+      expect((await call("GET", `/payments?decided_on=${today}`)).status).toBe(400);
+
+      // 23:30 of the day before in Thailand
+      await prisma.payment.update({ where: { id: rejected }, data: { rejectedAt: new Date(`${dayFromNow(-1)}T23:30:00+07:00`) } });
+      expect(await ids(`rejected=true&decided_on=${today}`)).toEqual([rejectedBefore]);
     });
   });
 

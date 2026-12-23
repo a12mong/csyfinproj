@@ -107,7 +107,7 @@ paymentsRouter.get("/invoices/:id/print", requireAuth, requirePermission("paymen
         payment: {
           include: {
             addon: true,
-            installment: true,
+            installment: { include: { contract: { select: { status: true } } } },
             contract: { include: { contractSales: { include: { sale: { include: { motorcycle: true } } } } } },
           },
         },
