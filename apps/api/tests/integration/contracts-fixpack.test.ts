@@ -3,6 +3,7 @@ import type { Customer } from "@prisma/client";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
 import { generateToken, makeRequest, parallel, postPayment, todayIso } from "../helpers";
+import { SHOP } from "../../src/lib/shop";
 
 const API = "/api/v1/contracts";
 
@@ -357,6 +358,13 @@ describe("printed contracts", () => {
       expect(text).not.toContain("onclick");
     }
     expect(await html(body.data.id, "cover", admin)).toContain("118,500.00 บาท");
+
+    // The paper itself carries its number and where the shop is, not only the browser title
+    const full = await html(body.data.id, "full", admin);
+    const paper = full.slice(full.indexOf("<body>"));
+    expect(paper).toContain(`เลขที่สัญญา: ${body.data.contractNumber}`);
+    expect(paper).toContain(`สำนักงานตั้งอยู่เลขที่ ${SHOP.address} ซึ่งต่อไป`);
+    expect(paper).not.toContain("เลขที่...");
   });
 
   it("says how much of the down payment is really received", async () => {

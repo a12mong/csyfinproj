@@ -1,6 +1,7 @@
 import { maskIdCard } from "../../lib/audit.js";
 import { formatThaiDate } from "../../lib/dates.js";
 import { esc } from "../../lib/html.js";
+import { SHOP } from "../../lib/shop.js";
 import { describeLateFee } from "../late-fees/late-fee.js";
 import { lateFeeTermsOf } from "../late-fees/late-fees.service.js";
 import { rateLabel, type InterestMethod } from "./installment-schedule.js";
@@ -102,7 +103,7 @@ export function generateCoverPageHtml(contract: any, options: PrintOptions): str
 
       <div class="header">
         <h1>ใบปะหน้าสัญญาเช่าซื้อรถจักรยานยนต์</h1>
-        <p>ห้างหุ้นส่วนจำกัด ประเสริฐยนต์มหาราช (CSY)</p>
+        <p>${esc(SHOP.name)}</p>
         <p>เลขที่สัญญา: ${esc(contract.contractNumber)} | วันที่ทำสัญญา: ${formatThaiDate(contract.startDate)}</p>
       </div>
 
@@ -142,7 +143,7 @@ export function generateCoverPageHtml(contract: any, options: PrintOptions): str
       </div>
 
       <div class="footer">
-        <p>ห้างหุ้นส่วนจำกัด ประเสริฐยนต์มหาราช (CSY)</p>
+        <p>${esc(SHOP.name)}</p>
       </div>
     </body>
     </html>
@@ -211,11 +212,12 @@ export function generateFullAgreementHtml(contract: any, options: PrintOptions):
 
       <div class="title">หนังสือสัญญาเช่าซื้อรถจักรยานยนต์</div>
       
-      <p style="text-align: right;">ทำที่: หจก. ประเสริฐยนต์มหาราช (CSY)</p>
+      <p style="text-align: right;">เลขที่สัญญา: ${esc(contract.contractNumber)}</p>
+      <p style="text-align: right;">ทำที่: ${esc(SHOP.shortName)}</p>
       <p style="text-align: right;">วันที่: ${formatThaiDate(contract.startDate)}</p>
 
       <div class="section-text">
-        สัญญาฉบับนี้ทำขึ้นระหว่าง <strong>ห้างหุ้นส่วนจำกัด ประเสริฐยนต์มหาราช (CSY)</strong> สำนักงานตั้งอยู่เลขที่... ซึ่งต่อไปในสัญญานี้จะเรียกว่า <strong>"ผู้ให้เช่าซื้อ"</strong> ฝ่ายหนึ่ง กับ <strong>คุณ ${esc(customer.name)}</strong> ถือบัตรประจำตัวประชาชนเลขที่ ${idCardOf(contract, options)} อยู่บ้านเลขที่ ${esc(customer.address || "...")} ซึ่งต่อไปในสัญญานี้จะเรียกว่า <strong>"ผู้เช่าซื้อ"</strong> อีกฝ่ายหนึ่ง ทั้งสองฝ่ายได้ตกลงทำสัญญากันดังมีข้อความต่อไปนี้:
+        สัญญาฉบับนี้ทำขึ้นระหว่าง <strong>${esc(SHOP.name)}</strong> สำนักงานตั้งอยู่เลขที่ ${esc(SHOP.address)} ซึ่งต่อไปในสัญญานี้จะเรียกว่า <strong>"ผู้ให้เช่าซื้อ"</strong> ฝ่ายหนึ่ง กับ <strong>คุณ ${esc(customer.name)}</strong> ถือบัตรประจำตัวประชาชนเลขที่ ${idCardOf(contract, options)} อยู่บ้านเลขที่ ${esc(customer.address || "...")} ซึ่งต่อไปในสัญญานี้จะเรียกว่า <strong>"ผู้เช่าซื้อ"</strong> อีกฝ่ายหนึ่ง ทั้งสองฝ่ายได้ตกลงทำสัญญากันดังมีข้อความต่อไปนี้:
       </div>
 
       <div class="section-text">
@@ -262,7 +264,7 @@ export function generateFullAgreementHtml(contract: any, options: PrintOptions):
         <div class="signature-col">
           <div class="sig-line"></div>
           <p>ลงชื่อ..........................................................ผู้ให้เช่าซื้อ</p>
-          <p>( หจก. ประเสริฐยนต์มหาราช (CSY) )</p>
+          <p>( ${esc(SHOP.shortName)} )</p>
         </div>
       </div>
 
