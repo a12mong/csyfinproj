@@ -560,6 +560,8 @@ export async function completeContract(id: string, input: CompleteContractInput,
 }
 
 async function fillGaps(tx: Tx, id: string, input: CompleteContractInput, userId: string) {
+  // Two people completing the same contract must not each create a sale for it
+  await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${id} FOR UPDATE`;
   const contract = await tx.contract.findFirst({
     where: { id, ...IMPORTED_CONTRACT },
     include: {
