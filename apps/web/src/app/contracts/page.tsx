@@ -848,7 +848,10 @@ function NewContractForm({
       {step === 3 && (
         <StepTerms
           form={terms}
-          onChange={setTerms}
+          onChange={(next) => {
+            setTerms(next);
+            setTermsErrors({});
+          }}
           errors={termsErrors}
           suggestedPrincipal={suggestedPrincipal}
         />

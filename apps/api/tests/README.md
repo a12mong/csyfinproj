@@ -25,6 +25,14 @@ tests/
     └── addons.test.ts        # Add-on service tests (8 tests)
 ```
 
+## Unit tests
+
+Pure functions (installment schedules, edit rules). No database or API server needed:
+
+```bash
+pnpm --filter @csyfinproj/api test:unit
+```
+
 ## Setup
 
 ### 1. Environment Variables

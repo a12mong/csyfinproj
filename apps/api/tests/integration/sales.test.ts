@@ -325,7 +325,8 @@ describe("Sales Integration Tests", () => {
           customer_id: customer.id,
           sale_ids: [saleData.data.id],
           total_principal: 80000,
-          interest_rate: 2.0,
+          interest_method: "flat_monthly",
+          interest_rate: 1.25,
           num_installments: 12,
           start_date: new Date().toISOString().split("T")[0],
         }
@@ -350,13 +351,12 @@ describe("Sales Integration Tests", () => {
       expect(contractData.data.numInstallments).toBe(12);
       expect(contractData.data.installments.length).toBe(12);
 
-      // Verify declining balance: first installment interest > principal
+      // Flat rate: every month carries the same amount and the same interest
       const firstInstallment = contractData.data.installments[0];
       const lastInstallment = contractData.data.installments[11];
 
-      expect(firstInstallment.interestPortion).toBeGreaterThan(firstInstallment.principalPortion);
-      expect(lastInstallment.interestPortion).toBeLessThan(lastInstallment.principalPortion);
-      expect(lastInstallment.remainingBalance).toBeLessThan(1000); // Approximately 0
+      expect(Number(firstInstallment.interestPortion)).toBeCloseTo(Number(lastInstallment.interestPortion), 1);
+      expect(Number(lastInstallment.remainingBalance)).toBe(0);
     });
 
     it("should process full and partial installment payments (TDS-57 Workflow 4)", async () => {
@@ -390,7 +390,8 @@ describe("Sales Integration Tests", () => {
           customer_id: customer.id,
           sale_ids: [saleData.data.id],
           total_principal: 80000,
-          interest_rate: 2.0,
+          interest_method: "flat_monthly",
+          interest_rate: 1.25,
           num_installments: 6,
           start_date: new Date().toISOString().split("T")[0],
         }
