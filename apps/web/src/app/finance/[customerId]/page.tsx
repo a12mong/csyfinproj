@@ -5,51 +5,49 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
 import {
-  installmentStatusLabel,
-  isAdvancePartial,
+  installmentLabel,
   formatPrice,
   formatDate,
   outstanding,
-  sumMoney,
+  todayLocalISO,
   TH,
 } from "@/lib/format";
+import type { CustomerDetail } from "@/app/customers/[id]/types";
 import type {
-  Customer,
   ContractListItem,
   ContractDetail,
   ContractInstallment,
   PaginatedResponse,
 } from "@csyfinproj/shared";
 
-const STATUS_STYLES: Record<string, string> = {
-  pending: "bg-yellow-50 text-yellow-700",
-  overdue: "bg-red-50 text-red-700",
-  partially_paid: "bg-orange-50 text-orange-700",
-  paid: "bg-green-50 text-green-700",
-};
-
 // The API caps list endpoints at 100 rows per page.
 const CONTRACTS_LIMIT = 100;
 
-function isOverdue(inst: ContractInstallment) {
-  return (
-    inst.status === "overdue" ||
-    ((inst.status === "pending" || inst.status === "partially_paid") &&
-      new Date(inst.dueDate) < new Date())
-  );
-}
+/** Contracts whose money is still owed, as on the server. */
+const isLive = (contract: ContractDetail) => contract.status === "active" || contract.status === "defaulted";
 
-/** Contracts whose installments still count as debt. */
-function countsAsDebt(contract: ContractDetail) {
-  return contract.status !== "cancelled";
+/** Past its due date and not paid. Due today is not overdue. */
+const isOverdue = (inst: ContractInstallment, today: string) =>
+  inst.status !== "paid" && inst.dueDate.slice(0, 10) < today;
+
+function statusStyle(inst: ContractInstallment, today: string): string {
+  if (inst.status === "paid") return "bg-green-50 text-green-700";
+  if (isOverdue(inst, today)) return "bg-red-50 text-red-700";
+  if (inst.dueDate.slice(0, 10) === today) return "bg-amber-50 text-amber-700";
+  if (inst.status === "partially_paid") return "bg-sky-50 text-sky-700";
+  return "bg-gray-100 text-gray-600";
 }
 
 export default function CustomerFinancePage() {
   const params = useParams<{ customerId: string }>();
   const customerId = params.customerId;
+  const { hasPermission } = useAuth();
+  const canReceivePayment = hasPermission("payments", "canEdit");
+  const today = todayLocalISO();
 
-  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [contracts, setContracts] = useState<ContractDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +60,7 @@ export default function CustomerFinancePage() {
         // Installments belong to contracts: list the customer's contracts,
         // then load each contract's detail (which includes its installments).
         const [customerRes, contractsRes] = await Promise.all([
-          apiFetch<{ data: Customer }>(`/customers/${customerId}`),
+          apiFetch<{ data: CustomerDetail }>(`/customers/${customerId}`),
           apiFetch<PaginatedResponse<ContractListItem>>(
             `/contracts?customer_id=${encodeURIComponent(customerId)}&limit=${CONTRACTS_LIMIT}`
           ),
@@ -77,9 +75,7 @@ export default function CustomerFinancePage() {
         setCustomer(customerRes.data);
         setContracts(details);
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Failed to load customer data"
-        );
+        setError(err instanceof Error ? err.message : "โหลดข้อมูลลูกค้าไม่สำเร็จ");
       } finally {
         setLoading(false);
       }
@@ -87,18 +83,10 @@ export default function CustomerFinancePage() {
     load();
   }, [customerId]);
 
-  // Aggregate installments across the customer's (non-cancelled) contracts
-  const allInstallments = contracts
-    .filter(countsAsDebt)
-    .flatMap((contract) => contract.installments ?? []);
-
-  const totalDebt = sumMoney(allInstallments, (i) =>
-    Math.max(0, outstanding(i.amountDue, i.amountPaid))
-  );
-  const overdueCount = allInstallments.filter(
-    (i) => i.status !== "paid" && isOverdue(i)
-  ).length;
-  const paidCount = allInstallments.filter((i) => i.status === "paid").length;
+  const liveInstallments = contracts.filter(isLive).flatMap((contract) => contract.installments ?? []);
+  const paidCount = liveInstallments.filter((i) => i.status === "paid").length;
+  const lateFeeOf = (contractId: string) =>
+    customer?.contracts.find((c) => c.id === contractId)?.late_fee_outstanding ?? 0;
 
   return (
     <DashboardLayout>
@@ -109,7 +97,7 @@ export default function CustomerFinancePage() {
             href="/finance"
             className="text-sm text-primary-600 hover:text-primary-700"
           >
-            &larr; Back to Finance
+            &larr; กลับไปหน้าการเงิน
           </Link>
         </div>
 
@@ -143,39 +131,53 @@ export default function CustomerFinancePage() {
                       )}
                     </p>
                     <p className="text-xs text-gray-400 font-mono mt-0.5">
-                      ID: {customer.idCardNumber}
+                      เลขบัตรประชาชน: {customer.idCardNumber}
                     </p>
                   </div>
                   <Link
                     href={`/customers/${customerId}`}
                     className="text-sm text-primary-600 hover:text-primary-700 font-medium"
                   >
-                    Customer Profile
+                    ข้อมูลลูกค้า
                   </Link>
                 </div>
 
                 {/* Summary */}
-                <div className="grid grid-cols-3 gap-4 mt-5 pt-5 border-t border-gray-100">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-5 pt-5 border-t border-gray-100">
                   <div>
-                    <p className="text-xs text-gray-500">Total Balance</p>
+                    <p className="text-xs text-gray-500">ยอดค่างวดคงเหลือ</p>
                     <p
                       className={`text-xl font-bold mt-0.5 ${
-                        totalDebt > 0 ? "text-red-600" : "text-green-600"
+                        customer.totalDebt > 0 ? "text-red-600" : "text-green-600"
                       }`}
                     >
-                      {formatPrice(totalDebt)}
+                      {formatPrice(customer.totalDebt)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-gray-500">Overdue</p>
-                    <p className="text-xl font-bold text-red-600 mt-0.5">
-                      {overdueCount}
+                    <p className="text-xs text-gray-500">ค่าปรับค้าง</p>
+                    <p
+                      className={`text-xl font-bold mt-0.5 ${
+                        customer.late_fee_debt > 0 ? "text-red-600" : "text-gray-900"
+                      }`}
+                    >
+                      {formatPrice(customer.late_fee_debt)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-gray-500">Paid</p>
+                    <p className="text-xs text-gray-500">เกินกำหนด</p>
+                    <p
+                      className={`text-xl font-bold mt-0.5 ${
+                        customer.overdueCount > 0 ? "text-red-600" : "text-gray-900"
+                      }`}
+                    >
+                      {customer.overdueCount} งวด
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-500">ชำระครบแล้ว</p>
                     <p className="text-xl font-bold text-green-600 mt-0.5">
-                      {paidCount} / {allInstallments.length}
+                      {paidCount} / {liveInstallments.length} งวด
                     </p>
                   </div>
                 </div>
@@ -185,7 +187,7 @@ export default function CustomerFinancePage() {
             {/* Installment Schedule */}
             {contracts.length === 0 ? (
               <div className="bg-white rounded-xl border border-gray-200 px-5 py-12 text-center text-sm text-gray-400">
-                No installment contracts found for this customer.
+                ลูกค้ารายนี้ยังไม่มีสัญญาผ่อน
               </div>
             ) : (
               <div className="space-y-6">
@@ -207,24 +209,29 @@ export default function CustomerFinancePage() {
                                     ? `${cs.sale.motorcycle.brand} ${cs.sale.motorcycle.model}${
                                         cs.sale.motorcycle.year ? ` (${cs.sale.motorcycle.year})` : ""
                                       }`
-                                    : "Motorcycle"
+                                    : "รถจักรยานยนต์"
                                 )
                                 .join(", ")}
                             </span>
                           )}
                         </p>
                         <p className="text-xs text-gray-500 mt-0.5">
-                          Start date: {formatDate(contract.startDate)} &middot;{" "}
-                          {contract.numInstallments} installments &middot;{" "}
+                          เริ่มสัญญา {formatDate(contract.startDate)} &middot;{" "}
+                          {contract.numInstallments} งวด &middot;{" "}
                           {formatPrice(contract.totalAmount)} &middot;{" "}
                           {TH.contractStatus[contract.status] ?? contract.status}
                         </p>
+                        {lateFeeOf(contract.id) > 0 && (
+                          <p className="text-xs font-semibold text-red-600 mt-0.5">
+                            ค่าปรับค้าง {formatPrice(lateFeeOf(contract.id))}
+                          </p>
+                        )}
                       </div>
                       <Link
                         href={`/contracts/${contract.id}`}
                         className="text-xs text-primary-600 hover:text-primary-700 font-medium"
                       >
-                        View Contract
+                        ดูสัญญา
                       </Link>
                     </div>
 
@@ -234,22 +241,22 @@ export default function CustomerFinancePage() {
                         <thead>
                           <tr className="border-b border-gray-100">
                             <th className="text-left px-5 py-3 font-medium text-gray-500">
-                              #
+                              งวดที่
                             </th>
                             <th className="text-left px-5 py-3 font-medium text-gray-500">
-                              Due Date
+                              ครบกำหนด
                             </th>
                             <th className="text-right px-5 py-3 font-medium text-gray-500">
-                              Amount Due
+                              ค่างวด
                             </th>
                             <th className="text-right px-5 py-3 font-medium text-gray-500">
-                              Paid
+                              ชำระแล้ว
                             </th>
                             <th className="text-right px-5 py-3 font-medium text-gray-500">
-                              Balance
+                              คงเหลือ
                             </th>
                             <th className="text-center px-5 py-3 font-medium text-gray-500">
-                              Status
+                              สถานะ
                             </th>
                             <th className="px-5 py-3" />
                           </tr>
@@ -258,7 +265,7 @@ export default function CustomerFinancePage() {
                           {[...(contract.installments ?? [])]
                             .sort((a, b) => a.installmentNumber - b.installmentNumber)
                             .map((inst) => {
-                              const overdue = inst.status !== "paid" && isOverdue(inst);
+                              const overdue = isLive(contract) && isOverdue(inst, today);
                               const balance = outstanding(inst.amountDue, inst.amountPaid);
                               return (
                                 <tr
@@ -300,24 +307,25 @@ export default function CustomerFinancePage() {
                                     {formatPrice(balance)}
                                   </td>
                                   <td className="px-5 py-3 text-center">
-                                    <span
-                                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                                        isAdvancePartial(inst.status, inst.dueDate)
-                                          ? "bg-sky-50 text-sky-700"
-                                          : STATUS_STYLES[inst.status] ??
-                                            "bg-gray-100 text-gray-500"
-                                      }`}
-                                    >
-                                      {installmentStatusLabel(inst.status, inst.dueDate)}
-                                    </span>
+                                    {isLive(contract) || inst.status === "paid" ? (
+                                      <span
+                                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusStyle(inst, today)}`}
+                                      >
+                                        {installmentLabel(inst, today)}
+                                      </span>
+                                    ) : (
+                                      <span className="text-xs text-gray-400">—</span>
+                                    )}
                                   </td>
                                   <td className="px-5 py-3 text-right">
-                                    <Link
-                                      href={`/payments?installmentId=${inst.id}`}
-                                      className="text-primary-600 hover:text-primary-700 text-xs font-medium"
-                                    >
-                                      Pay
-                                    </Link>
+                                    {canReceivePayment && isLive(contract) && inst.status !== "paid" && (
+                                      <Link
+                                        href={`/payments?installmentId=${inst.id}`}
+                                        className="text-primary-600 hover:text-primary-700 text-xs font-medium"
+                                      >
+                                        รับชำระ
+                                      </Link>
+                                    )}
                                   </td>
                                 </tr>
                               );

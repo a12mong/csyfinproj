@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
 import { TH } from "@/lib/format";
@@ -85,7 +86,7 @@ function AddCustomerForm({ onSuccess, onCancel }: AddCustomerFormProps) {
       const body: Record<string, string | boolean> = {
         name: form.name.trim(),
         phone: form.phone.trim(),
-        id_card_number: form.id_card_number.trim(),
+        id_card_number: form.id_card_number.replace(/\D/g, ""),
         consent_accepted: consent,
       };
       if (form.email.trim()) body.email = form.email.trim();
@@ -170,7 +171,7 @@ function AddCustomerForm({ onSuccess, onCancel }: AddCustomerFormProps) {
           onChange={(e) => set("id_card_number", e.target.value)}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
           placeholder="1234567890123"
-          maxLength={13}
+          maxLength={17}
         />
         <FieldError message={errors.id_card_number} />
       </div>
@@ -195,6 +196,9 @@ function AddCustomerForm({ onSuccess, onCancel }: AddCustomerFormProps) {
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
             placeholder="@somchai"
           />
+          <p className="mt-1 text-xs text-gray-400">
+            จดไว้ดูเท่านั้น ข้อความจะส่งได้หลังลูกค้าเชื่อมบัญชี LINE
+          </p>
         </div>
       </div>
 
@@ -233,6 +237,8 @@ function AddCustomerForm({ onSuccess, onCancel }: AddCustomerFormProps) {
 
 export default function CustomersPage() {
   const router = useRouter();
+  const { hasPermission, hasAction } = useAuth();
+  const canEdit = hasPermission("customers", "canEdit");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -303,12 +309,14 @@ export default function CustomersPage() {
               ทั้งหมด {total} ราย
             </p>
           </div>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-          >
-            <span>+</span> เพิ่มลูกค้า
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => setShowAddModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+            >
+              <span>+</span> เพิ่มลูกค้า
+            </button>
+          )}
         </div>
 
         {/* Navigation Tabs (สไตล์เดียวกับหน้า /inventory) */}
@@ -332,7 +340,9 @@ export default function CustomersPage() {
         <div className="mb-6">
           <input
             type="text"
-            placeholder="ค้นหาด้วยชื่อ เบอร์โทร หรือเลขบัตรประชาชน…"
+            placeholder={`ค้นหาด้วยชื่อ เบอร์โทร หรือเลขบัตรประชาชน${
+              hasAction("customers", "view_pii") ? "" : " (ครบ 13 หลัก)"
+            }…`}
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
             className="w-full max-w-md rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
@@ -377,12 +387,14 @@ export default function CustomersPage() {
                       className="px-5 py-12 text-center text-sm text-gray-400"
                     >
                       ไม่พบลูกค้า{" "}
-                      <button
-                        onClick={() => setShowAddModal(true)}
-                        className="text-primary-600 hover:underline"
-                      >
-                        เพิ่มลูกค้าใหม่?
-                      </button>
+                      {canEdit && (
+                        <button
+                          onClick={() => setShowAddModal(true)}
+                          className="text-primary-600 hover:underline"
+                        >
+                          เพิ่มลูกค้าใหม่?
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ) : (

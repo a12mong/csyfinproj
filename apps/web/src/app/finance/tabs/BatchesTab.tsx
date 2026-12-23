@@ -2,13 +2,16 @@
 
 import React, { useState } from "react";
 import { formatPrice, formatDateTime } from "@/lib/format";
-import type { NotificationBatch } from "../types";
+import { CHANNEL_LABELS, type NotificationBatch } from "../types";
+
+const channelLabel = (channel: string | null) =>
+  channel ? CHANNEL_LABELS[channel as keyof typeof CHANNEL_LABELS] ?? channel : null;
 
 const BATCH_STATUS_BADGES: Record<string, { label: string; cls: string }> = {
   pending: { label: "รอส่ง", cls: "bg-gray-100 text-gray-600" },
   processing: { label: "กำลังส่ง", cls: "bg-blue-50 text-blue-700" },
-  completed: { label: "ส่งแล้ว", cls: "bg-green-50 text-green-700" },
-  failed: { label: "ล้มเหลว", cls: "bg-red-100 text-red-700" },
+  completed: { label: "ดำเนินการแล้ว", cls: "bg-green-50 text-green-700" },
+  failed: { label: "ไม่สำเร็จ", cls: "bg-red-100 text-red-700" },
 };
 
 interface BatchesTabProps {
@@ -42,7 +45,7 @@ export default function BatchesTab({ batches, loading, onRefresh }: BatchesTabPr
               <th className="text-left px-4 py-2.5 font-medium text-gray-500">ผู้สั่งส่ง</th>
               <th className="text-center px-4 py-2.5 font-medium text-gray-500">ช่องทาง</th>
               <th className="text-center px-4 py-2.5 font-medium text-gray-500">จำนวน</th>
-              <th className="text-center px-4 py-2.5 font-medium text-gray-500">สำเร็จ / ล้มเหลว</th>
+              <th className="text-center px-4 py-2.5 font-medium text-gray-500">สำเร็จ / ไม่สำเร็จ</th>
               <th className="text-center px-4 py-2.5 font-medium text-gray-500">สถานะ</th>
               <th className="px-4 py-2.5 w-24"></th>
             </tr>
@@ -72,8 +75,8 @@ export default function BatchesTab({ batches, loading, onRefresh }: BatchesTabPr
                         {batch.createdBy?.name ?? (batch.source === "scheduled" ? "ระบบ (ตั้งเวลา)" : "—")}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <span className="uppercase text-xs font-semibold text-gray-600">
-                          {batch.channel ?? "อัตโนมัติ"}
+                        <span className="text-xs font-semibold text-gray-600">
+                          {channelLabel(batch.channel) ?? "อัตโนมัติ"}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center text-gray-700">{batch.totalCount}</td>
@@ -107,7 +110,7 @@ export default function BatchesTab({ batches, loading, onRefresh }: BatchesTabPr
                                 <th className="text-left py-1.5 font-medium">ลูกค้า</th>
                                 <th className="text-left py-1.5 font-medium">สัญญา</th>
                                 <th className="text-right py-1.5 font-medium">ยอด</th>
-                                <th className="text-center py-1.5 font-medium">ช่องทางที่ส่ง</th>
+                                <th className="text-center py-1.5 font-medium">ช่องทางที่ใช้</th>
                                 <th className="text-center py-1.5 font-medium">ผลการส่ง</th>
                                 <th className="text-left py-1.5 font-medium">หมายเหตุ</th>
                               </tr>
@@ -120,14 +123,14 @@ export default function BatchesTab({ batches, loading, onRefresh }: BatchesTabPr
                                   <td className="py-1.5 text-right text-gray-700">
                                     {item.amount != null ? formatPrice(Number(item.amount)) : "—"}
                                   </td>
-                                  <td className="py-1.5 text-center uppercase text-gray-600">
-                                    {item.channel ?? "—"}
+                                  <td className="py-1.5 text-center text-gray-600">
+                                    {channelLabel(item.channel) ?? "—"}
                                   </td>
                                   <td className="py-1.5 text-center">
                                     {item.status === "sent" ? (
                                       <span className="text-green-700 font-semibold">✓ ส่งแล้ว</span>
                                     ) : item.status === "failed" ? (
-                                      <span className="text-red-600 font-semibold">✗ ล้มเหลว</span>
+                                      <span className="text-red-600 font-semibold">✗ ไม่สำเร็จ</span>
                                     ) : (
                                       <span className="text-gray-400">รอส่ง</span>
                                     )}

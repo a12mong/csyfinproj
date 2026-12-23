@@ -1,29 +1,35 @@
 import { randomInt } from "crypto";
+import type { CustomerType, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { formatThaiDate, todayInBangkok } from "../../lib/dates.js";
+import { httpError } from "../../lib/http-error.js";
+import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
 import { SECURE_UPLOAD_DIR } from "../../lib/upload.js";
+import { LIVE_INSTALLMENT, isOverdueInstallment, lateFeeDebts, sumOf, sumRemaining } from "../finance/money.js";
 import path from "path";
 import fs from "fs";
 import type { CreateCustomerInput, UpdateCustomerInput } from "./customers.schemas.js";
 
-export async function createCustomer(input: CreateCustomerInput) {
-  const existing = await prisma.customer.findUnique({
-    where: { idCardNumber: input.id_card_number },
-  });
+const NOT_FOUND = "ไม่พบลูกค้า";
+const DUPLICATE_ID = "มีลูกค้าที่ใช้เลขบัตรประชาชนนี้อยู่แล้ว";
 
-  if (existing) {
-    throw Object.assign(new Error("Customer with this ID card already exists"), {
-      statusCode: 409,
-    });
-  }
+/** Refuse an ID card number that another customer already has. */
+async function assertIdCardFree(idCardNumber: string, exceptId?: string) {
+  const existing = await prisma.customer.findUnique({ where: { idCardNumber }, select: { id: true } });
+  if (existing && existing.id !== exceptId) throw httpError(409, DUPLICATE_ID);
+}
+
+export async function createCustomer(input: CreateCustomerInput) {
+  await assertIdCardFree(input.id_card_number);
 
   const customer = await prisma.customer.create({
     data: {
       name: input.name,
       phone: input.phone,
       idCardNumber: input.id_card_number,
-      email: input.email,
-      lineId: input.line_id,
-      address: input.address,
+      email: input.email || null,
+      lineId: input.line_id || null,
+      address: input.address || null,
       ...(input.type && { type: input.type }),
       ...(input.consent_accepted && { consentAcceptedAt: new Date() }),
     },
@@ -32,39 +38,45 @@ export async function createCustomer(input: CreateCustomerInput) {
   return { data: customer };
 }
 
+/** Customers whose phone contains the digits, however it was typed: 081-555-0001 or 081 555 0001. */
+async function idsByPhoneDigits(digits: string): Promise<string[]> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM customers WHERE REPLACE(REPLACE(phone, '-', ''), ' ', '') LIKE ${`%${digits}%`}`;
+  return rows.map((r) => r.id);
+}
+
 export async function listCustomers(options: {
   search?: string;
-  type?: string;
-  page?: number;
-  limit?: number;
+  types?: CustomerType[];
+  page: number;
+  limit: number;
+  /** Without it, an ID card number is only found when typed in full, or it could be guessed bit by bit */
+  canViewPii: boolean;
 }) {
-  const page = options.page || 1;
-  const limit = Math.min(options.limit || 10, 100);
-  const skip = (page - 1) * limit;
+  const { page, limit } = options;
+  const search = options.search?.trim();
+  const where: Prisma.CustomerWhereInput = {};
 
-  const where: any = {};
-
-  if (options.search) {
-    where.OR = [
-      { name: { contains: options.search } },
-      { phone: { contains: options.search } },
-      { idCardNumber: { contains: options.search } },
+  if (search) {
+    const matches: Prisma.CustomerWhereInput[] = [
+      { name: { contains: search } },
+      { phone: { contains: search } },
     ];
+    const digits = search.replace(/[\s-]/g, "");
+    if (/^\d{4,}$/.test(digits)) matches.push({ id: { in: await idsByPhoneDigits(digits) } });
+    if (options.canViewPii) matches.push({ idCardNumber: { contains: /^\d+$/.test(digits) ? digits : search } });
+    else if (/^\d{13}$/.test(digits)) matches.push({ idCardNumber: digits });
+    where.OR = matches;
   }
 
-  if (options.type) {
-    const types = options.type.split(",").map((t) => t.trim()).filter(Boolean);
-    if (types.length > 0) {
-      where.type = { in: types };
-    }
-  }
+  if (options.types?.length) where.type = { in: options.types };
 
   const [data, total] = await Promise.all([
     prisma.customer.findMany({
       where,
-      skip,
+      skip: (page - 1) * limit,
       take: limit,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     }),
     prisma.customer.count({ where }),
   ]);
@@ -73,32 +85,33 @@ export async function listCustomers(options: {
 }
 
 export async function getCustomerDetail(id: string) {
-  const customer = await prisma.customer.findUnique({
-    where: { id },
-  });
+  const customer = await prisma.customer.findUnique({ where: { id } });
+  if (!customer) throw httpError(404, NOT_FOUND);
 
-  if (!customer) {
-    throw Object.assign(new Error("Customer not found"), { statusCode: 404 });
-  }
+  const [contracts, installments] = await Promise.all([
+    prisma.contract.findMany({
+      where: { customerId: id },
+      select: { id: true, contractNumber: true, status: true },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    }),
+    // Installments hang off a contract; old ones can hang off a sale alone
+    prisma.installment.findMany({
+      where: {
+        AND: [
+          LIVE_INSTALLMENT,
+          { OR: [{ contract: { customerId: id } }, { contractId: null, sale: { customerId: id } }] },
+        ],
+      },
+      select: { contractId: true, status: true, dueDate: true, amountDue: true, amountPaid: true },
+    }),
+  ]);
+  const live = contracts.filter((c) => LIVE_CONTRACT_STATUSES.includes(c.status));
+  const lateFees = await lateFeeDebts(live.map((c) => c.id));
 
-  // Calculate debt summary
-  // Installments hang off a sale, a contract, or both: a contract can exist without a sale
-  const installments = await prisma.installment.findMany({
-    where: { OR: [{ sale: { customerId: id } }, { contract: { customerId: id } }] },
-  });
-
-  let totalDebt = 0;
-  let paidAmount = 0;
-  let overdueCount = 0;
-
-  for (const installment of installments) {
-    totalDebt += Number(installment.amountDue);
-    paidAmount += Number(installment.amountPaid);
-
-    if (new Date(installment.dueDate) < new Date() && Number(installment.amountPaid) < Number(installment.amountDue)) {
-      overdueCount++;
-    }
-  }
+  const today = todayInBangkok();
+  const totalDebt = sumRemaining(installments);
+  const paidAmount = sumOf(installments, (i) => i.amountPaid);
+  const overdueCount = installments.filter((i) => isOverdueInstallment(i, today)).length;
 
   return {
     data: {
@@ -109,33 +122,93 @@ export async function getCustomerDetail(id: string) {
       totalDebt,
       paidAmount,
       overdueCount,
+      // Not part of total_debt, which is installments only
+      late_fee_debt: sumOf([...lateFees.values()], (d) => d.outstanding),
+      contracts: contracts.map((c) => ({
+        id: c.id,
+        contract_number: c.contractNumber,
+        status: c.status,
+        // 0 once closed or cancelled: nothing is owed on it any more
+        balance: sumRemaining(installments.filter((i) => i.contractId === c.id)),
+        late_fee_outstanding: lateFees.get(c.id)?.outstanding ?? 0,
+      })),
     },
   };
 }
 
-export async function updateCustomer(id: string, input: UpdateCustomerInput) {
-  const customer = await prisma.customer.findUnique({
-    where: { id },
-  });
+export async function updateCustomer(id: string, input: UpdateCustomerInput, canViewPii: boolean) {
+  const customer = await prisma.customer.findUnique({ where: { id } });
+  if (!customer) throw httpError(404, NOT_FOUND);
 
-  if (!customer) {
-    throw Object.assign(new Error("Customer not found"), { statusCode: 404 });
+  if (input.id_card_number !== undefined) {
+    // Refused even when nothing changes: the answer must not tell whether a guess was right
+    if (!canViewPii) throw httpError(403, "ไม่มีสิทธิ์แก้ไขเลขบัตรประชาชน");
+    await assertIdCardFree(input.id_card_number, id);
+  }
+  if (input.type && input.type !== customer.type && !canViewPii) {
+    throw httpError(403, "ไม่มีสิทธิ์เปลี่ยนประเภทลูกค้า");
+  }
+  const lineId = input.line_id === undefined ? undefined : input.line_id || null;
+  if (lineId !== undefined && customer.isLineLinked && lineId !== customer.lineId) {
+    throw httpError(409, "ลูกค้าเชื่อมบัญชี LINE อยู่ กรุณายกเลิกการเชื่อมต่อก่อนแก้ไข LINE ID");
   }
 
   const updated = await prisma.customer.update({
     where: { id },
+    // undefined = leave as it is, null = cleared
     data: {
-      ...(input.name && { name: input.name }),
-      ...(input.phone && { phone: input.phone }),
-      ...(input.email && { email: input.email }),
-      ...(input.line_id && { lineId: input.line_id }),
-      ...(input.address && { address: input.address }),
-      ...(input.type && { type: input.type }),
+      name: input.name,
+      phone: input.phone,
+      email: input.email === undefined ? undefined : input.email || null,
+      address: input.address === undefined ? undefined : input.address || null,
+      lineId,
+      idCardNumber: input.id_card_number,
+      type: input.type,
+      // The day consent was first given
+      ...(input.consent_accepted && !customer.consentAcceptedAt && { consentAcceptedAt: new Date() }),
     },
   });
 
   return { data: updated };
 }
+
+// ─── Identity document files ──────────────────────────────────────────────────
+
+/** Name of the blurred copy kept beside every document picture. */
+export const blurredName = (filename: string) => `blur-${filename}.jpg`;
+
+/** Delete document pictures and their blurred copies. Best effort. */
+export function removeDocumentFiles(filenames: Array<string | null | undefined>): void {
+  for (const filename of filenames) {
+    if (!filename) continue;
+    for (const name of [filename, blurredName(filename)]) {
+      try {
+        fs.rmSync(path.join(SECURE_UPLOAD_DIR, path.basename(name)), { force: true });
+      } catch (err) {
+        console.error(`[Customers] Could not delete document file ${name}:`, err);
+      }
+    }
+  }
+}
+
+/** Point the customer at newly uploaded pictures and delete the ones they replace. */
+export async function replaceDocuments(
+  id: string,
+  files: { idCardImagePath?: string; idCardSelfiePath?: string }
+) {
+  const previous = await prisma.customer.findUnique({
+    where: { id },
+    select: { idCardImagePath: true, idCardSelfiePath: true },
+  });
+  if (!previous) throw httpError(404, NOT_FOUND);
+  await prisma.customer.update({ where: { id }, data: files });
+  removeDocumentFiles([
+    files.idCardImagePath && previous.idCardImagePath,
+    files.idCardSelfiePath && previous.idCardSelfiePath,
+  ]);
+}
+
+// ─── LINE linking ─────────────────────────────────────────────────────────────
 
 /**
  * Look up a customer for the public LIFF link page. The customer id alone is
@@ -143,10 +216,7 @@ export async function updateCustomer(id: string, input: UpdateCustomerInput) {
  * current, unexpired link code that staff generated.
  */
 export async function findCustomerByLinkCode(id: string, code: string | undefined) {
-  const invalid = () =>
-    Object.assign(new Error("This link has expired or is invalid. Please ask the shop for a new link."), {
-      statusCode: 403,
-    });
+  const invalid = () => httpError(403, "ลิงก์หมดอายุหรือไม่ถูกต้อง กรุณาขอลิงก์ใหม่จากร้าน");
   if (!code || !code.trim()) throw invalid();
 
   const customer = await prisma.customer.findFirst({
@@ -168,7 +238,7 @@ async function assertLiffIdTokenMatches(idToken: string | undefined, lineId: str
   const channelId = process.env.LINE_LOGIN_CHANNEL_ID;
   if (!channelId) return;
   if (!idToken) {
-    throw Object.assign(new Error("Please open this link in the LINE app"), { statusCode: 400 });
+    throw httpError(400, "กรุณาเปิดลิงก์นี้ในแอป LINE");
   }
   const res = await fetch("https://api.line.me/oauth2/v2.1/verify", {
     method: "POST",
@@ -177,8 +247,17 @@ async function assertLiffIdTokenMatches(idToken: string | undefined, lineId: str
   });
   const body = (await res.json().catch(() => ({}))) as { sub?: string };
   if (!res.ok || body.sub !== lineId) {
-    throw Object.assign(new Error("Could not verify your LINE account"), { statusCode: 403 });
+    throw httpError(403, "ยืนยันบัญชี LINE ไม่สำเร็จ");
   }
+}
+
+/** Slips are matched by LINE account, so one account can belong to only one customer. */
+async function isLinkedToAnother(lineId: string, customerId: string): Promise<boolean> {
+  const other = await prisma.customer.findFirst({
+    where: { lineId, isLineLinked: true, id: { not: customerId } },
+    select: { id: true },
+  });
+  return other !== null;
 }
 
 export async function linkCustomerLine(
@@ -188,6 +267,9 @@ export async function linkCustomerLine(
 ) {
   const customer = await findCustomerByLinkCode(id, options.code);
   await assertLiffIdTokenMatches(options.idToken, lineId);
+  if (await isLinkedToAnother(lineId, customer.id)) {
+    throw httpError(409, "บัญชี LINE นี้เชื่อมกับลูกค้ารายอื่นแล้ว");
+  }
 
   // Only succeed if the code is still the one we checked (single use)
   const result = await prisma.customer.updateMany({
@@ -201,7 +283,7 @@ export async function linkCustomerLine(
     },
   });
   if (result.count !== 1) {
-    throw Object.assign(new Error("This link has already been used"), { statusCode: 409 });
+    throw httpError(409, "ลิงก์นี้ถูกใช้ไปแล้ว");
   }
 
   return { data: { success: true } };
@@ -222,45 +304,52 @@ function randomLinkCode(): string {
 }
 
 /**
- * Generate (or regenerate) a short-lived LINE link code for a customer.
- * The customer sends this code to the LINE OA chat; the webhook matches it
- * and binds their LINE userId to this record — no LINE Login required.
+ * The customer's LINE link code. The customer sends it to the LINE OA chat; the
+ * webhook matches it and binds their LINE userId to this record — no LINE Login
+ * required. A code that still works is given again, because the customer may
+ * already hold it; `renew` replaces it.
  */
-export async function generateLineLinkCode(id: string) {
-  const customer = await prisma.customer.findUnique({ where: { id } });
-  if (!customer) {
-    throw Object.assign(new Error("Customer not found"), { statusCode: 404 });
-  }
+export async function getLineLinkCode(id: string, { renew = false }: { renew?: boolean } = {}) {
+  const replaceable: Prisma.CustomerWhereInput = renew
+    ? { id }
+    : {
+        id,
+        OR: [
+          { lineLinkCode: null },
+          { lineLinkCodeExpiresAt: null },
+          { lineLinkCodeExpiresAt: { lte: new Date() } },
+        ],
+      };
 
   // Retry on the (unlikely) unique-collision
   for (let attempt = 0; attempt < 5; attempt++) {
-    const code = randomLinkCode();
     try {
-      const updated = await prisma.customer.update({
-        where: { id },
+      // Changes nothing when there is a working code, also when two screens ask at once
+      await prisma.customer.updateMany({
+        where: replaceable,
         data: {
-          lineLinkCode: code,
+          lineLinkCode: randomLinkCode(),
           lineLinkCodeExpiresAt: new Date(Date.now() + LINK_CODE_TTL_MS),
         },
       });
-      return {
-        data: {
-          code: updated.lineLinkCode,
-          expires_at: updated.lineLinkCodeExpiresAt,
-        },
-      };
+      const customer = await prisma.customer.findUnique({
+        where: { id },
+        select: { lineLinkCode: true, lineLinkCodeExpiresAt: true },
+      });
+      if (!customer) throw httpError(404, NOT_FOUND);
+      return { data: { code: customer.lineLinkCode, expires_at: customer.lineLinkCodeExpiresAt } };
     } catch (err: unknown) {
       const e = err as { code?: string };
       if (e.code !== "P2002") throw err; // P2002 = unique violation → retry
     }
   }
-  throw Object.assign(new Error("Failed to generate link code"), { statusCode: 500 });
+  throw httpError(500, "สร้างรหัสเชื่อมต่อไม่สำเร็จ กรุณาลองใหม่");
 }
 
 /**
  * Match a link code sent into the LINE OA chat and bind the sender's LINE
- * userId to the customer record. Returns the customer, or null if the code
- * is unknown/expired.
+ * userId to the customer record. Returns the customer, or null if the code is
+ * unknown/expired or the LINE account already belongs to another customer.
  */
 export async function linkCustomerByCode(code: string, lineUserId: string, linePictureUrl?: string) {
   const customer = await prisma.customer.findFirst({
@@ -270,6 +359,10 @@ export async function linkCustomerByCode(code: string, lineUserId: string, lineP
     },
   });
   if (!customer) return null;
+  if (await isLinkedToAnother(lineUserId, customer.id)) {
+    console.warn(`[LINE] Not linked to customer ${customer.id}: the LINE account belongs to another customer`);
+    return null;
+  }
 
   const updated = await prisma.customer.update({
     where: { id: customer.id },
@@ -298,10 +391,10 @@ export async function anonymizeCustomer(id: string, lockYears: number) {
     },
   });
   if (!customer) {
-    throw Object.assign(new Error("ไม่พบลูกค้า"), { statusCode: 404 });
+    throw httpError(404, NOT_FOUND);
   }
   if (customer.anonymizedAt) {
-    throw Object.assign(new Error("ลูกค้ารายนี้ถูกปกปิดข้อมูลไปแล้ว"), { statusCode: 422 });
+    throw httpError(422, "ลูกค้ารายนี้ถูกปกปิดข้อมูลไปแล้ว");
   }
 
   const lastActivity = [
@@ -316,12 +409,7 @@ export async function anonymizeCustomer(id: string, lockYears: number) {
   const lockMs = lockYears * 365 * 24 * 60 * 60 * 1000;
   const unlockDate = new Date(lastActivity + lockMs);
   if (Date.now() < unlockDate.getTime()) {
-    throw Object.assign(
-      new Error(
-        `ยังลบไม่ได้ตามนโยบายเก็บข้อมูล ${lockYears} ปี — ลบได้หลัง ${unlockDate.toISOString().slice(0, 10)}`
-      ),
-      { statusCode: 422 }
-    );
+    throw httpError(422, `ยังลบไม่ได้ตามนโยบายเก็บข้อมูล ${lockYears} ปี — ลบได้หลัง ${formatThaiDate(unlockDate)}`);
   }
 
   const updated = await prisma.customer.update({
@@ -344,18 +432,7 @@ export async function anonymizeCustomer(id: string, lockYears: number) {
     },
   });
 
-  // Erase identity document files (originals + blurred copies)
-  for (const f of [customer.idCardImagePath, customer.idCardSelfiePath]) {
-    if (!f) continue;
-    for (const name of [f, `blur-${f}.jpg`]) {
-      const fp = path.join(SECURE_UPLOAD_DIR, path.basename(name));
-      try {
-        if (fs.existsSync(fp)) fs.unlinkSync(fp);
-      } catch {
-        // best-effort cleanup
-      }
-    }
-  }
+  removeDocumentFiles([customer.idCardImagePath, customer.idCardSelfiePath]);
 
   return { data: updated };
 }
@@ -366,7 +443,7 @@ export async function unlinkCustomerLine(id: string) {
   });
 
   if (!customer) {
-    throw Object.assign(new Error("Customer not found"), { statusCode: 404 });
+    throw httpError(404, NOT_FOUND);
   }
 
   const updated = await prisma.customer.update({

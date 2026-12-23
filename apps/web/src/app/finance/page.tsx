@@ -35,16 +35,20 @@ type TabKey = "due" | "contracts" | "batches";
 interface KpiTileProps {
   label: string;
   value: string;
-  sub?: string;
+  sub?: string | string[];
   cls: string;
 }
 
 function KpiTile({ label, value, sub, cls }: KpiTileProps) {
   return (
     <div className={`rounded-xl border p-3 shadow-sm ${cls}`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wide opacity-70 truncate">{label}</p>
+      <p className="text-[11px] font-semibold tracking-wide opacity-70">{label}</p>
       <p className="text-lg font-bold mt-0.5 truncate">{value}</p>
-      {sub && <p className="text-[11px] opacity-60 mt-0.5 truncate">{sub}</p>}
+      {[sub ?? []].flat().map((line) => (
+        <p key={line} className="text-[11px] leading-snug opacity-60 mt-0.5">
+          {line}
+        </p>
+      ))}
     </div>
   );
 }
@@ -83,7 +87,7 @@ export default function FinanceDashboard() {
       setMonthlySummary(monthlyRes.data);
       setUpcomingDue(upcomingRes.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load finance data");
+      setError(err instanceof Error ? err.message : "โหลดข้อมูลการเงินไม่สำเร็จ");
     } finally {
       setLoading(false);
     }
@@ -98,8 +102,9 @@ export default function FinanceDashboard() {
     try {
       const res = await apiFetch<{ data: ContractSummary[] }>("/finance/contracts");
       setContracts(res.data);
-    } catch {
+    } catch (err) {
       setContracts([]);
+      setError(err instanceof Error ? err.message : "โหลดทะเบียนสัญญาไม่สำเร็จ");
     } finally {
       setContractsLoading(false);
     }
@@ -110,8 +115,9 @@ export default function FinanceDashboard() {
     try {
       const res = await apiFetch<{ data: NotificationBatch[] }>("/finance/notification-batches");
       setBatches(res.data);
-    } catch {
+    } catch (err) {
       setBatches([]);
+      setError(err instanceof Error ? err.message : "โหลดประวัติแจ้งเตือนไม่สำเร็จ");
     } finally {
       setBatchesLoading(false);
     }
@@ -140,7 +146,7 @@ export default function FinanceDashboard() {
   };
 
   const tabs: Array<{ key: TabKey; label: string; count: number | null }> = [
-    { key: "due", label: "งวดครบกำหนด", count: upcomingDue?.items.length ?? null },
+    { key: "due", label: "งวดครบกำหนด", count: upcomingDue ? upcomingDue.items.length + upcomingDue.late_fee_only.length : null },
     { key: "contracts", label: "ทะเบียนสัญญา", count: overview?.contracts_count ?? null },
     { key: "batches", label: "ประวัติแจ้งเตือน", count: batches?.length ?? null },
   ];
@@ -193,19 +199,47 @@ export default function FinanceDashboard() {
           <KpiTile
             label="หนี้คงค้างรวม"
             value={overview ? formatPrice(overview.total_outstanding) : "—"}
-            sub={overview ? `จากสัญญา ${overview.contracts_count} ฉบับ` : undefined}
+            sub={
+              overview
+                ? [
+                    `จากสัญญา ${overview.contracts_count} ฉบับ`,
+                    ...(overview.late_fee_outstanding > 0
+                      ? [`ค่าปรับค้างอีก ${formatPrice(overview.late_fee_outstanding)}`]
+                      : []),
+                    ...(overview.pending_approval_amount > 0
+                      ? [`รับแล้วรออนุมัติ ${formatPrice(overview.pending_approval_amount)}`]
+                      : []),
+                  ]
+                : undefined
+            }
             cls="bg-gradient-to-br from-blue-50 to-indigo-50 border-blue-100 text-blue-900"
           />
           <KpiTile
-            label="เก็บเงินวันนี้"
+            label="เก็บเงินวันนี้ (อนุมัติแล้ว)"
             value={dailySummary ? formatPrice(dailySummary.total_collected) : "—"}
-            sub={dailySummary ? `เป้าหมาย ${formatPrice(dailySummary.total_expected)}` : undefined}
+            sub={
+              dailySummary
+                ? [
+                    `รวมค่าปรับ ${formatPrice(dailySummary.late_fees_collected)}`,
+                    `รออนุมัติ ${formatPrice(dailySummary.pending_approval_amount)}`,
+                    `เป้าค่างวด (ไม่รวมค่าปรับ) ${formatPrice(dailySummary.total_expected)}`,
+                  ]
+                : undefined
+            }
             cls="bg-gradient-to-br from-green-50 to-emerald-50 border-green-100 text-green-950"
           />
           <KpiTile
-            label="เก็บเงินเดือนนี้"
-            value={monthlySummary ? formatPrice(monthlySummary.total_paid) : "—"}
-            sub={monthlySummary ? `เป้าหมาย ${formatPrice(monthlySummary.total_expected)}` : undefined}
+            label="เก็บเงินเดือนนี้ (อนุมัติแล้ว)"
+            value={monthlySummary ? formatPrice(monthlySummary.collected_month) : "—"}
+            sub={
+              monthlySummary
+                ? [
+                    `รวมค่าปรับ ${formatPrice(monthlySummary.late_fees_collected_month)}`,
+                    `เป้าค่างวด (ไม่รวมค่าปรับ) ${formatPrice(monthlySummary.total_expected)}`,
+                    `ชำระแล้วของงวดที่ครบกำหนดเดือนนี้ ${formatPrice(monthlySummary.total_paid)}`,
+                  ]
+                : undefined
+            }
             cls="bg-gradient-to-br from-purple-50 to-fuchsia-50 border-purple-100 text-purple-950"
           />
         </div>
