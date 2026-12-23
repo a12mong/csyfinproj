@@ -533,7 +533,7 @@ export default function ContractDetailPage() {
                       <tr className="border-b border-gray-100 bg-gray-50">
                         <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่</th>
                         <th className="text-left px-5 py-3 font-medium text-gray-500">รถจักรยานยนต์</th>
-                        <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดจัดไฟแนนซ์</th>
+                        <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดผ่อนกับร้าน</th>
                         <th className="px-5 py-3" />
                       </tr>
                     </thead>

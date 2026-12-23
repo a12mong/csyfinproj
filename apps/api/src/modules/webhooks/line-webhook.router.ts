@@ -165,7 +165,8 @@ async function handleLinkTextMessage(
       action: "link",
       entity: "customers",
       entityId: customer.id,
-      summary: `ลูกค้า "${customer.name}" เชื่อมบัญชี LINE ผ่านรหัสในแชท OA`,
+      // No name: the log outlives the erasure of a customer
+      summary: "ลูกค้าเชื่อมบัญชี LINE ผ่านรหัสในแชท OA",
     });
     if (replyToken) {
       await replyLineMessage(
