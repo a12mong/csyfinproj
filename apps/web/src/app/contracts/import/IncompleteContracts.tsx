@@ -143,7 +143,7 @@ function CompleteForm({ contract, onSaved }: { contract: IncompleteContract; onS
   const needs = (m: IncompleteContract["missing"][number]) => contract.missing.includes(m);
   const [form, setForm] = useState({
     idCard: "", phone: "", brand: "Yamaha", model: "", color: "", chassis: "", engine: "",
-    year: String(new Date(contract.contract_date).getFullYear() + 543),
+    year: String(Number(contract.contract_date.slice(0, 4)) + 543),
     down: contract.down_payment === null ? "" : String(contract.down_payment),
     cashPrice: "",
   });

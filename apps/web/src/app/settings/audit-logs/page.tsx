@@ -190,6 +190,7 @@ export default function AuditLogsPage() {
                             {new Date(log.createdAt).toLocaleString("th-TH", {
                               dateStyle: "short",
                               timeStyle: "medium",
+                              timeZone: "Asia/Bangkok",
                             })}
                           </td>
                           <td className="px-4 py-2.5 text-gray-700">
