@@ -9,7 +9,10 @@ export const createPaymentBodySchema = z
     installment_id: z.string().uuid().optional(),
     contract_id: z.string().uuid().optional(),
     sale_id: z.string().uuid().optional(),
-    amount: z.coerce.number().positive(),
+    // Goes to the installments. 0 only when just a late fee is being paid
+    amount: z.coerce.number().nonnegative(),
+    // Goes to the late fees that have built up by payment_date, oldest first
+    late_fee_amount: z.coerce.number().nonnegative().max(9_999_999.99).default(0),
     payment_date: z.string().date(),
     payment_channel: paymentChannelEnum.default("cash"),
     notes: z.string().optional(),
@@ -17,6 +20,14 @@ export const createPaymentBodySchema = z
   .refine((d) => d.installment_id || d.contract_id || d.sale_id, {
     message: "Either installment_id, contract_id, or sale_id is required",
     path: ["installment_id"],
+  })
+  .refine((d) => d.amount > 0 || d.late_fee_amount > 0, {
+    message: "amount must be more than 0",
+    path: ["amount"],
+  })
+  .refine((d) => d.late_fee_amount === 0 || d.installment_id || d.contract_id, {
+    message: "late_fee_amount needs a contract",
+    path: ["late_fee_amount"],
   });
 
 export const verifyPaymentSchema = z.object({
@@ -45,7 +56,8 @@ export const listPaymentsQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).default(20),
 });
 
-export type CreatePaymentInput = z.infer<typeof createPaymentBodySchema> & {
+export type CreatePaymentInput = Omit<z.infer<typeof createPaymentBodySchema>, "late_fee_amount"> & {
+  late_fee_amount?: number;
   slip_image?: string;
 };
 export type VerifyPaymentInput = z.infer<typeof verifyPaymentSchema>;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lateFeeTermsSchema } from "../late-fees/late-fees.schemas.js";
 import { MAX_RATE, ROUNDING_STEPS, type RoundingStep } from "./installment-schedule.js";
 
 export const contractStatusEnum = z.enum(["active", "completed", "defaulted", "cancelled"]);
@@ -47,6 +48,8 @@ export const createContractSchema = z
     num_installments: numInstallments,
     start_date: z.string().date(),
     notes: z.string().optional(),
+    // null = no late fee; left out = the shop's default terms
+    late_fee: lateFeeTermsSchema.nullable().optional(),
     sale_ids: z.array(z.string().uuid()).optional().default([]),
     generate_installments: z.boolean().optional().default(true),
   })

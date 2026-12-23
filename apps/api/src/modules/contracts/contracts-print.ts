@@ -1,3 +1,5 @@
+import { describeLateFee } from "../late-fees/late-fee.js";
+import { lateFeeTermsOf } from "../late-fees/late-fees.service.js";
 import { rateLabel, type InterestMethod } from "./installment-schedule.js";
 
 function formatCurrency(val: number) {
@@ -107,6 +109,7 @@ export function generateCoverPageHtml(contract: any): string {
 }
 
 export function generateFullAgreementHtml(contract: any): string {
+  const lateFee = lateFeeTermsOf(contract);
   const customer = contract.customer;
   const saleLink = contract.contractSales?.[0];
   const sale = saleLink?.sale;
@@ -189,7 +192,7 @@ export function generateFullAgreementHtml(contract: any): string {
       </div>
 
       <div class="section-text">
-        <strong>ข้อ 4. การผิดนัดชำระสัญญา:</strong> หากผู้เช่าซื้อผิดนัดชำระค่าเช่าซื้อสามงวดติดต่อกัน หรือละเมิดเงื่อนไขใดๆ ในสัญญานี้ ผู้ให้เช่าซื้อมีสิทธิ์ที่จะบอกเลิกสัญญาเช่าซื้อและเข้าครอบครองทรัพย์สินกลับคืนมาได้ทันที
+        <strong>ข้อ 4. การผิดนัดชำระสัญญา:</strong> หากผู้เช่าซื้อผิดนัดชำระค่าเช่าซื้อสามงวดติดต่อกัน หรือละเมิดเงื่อนไขใดๆ ในสัญญานี้ ผู้ให้เช่าซื้อมีสิทธิ์ที่จะบอกเลิกสัญญาเช่าซื้อและเข้าครอบครองทรัพย์สินกลับคืนมาได้ทันที${lateFee ? ` และหากผู้เช่าซื้อชำระค่างวดล่าช้า ผู้เช่าซื้อตกลงชำระค่าปรับ ${describeLateFee(lateFee)}` : ""}
       </div>
 
       <div class="page-break"></div>

@@ -388,6 +388,52 @@ endpoints:
         200: { data: "{ lockReason, problems: string[], limits, schedule | null }" }
 
   # --- Contract Installments (NEW — TDS-54) ---
+  # A fee is never stored per day: it is worked out from the due date, the payments
+  # and the terms on the contract, as of a day. LateFeeTerms:
+  #   { type: "percent | fixed", value, period: "day | month | year | once",
+  #     grace_days, cap_rate: "% per year of the overdue amount, or null", round_down }
+  late_fees:
+    - method: GET
+      path: /api/v1/late-fees/default
+      description: "Terms new contracts start with (null = none), and how many running contracts have none"
+      auth: "contracts.view"
+
+    - method: PUT
+      path: /api/v1/late-fees/default
+      auth: "contracts.late_fee"
+      request: { body: { terms: "LateFeeTerms | null" } }
+
+    - method: POST
+      path: /api/v1/late-fees/apply-default
+      description: "Put the default terms on running contracts that have none; only installments due on or after `from` are charged"
+      auth: "contracts.late_fee"
+      request: { body: { from: date } }
+
+    - method: GET
+      path: /api/v1/late-fees/preview
+      description: "The terms in words and the fee on one example installment; saves nothing"
+      auth: "contracts.view"
+
+    - method: GET
+      path: /api/v1/late-fees/contracts/:id
+      description: "A contract's terms and what is owed per installment"
+      auth: "contracts.view"
+      query: { as_of?: "date, default today in Thailand" }
+
+    - method: PUT
+      path: /api/v1/late-fees/contracts/:id
+      auth: "contracts.late_fee"
+      request: { body: { terms: "LateFeeTerms | null", from: "date | null (all installments)" } }
+
+    - method: POST
+      path: /api/v1/late-fees/contracts/:id/waive
+      auth: "contracts.late_fee"
+      request: { body: { installment_id: uuid, amount: number, reason: string } }
+
+  # POST /contracts takes late_fee?: LateFeeTerms | null (left out = the default; sending it
+  # needs contracts.late_fee). POST /payments takes late_fee_amount?: number beside amount;
+  # it is saved as separate payments with isLateFee = true and gets no tax invoice.
+
   contract_installments:
     - method: GET
       path: /api/v1/contracts/:id/installments

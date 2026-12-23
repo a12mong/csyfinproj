@@ -113,6 +113,25 @@ export default function SettingsPage() {
               </span>
             </Link>
 
+            {/* Late Fee Card */}
+            <Link
+              href="/settings/late-fees"
+              className="group relative rounded-xl border border-gray-200 bg-white p-6 shadow-sm hover:border-primary-300 hover:shadow-md transition-all"
+            >
+              <div className="mb-4 w-10 h-10 rounded-lg bg-rose-50 flex items-center justify-center group-hover:bg-rose-100 transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-rose-600" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" />
+                </svg>
+              </div>
+              <h2 className="text-sm font-semibold text-gray-900 mb-1">ค่าปรับชำระล่าช้า</h2>
+              <p className="text-sm text-gray-500">
+                คิดเป็น % หรือจำนวนคงที่ และวันผ่อนผัน
+              </p>
+              <span className="mt-4 inline-flex items-center text-xs font-medium text-rose-600 group-hover:text-rose-700">
+                ตั้งค่า
+              </span>
+            </Link>
+
             {/* Audit Logs Card */}
             <Link
               href="/settings/audit-logs"

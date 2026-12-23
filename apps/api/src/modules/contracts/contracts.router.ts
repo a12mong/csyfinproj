@@ -22,7 +22,12 @@ import { requireAuth, requirePermission } from "../../middleware/auth.js";
 export const contractsRouter: IRouter = Router();
 
 // POST /api/v1/contracts
-contractsRouter.post("/", requireAuth, requirePermission("contracts", "edit"), async (req, res) => {
+// Without late_fee in the body the shop's default terms apply; setting others needs its own permission
+const canSetLateFee = requirePermission("contracts", "late_fee");
+contractsRouter.post("/", requireAuth, requirePermission("contracts", "edit"), (req, res, next) => {
+  if (req.body?.late_fee === undefined) next();
+  else canSetLateFee(req, res, next);
+}, async (req, res) => {
   const parsed = createContractSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });

@@ -98,6 +98,19 @@ enum InterestMethod {
   flat_monthly
 }
 
+enum LateFeeType {
+  percent
+  fixed
+}
+
+// What the value is charged per; once = one time per late installment
+enum LateFeePeriod {
+  day
+  month
+  year
+  once
+}
+
 enum ContractPartyRole {
   owner
   buyer
@@ -135,6 +148,7 @@ model User {
   verifiedDeliveryNotes DeliveryNote[]      @relation("DeliveryNoteVerifiedBy")
   permissions       UserPermission[]
   createdContracts  Contract[] @relation("CreatedContracts")
+  lateFeeWaivers   LateFeeWaiver[] @relation("LateFeeWaivedBy")
   notificationBatches NotificationBatch[] @relation("BatchCreatedBy")
   assignedRole      Role? @relation(fields: [roleId], references: [id])
 
@@ -281,11 +295,28 @@ model Installment {
   contract         Contract?         @relation(fields: [contractId], references: [id])
   payments         Payment[]
   notificationLogs NotificationLog[]
+  lateFeeWaivers   LateFeeWaiver[]
 
   @@index([saleId, dueDate])
   @@index([contractId])
   @@index([status])
   @@map("installments")
+}
+
+/// Part of an installment's late fee that the shop decided not to collect
+model LateFeeWaiver {
+  id              String   @id @default(uuid()) @db.VarChar(36)
+  installmentId   String   @map("installment_id") @db.VarChar(36)
+  amount          Decimal  @db.Decimal(12, 2)
+  reason          String   @db.VarChar(500)
+  createdByUserId String   @map("created_by_user_id") @db.VarChar(36)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  installment Installment @relation(fields: [installmentId], references: [id], onDelete: Cascade)
+  createdBy   User        @relation("LateFeeWaivedBy", fields: [createdByUserId], references: [id])
+
+  @@index([installmentId])
+  @@map("late_fee_waivers")
 }
 
 model Payment {
@@ -304,6 +335,8 @@ model Payment {
   notes            String?        @db.Text
   // Set when staff reject the slip; its amount has been taken back off the installments
   rejectedAt       DateTime?      @map("rejected_at")
+  // A late fee: never counted into the installment's amount_paid
+  isLateFee        Boolean        @default(false) @map("is_late_fee")
   createdAt        DateTime       @default(now()) @map("created_at")
 
   installment Installment? @relation(fields: [installmentId], references: [id])
@@ -503,6 +536,16 @@ model Contract {
   // Monthly amount rounded up to a multiple of this many baht; 0 = keep satang
   installmentRounding    Int            @default(0) @map("installment_rounding")
   startDate              DateTime       @map("start_date") @db.Date
+  // Late fee terms; a null type means this contract charges none (see late-fee.ts)
+  lateFeeType            LateFeeType?   @map("late_fee_type")
+  lateFeeValue           Decimal?       @map("late_fee_value") @db.Decimal(10, 2)
+  lateFeePeriod          LateFeePeriod? @map("late_fee_period")
+  lateFeeGraceDays       Int            @default(0) @map("late_fee_grace_days")
+  // Ceiling in % per year of the overdue amount; null = no ceiling
+  lateFeeCapRate         Decimal?       @map("late_fee_cap_rate") @db.Decimal(5, 2)
+  lateFeeRoundDown       Boolean        @default(true) @map("late_fee_round_down")
+  // Only installments due on or after this day are charged; null = all of them
+  lateFeeFrom            DateTime?      @map("late_fee_from") @db.Date
   financialInstitutionId String?        @map("financial_institution_id") @db.VarChar(36)
   status                 ContractStatus @default(active)
   notes                  String?        @db.Text

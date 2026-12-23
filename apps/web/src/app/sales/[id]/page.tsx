@@ -416,7 +416,7 @@ export default function SaleDetailPage() {
                                 {linkedPayments.map((p: any) => (
                                   <div key={p.id} className="border-b border-dashed border-gray-100 pb-1 last:border-0 last:pb-0">
                                     <div className="flex justify-between font-medium text-gray-800">
-                                      <span>{formatPrice(Number(p.amount))}</span>
+                                      <span>{formatPrice(Number(p.amount))}{p.isLateFee && " (ค่าปรับ)"}</span>
                                       <span className="text-[10px] uppercase text-gray-400">{TH.paymentChannel[p.paymentChannel] ?? p.paymentChannel}</span>
                                     </div>
                                     <div className="flex justify-between text-[10px] text-gray-400">

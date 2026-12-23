@@ -9,6 +9,7 @@ import { toastSuccess, alertError, confirm } from "@/lib/swal";
 import { useAuth } from "@/contexts/AuthContext";
 import FormModal from "@/components/FormModal";
 import EditScheduleForm from "@/components/EditScheduleForm";
+import LateFeeCard from "./LateFeeCard";
 import { formatPrice, formatDate, TH, interestRateLabel, installmentStatusLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
 import type { ContractDetail, ContractInstallment, ContractParty } from "@csyfinproj/shared";
 
@@ -156,18 +157,23 @@ export default function ContractDetailPage() {
     window.open(`${apiBaseUrl}/contracts/${params.id}/print/${type}`, "_blank");
   };
 
+  // Updates the figures without blanking the page
+  const refreshContract = useCallback(async () => {
+    const res = await apiFetch<{ data: ContractDetail }>(`/contracts/${params.id}`);
+    setContract(res.data);
+  }, [params.id]);
+
   const fetchContract = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<{ data: ContractDetail }>(`/contracts/${params.id}`);
-      setContract(res.data);
+      await refreshContract();
     } catch (err) {
       setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลสัญญาได้");
     } finally {
       setLoading(false);
     }
-  }, [params.id]);
+  }, [refreshContract]);
 
   useEffect(() => {
     fetchContract();
@@ -205,7 +211,7 @@ export default function ContractDetailPage() {
   const paidInstallments = contract.installments.filter((i) => i.status === "paid").length;
   // Only verified payments count as paid; Decimal amounts arrive as strings.
   const totalPaid = sumMoney(
-    (contract.payments ?? []).filter((p) => p.verified === true),
+    (contract.payments ?? []).filter((p) => p.verified === true && !p.isLateFee),
     (p) => p.amount
   );
   const totalAmount = toNum(contract.totalAmount);
@@ -524,7 +530,7 @@ export default function ContractDetailPage() {
                                   {linkedPayments.map((p: any) => (
                                     <div key={p.id} className="border-b border-dashed border-gray-100 pb-1 last:border-0 last:pb-0">
                                       <div className="flex justify-between font-medium text-gray-800">
-                                        <span>{formatPrice(p.amount)}</span>
+                                        <span>{formatPrice(p.amount)}{p.isLateFee && " (ค่าปรับ)"}</span>
                                         <span className="text-[10px] uppercase text-gray-400">{TH.paymentChannel[p.paymentChannel] ?? p.paymentChannel}</span>
                                       </div>
                                       <div className="flex justify-between text-[10px] text-gray-400">
@@ -591,6 +597,8 @@ export default function ContractDetailPage() {
               )}
             </div>
 
+            <LateFeeCard contract={contract} onChanged={refreshContract} />
+
             {/* Payment History */}
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100">
@@ -622,6 +630,7 @@ export default function ContractDetailPage() {
                           </td>
                           <td className="px-5 py-3 text-right font-medium text-gray-900">
                             {formatPrice(payment.amount)}
+                            {payment.isLateFee && <span className="block text-xs font-normal text-gray-500">ค่าปรับ</span>}
                           </td>
                           <td className="px-5 py-3 text-gray-600">
                             {TH.paymentChannel[payment.paymentChannel] ?? payment.paymentChannel.replace("_", " ")}
