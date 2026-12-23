@@ -1,7 +1,8 @@
 import { Router, type IRouter } from "express";
-import { createSaleSchema, updateSaleSchema } from "./sales.schemas.js";
+import { createSaleSchema, listSalesSchema, updateSaleSchema } from "./sales.schemas.js";
 import { createSale, listSales, getSaleDetail, updateSale } from "./sales.service.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import { parsePaging, sendError } from "../../lib/http-error.js";
 
 export const salesRouter: IRouter = Router();
 
@@ -14,40 +15,35 @@ salesRouter.post("/", requireAuth, requirePermission("sales", "edit"), async (re
   }
 
   try {
-    const userId = req.user?.sub || "unknown";
-    const result = await createSale(parsed.data, userId);
-    res.status(201).json(result);
+    res.status(201).json(await createSale(parsed.data, req.user!.sub));
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
-// GET /api/v1/sales
+// GET /api/v1/sales?q=&status=&payment_method=&customer_id=&page=&limit=
 salesRouter.get("/", requireAuth, requirePermission("sales", "view"), async (req, res) => {
-  try {
-    const status = req.query.status as string | undefined;
-    const customer_id = req.query.customer_id as string | undefined;
-    const payment_method = req.query.payment_method as string | undefined;
-    const page = req.query.page ? parseInt(req.query.page as string) : 1;
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 10;
+  // An empty filter means no filter
+  const query = Object.fromEntries(Object.entries(req.query).filter(([, value]) => value !== ""));
+  const parsed = listSalesSchema.safeParse(query);
+  if (!parsed.success) {
+    res.status(400).json({ error: "ตัวกรองรายการขายไม่ถูกต้อง", details: parsed.error.flatten() });
+    return;
+  }
 
-    const result = await listSales({ status, customer_id, payment_method, page, limit });
-    res.json(result);
+  try {
+    res.json(await listSales(parsed.data, parsePaging(req.query, 10)));
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
 // GET /api/v1/sales/:id
 salesRouter.get("/:id", requireAuth, requirePermission("sales", "view"), async (req, res) => {
   try {
-    const result = await getSaleDetail(req.params["id"] as string);
-    res.json(result);
+    res.json(await getSaleDetail(req.params["id"] as string));
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -60,10 +56,9 @@ salesRouter.patch("/:id", requireAuth, requirePermission("sales", "edit"), async
   }
 
   try {
-    const result = await updateSale(req.params["id"] as string, parsed.data);
-    res.json(result);
+    const user = { id: req.user!.sub, isAdmin: req.user!.role === "admin" };
+    res.json(await updateSale(req.params["id"] as string, parsed.data, user));
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
