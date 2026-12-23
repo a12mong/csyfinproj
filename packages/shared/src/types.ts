@@ -265,6 +265,7 @@ export interface ContractPayment {
   paymentDate: string;
   paymentChannel: "cash" | "bank_transfer" | "line";
   slipImageUrl?: string | null;
+  notes?: string | null;
   verified: boolean;
   verifiedBy?: { id: string; name: string } | null;
 }

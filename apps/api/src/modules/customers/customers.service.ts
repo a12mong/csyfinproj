@@ -82,23 +82,21 @@ export async function getCustomerDetail(id: string) {
   }
 
   // Calculate debt summary
-  const sales = await prisma.sale.findMany({
-    where: { customerId: id },
-    include: { installments: true },
+  // Installments hang off a sale, a contract, or both: a contract can exist without a sale
+  const installments = await prisma.installment.findMany({
+    where: { OR: [{ sale: { customerId: id } }, { contract: { customerId: id } }] },
   });
 
   let totalDebt = 0;
   let paidAmount = 0;
   let overdueCount = 0;
 
-  for (const sale of sales) {
-    for (const installment of sale.installments) {
-      totalDebt += Number(installment.amountDue);
-      paidAmount += Number(installment.amountPaid);
+  for (const installment of installments) {
+    totalDebt += Number(installment.amountDue);
+    paidAmount += Number(installment.amountPaid);
 
-      if (new Date(installment.dueDate) < new Date() && Number(installment.amountPaid) < Number(installment.amountDue)) {
-        overdueCount++;
-      }
+    if (new Date(installment.dueDate) < new Date() && Number(installment.amountPaid) < Number(installment.amountDue)) {
+      overdueCount++;
     }
   }
 
