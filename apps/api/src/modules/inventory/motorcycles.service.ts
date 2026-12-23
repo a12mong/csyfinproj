@@ -9,6 +9,8 @@ function formatMotorcycle(m: {
   chassisNumber: string;
   engineNumber: string;
   color: string;
+  modelVersion: string | null;
+  modelCode: string | null;
   costPrice: { toNumber(): number } | number;
   sellingPrice: { toNumber(): number } | number;
   status: string;
@@ -27,6 +29,8 @@ function formatMotorcycle(m: {
     engine_number: m.engineNumber,
     engineNumber: m.engineNumber,
     color: m.color,
+    modelVersion: m.modelVersion,
+    modelCode: m.modelCode,
     cost_price: cost,
     costPrice: cost,
     selling_price: selling,

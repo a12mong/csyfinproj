@@ -54,6 +54,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   const { user, logout, hasPermission } = useAuth();
   const runtimeEnv = useRuntimeEnv();
   const isDevEnv = runtimeEnv === "dev";
+  // On phones the sidebar is hidden until opened from the top bar
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [pathname]);
 
   function handleLogout() {
     logout();
@@ -68,7 +71,14 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     <ProtectedRoute>
       <div className="flex min-h-screen bg-gray-50">
         {/* Sidebar */}
-        <aside className="w-60 shrink-0 bg-white border-r border-gray-200 flex flex-col">
+        {menuOpen && (
+          <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMenuOpen(false)} />
+        )}
+        <aside
+          className={`w-60 shrink-0 bg-white border-r border-gray-200 flex-col md:flex md:static ${
+            menuOpen ? "fixed inset-y-0 left-0 z-40 flex" : "hidden"
+          }`}
+        >
           {/* Logo */}
           <div className="px-6 py-5 border-b border-gray-200">
             <div className="flex items-center gap-2">
@@ -153,6 +163,17 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
         {/* Page content */}
         <main className="flex-1 min-w-0 overflow-auto">
+          <div className="md:hidden print:hidden flex items-center gap-3 px-4 py-3 bg-white border-b border-gray-200">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="เปิดเมนู"
+              className="px-2.5 py-1 text-lg leading-none text-gray-700 border border-gray-300 rounded-lg"
+            >
+              ☰
+            </button>
+            <span className="text-sm font-bold text-gray-900">CSYFinproj</span>
+          </div>
           {children}
         </main>
       </div>

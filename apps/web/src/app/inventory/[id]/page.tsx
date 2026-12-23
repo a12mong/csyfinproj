@@ -279,6 +279,9 @@ export default function MotorcycleDetailPage() {
             {[
               { label: "ยี่ห้อ", value: moto.brand },
               { label: "รุ่น", value: moto.model },
+              ...(moto.modelVersion || moto.modelCode
+                ? [{ label: "แบบ / รหัส", value: [moto.modelVersion, moto.modelCode].filter(Boolean).join(" / ") }]
+                : []),
               { label: "ปี", value: moto.year },
               { label: "สี", value: moto.color },
               { label: "เลขตัวถัง", value: moto.chassisNumber },

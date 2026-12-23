@@ -93,6 +93,12 @@ export function auditTap(req: Request, res: Response, next: NextFunction): void 
     return;
   }
 
+  // Reads a document into the form without saving anything
+  if (req.path === "/delivery-notes/read") {
+    next();
+    return;
+  }
+
   const startedPath = req.path;
   res.on("finish", () => {
     try {
