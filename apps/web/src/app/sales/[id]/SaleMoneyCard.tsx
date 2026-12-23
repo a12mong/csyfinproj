@@ -4,11 +4,9 @@ import Link from "next/link";
 import StatusBadge from "@/components/StatusBadge";
 import { useAuth } from "@/contexts/AuthContext";
 import { formatDate, formatPrice, TH } from "@/lib/format";
+import { paymentNoteParts } from "@/lib/paymentNotes";
 import { paymentState, PAYMENT_STATE_LABELS } from "@/lib/paymentStatus";
 import type { Receivable, SaleDetail } from "./types";
-
-// Notes written by the system when the sale was made; the item already says this
-const SYSTEM_NOTE = /^(Pending |Cash payment for )[^\n]*/;
 
 function receiveUrl(saleId: string, row: Receivable): string {
   const params = new URLSearchParams({ saleId, purpose: row.purpose });
@@ -50,7 +48,7 @@ export default function SaleMoneyCard({ sale }: { sale: SaleDetail }) {
             <tbody>
               {sale.receivables.map((r) => (
                 <tr key={`${r.purpose}:${r.addon_id ?? ""}`} className="border-b border-gray-50">
-                  <td className="px-5 py-3 text-gray-900">{r.label}</td>
+                  <td className="px-5 py-3 text-gray-900 whitespace-normal min-w-[12rem]">{r.label}</td>
                   <td className="px-5 py-3 text-right font-medium text-gray-900">{formatPrice(r.expected)}</td>
                   {amount(r.approved, "text-green-700")}
                   {amount(r.pending, "text-yellow-700")}
@@ -81,10 +79,8 @@ export default function SaleMoneyCard({ sale }: { sale: SaleDetail }) {
         {sale.payments.length > 0 && (
           <div className="border-t border-gray-100 divide-y divide-gray-50">
             {sale.payments.map((p) => {
-              const note = (p.notes ?? "")
-                .replace(SYSTEM_NOTE, "")
-                .replace("[Rejected]", "เหตุผลที่ปฏิเสธ:")
-                .trim();
+              const { note: written, reason } = paymentNoteParts(p.notes);
+              const note = [written, reason && `เหตุผลที่ปฏิเสธ: ${reason}`].filter(Boolean).join("\n");
               const people = [
                 p.recordedBy && `บันทึกโดย ${p.recordedBy.name}`,
                 p.verified && p.verifiedBy && `อนุมัติโดย ${p.verifiedBy.name}`,
