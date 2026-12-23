@@ -1,11 +1,22 @@
 "use client";
 
 import { useEffect, useState, FormEvent } from "react";
-import { useRouter, useParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import StatusBadge from "@/components/StatusBadge";
+import CostField, {
+  EMPTY_COST,
+  confirmCost,
+  costChanged,
+  costError,
+  costInput,
+  costPayload,
+  type CostInput,
+} from "@/components/CostField";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
+import { toastSuccess } from "@/lib/swal";
 import { formatPrice, TH } from "@/lib/format";
 import type { Motorcycle } from "@csyfinproj/shared";
 
@@ -20,13 +31,32 @@ const STATUS_OPTIONS: { value: MotorcycleStatus; label: string }[] = [
 interface EditForm {
   model: string;
   color: string;
+  chassis_number: string;
+  engine_number: string;
   selling_price: string;
   status: MotorcycleStatus;
 }
 
+const INPUT =
+  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
+
+const formOf = (moto: Motorcycle): EditForm => ({
+  model: moto.model,
+  color: moto.color,
+  chassis_number: moto.chassisNumber,
+  engine_number: moto.engineNumber,
+  selling_price: moto.sellingPrice == null ? "" : String(moto.sellingPrice),
+  status: moto.status,
+});
+/** Left out by the API for users who may not see costs */
+const costOf = (moto: Motorcycle): CostInput =>
+  moto.costPrice == null ? EMPTY_COST : costInput(moto.costPrice, moto.costVat);
+
 export default function MotorcycleDetailPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
+  const { user, hasPermission, hasAction } = useAuth();
+  const canEdit = hasPermission("inventory", "canEdit");
+  const canSeeCost = hasAction("inventory", "view_cost_price");
   const [moto, setMoto] = useState<Motorcycle | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -36,9 +66,14 @@ export default function MotorcycleDetailPage() {
   const [form, setForm] = useState<EditForm>({
     model: "",
     color: "",
+    chassis_number: "",
+    engine_number: "",
     selling_price: "",
     status: "in_stock",
   });
+  const [cost, setCost] = useState<CostInput>(EMPTY_COST);
+  // The API also refuses it once the bike has a sale
+  const canRenumber = user?.role === "admin" && moto !== null && moto.status !== "sold";
 
   useEffect(() => {
     async function fetchMoto() {
@@ -47,12 +82,6 @@ export default function MotorcycleDetailPage() {
           `/motorcycles/${params.id}`
         );
         setMoto(res.data);
-        setForm({
-          model: res.data.model,
-          color: res.data.color,
-          selling_price: String(res.data.sellingPrice),
-          status: res.data.status,
-        });
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "โหลดข้อมูลรถไม่สำเร็จ"
@@ -64,33 +93,56 @@ export default function MotorcycleDetailPage() {
     fetchMoto();
   }, [params.id]);
 
+  function startEditing() {
+    if (!moto) return;
+    setForm(formOf(moto));
+    setCost(costOf(moto));
+    setSaveError(null);
+    setEditing(true);
+  }
+
   async function handleSave(e: FormEvent) {
     e.preventDefault();
-    setSaving(true);
+    if (!moto) return;
     setSaveError(null);
 
+    const showsPrice = moto.sellingPrice != null;
     const sellingPrice = parseFloat(form.selling_price);
-    if (isNaN(sellingPrice) || sellingPrice <= 0) {
+    if (showsPrice && (isNaN(sellingPrice) || sellingPrice <= 0)) {
       setSaveError("ราคาขายต้องเป็นจำนวนบวก");
-      setSaving(false);
       return;
     }
+    const hasNewCost = canSeeCost && costChanged(cost, costOf(moto));
+    if (hasNewCost) {
+      const badCost = costError(cost);
+      if (badCost) {
+        setSaveError(badCost);
+        return;
+      }
+      if (!(await confirmCost(cost))) return;
+    }
 
+    setSaving(true);
     try {
       const res = await apiFetch<{ data: Motorcycle }>(
         `/motorcycles/${params.id}`,
         {
           method: "PATCH",
           body: JSON.stringify({
-            model: form.model,
-            color: form.color,
-            selling_price: sellingPrice,
-            status: form.status,
+            model: form.model.trim(),
+            color: form.color.trim(),
+            ...(showsPrice && { selling_price: sellingPrice }),
+            // Only what the user changed: a sale may have moved the status meanwhile
+            ...(form.status !== moto.status && { status: form.status }),
+            ...(form.chassis_number !== moto.chassisNumber && { chassis_number: form.chassis_number }),
+            ...(form.engine_number !== moto.engineNumber && { engine_number: form.engine_number }),
+            ...(hasNewCost && costPayload(cost)),
           }),
         }
       );
       setMoto(res.data);
       setEditing(false);
+      toastSuccess("บันทึกข้อมูลรถแล้ว");
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
     } finally {
@@ -156,9 +208,9 @@ export default function MotorcycleDetailPage() {
               <StatusBadge status={moto.status} />
             </div>
           </div>
-          {!editing && (
+          {!editing && canEdit && (
             <button
-              onClick={() => setEditing(true)}
+              onClick={startEditing}
               className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
             >
               แก้ไข
@@ -191,7 +243,7 @@ export default function MotorcycleDetailPage() {
                 required
                 value={form.model}
                 onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className={INPUT}
               />
             </div>
 
@@ -204,26 +256,62 @@ export default function MotorcycleDetailPage() {
                 required
                 value={form.color}
                 onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className={INPUT}
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                ราคาขายรวม VAT (บาท)
-              </label>
-              <input
-                type="number"
-                required
-                min={1}
-                step={0.01}
-                value={form.selling_price}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, selling_price: e.target.value }))
+            {canRenumber &&
+              (
+                [
+                  ["chassis_number", "เลขตัวถัง"],
+                  ["engine_number", "เลขเครื่องยนต์"],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="block text-sm font-medium text-gray-700">
+                  {label}
+                  <input
+                    type="text"
+                    required
+                    value={form[key]}
+                    onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+                    className={`${INPUT} mt-1 font-mono`}
+                  />
+                </label>
+              ))}
+
+            {canSeeCost && (
+              <CostField
+                value={cost}
+                onChange={(value) => {
+                  setCost(value);
+                  setSaveError(null);
+                }}
+                note={
+                  moto.costVat == null && !costChanged(cost, costOf(moto))
+                    ? "ราคาทุนเดิมไม่ได้ระบุ VAT"
+                    : undefined
                 }
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
               />
-            </div>
+            )}
+
+            {moto.sellingPrice != null && (
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  ราคาขายรวม VAT (บาท)
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  step={0.01}
+                  value={form.selling_price}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, selling_price: e.target.value }))
+                  }
+                  className={INPUT}
+                />
+              </div>
+            )}
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -237,9 +325,9 @@ export default function MotorcycleDetailPage() {
                     status: e.target.value as MotorcycleStatus,
                   }))
                 }
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className={INPUT}
               >
-                {STATUS_OPTIONS.map((opt) => (
+                {STATUS_OPTIONS.filter((opt) => (opt.value === "sold") === (moto.status === "sold")).map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -253,12 +341,6 @@ export default function MotorcycleDetailPage() {
                 onClick={() => {
                   setEditing(false);
                   setSaveError(null);
-                  setForm({
-                    model: moto.model,
-                    color: moto.color,
-                    selling_price: String(moto.sellingPrice),
-                    status: moto.status,
-                  });
                 }}
                 className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
               >
@@ -287,9 +369,16 @@ export default function MotorcycleDetailPage() {
               { label: "เลขตัวถัง", value: moto.chassisNumber },
               { label: "เลขเครื่องยนต์", value: moto.engineNumber },
               {
-                label: "ราคาทุนก่อน VAT",
+                label:
+                  moto.costPrice != null && moto.costVat == null
+                    ? "ราคาทุน (ไม่ได้ระบุว่าก่อนหรือรวม VAT)"
+                    : "ราคาทุนก่อน VAT",
                 value:
-                  moto.costPrice != null ? formatPrice(moto.costPrice) : "ไม่มีสิทธิ์ดู",
+                  moto.costPrice == null
+                    ? "ไม่มีสิทธิ์ดู"
+                    : Number(moto.costPrice) === 0 && moto.costVat == null
+                      ? "ไม่ได้ระบุ"
+                      : formatPrice(moto.costPrice),
               },
               ...(moto.costPrice != null
                 ? [
