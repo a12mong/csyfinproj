@@ -195,7 +195,7 @@ export default function AuditLogsPage() {
                           <td className="px-4 py-2.5 text-gray-700">
                             {log.userName ?? <span className="text-gray-400">ระบบ</span>}
                           </td>
-                          <td className="px-4 py-2.5 text-gray-800">
+                          <td className="px-4 py-2.5 text-gray-800 whitespace-normal min-w-[12rem]">
                             {log.summary}
                             {log.entityId && (
                               <span className="block font-mono text-[11px] text-gray-400 break-all">

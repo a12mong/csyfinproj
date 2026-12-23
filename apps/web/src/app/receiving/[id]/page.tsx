@@ -390,7 +390,7 @@ export default function ReceivingDetailPage() {
                 {/* Motorcycle sub-table */}
                 {item.item_type === "motorcycle" &&
                   item.motorcycles.length > 0 && (
-                    <div className="mt-3 rounded-lg border border-gray-100 overflow-hidden">
+                    <div className="mt-3 rounded-lg border border-gray-100 overflow-x-auto">
                       <table className="w-full text-xs">
                         <thead>
                           <tr className="bg-gray-50 border-b border-gray-100">

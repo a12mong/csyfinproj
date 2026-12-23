@@ -277,7 +277,7 @@ function ContractImport() {
                     ) : (
                       <td colSpan={5} />
                     )}
-                    <td className="px-4 py-3 min-w-[260px]">
+                    <td className="px-4 py-3 min-w-[260px] whitespace-normal">
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS[c.status].className}`}>
                         {STATUS[c.status].label}
                       </span>

@@ -1195,7 +1195,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                       : markupPrice(line?.unitCost ?? 0, line?.unitVat ?? 0);
                   return (
                     <tr key={part.localId} data-row className="align-top">
-                      <td className="pb-2 pr-2">
+                      <td className="pb-2 pr-2 whitespace-normal">
                         {cell("part_number", {
                           className: "font-mono uppercase",
                           onChange: (e) =>
@@ -1212,7 +1212,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                           !part.addon_id && <span className="text-xs text-blue-700">อะไหล่ใหม่</span>
                         )}
                       </td>
-                      <td className="pb-2 pr-2">
+                      <td className="pb-2 pr-2 whitespace-normal">
                         {cell("description", {
                           // A stock item was chosen for the old name
                           onChange: (e) =>

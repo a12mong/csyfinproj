@@ -80,7 +80,7 @@ export default function IncompleteContracts() {
                   <td className="px-5 py-3 text-gray-900">{c.customer_name}</td>
                   <td className="px-5 py-3 text-gray-600 whitespace-nowrap">{formatDate(c.contract_date)}</td>
                   <td className="px-5 py-3 text-right text-gray-900 whitespace-nowrap">{formatPrice(c.remaining)}</td>
-                  <td className="px-5 py-3 text-gray-600">{c.missing.map((m) => MISSING_LABELS[m]).join(", ")}</td>
+                  <td className="px-5 py-3 text-gray-600 whitespace-normal min-w-[12rem]">{c.missing.map((m) => MISSING_LABELS[m]).join(", ")}</td>
                   <td className="px-5 py-3 text-right">
                     {canEdit && (
                       <button

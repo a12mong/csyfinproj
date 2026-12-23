@@ -2,6 +2,55 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer components {
+  /* Data tables: a cell never breaks a date, phone, number, badge or link; the box
+     scrolls. Free text needs whitespace-normal and a min width on its cell. */
+  main table th,
+  main table td {
+    white-space: nowrap;
+  }
+
+  /* A shadow at an edge while there is more to scroll on that side: the white covers
+     move with the content, the shadows stay with the box. The white base keeps the
+     covers invisible where the box stands on grey. */
+  main .overflow-x-auto,
+  main .overflow-auto {
+    scrollbar-width: thin;
+    scrollbar-color: #9ca3af transparent;
+    background:
+      linear-gradient(to right, #fff 30%, rgba(255, 255, 255, 0)) left center / 40px 100% no-repeat local,
+      linear-gradient(to left, #fff 30%, rgba(255, 255, 255, 0)) right center / 40px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.16), transparent) left center / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.16), transparent) right center / 12px 100% no-repeat scroll
+      #fff;
+  }
+  main .overflow-x-auto::-webkit-scrollbar,
+  main .overflow-auto::-webkit-scrollbar {
+    height: 8px;
+  }
+  main .overflow-x-auto::-webkit-scrollbar-thumb,
+  main .overflow-auto::-webkit-scrollbar-thumb {
+    background: #9ca3af;
+    border-radius: 4px;
+  }
+}
+
+/* Phones. Outside the layer, so that Tailwind makes no sm: or lg: copies of these. */
+@media (max-width: 639px) {
+  main table :is(th, td):is(.px-5, .px-4) {
+    padding-left: 0.625rem;
+    padding-right: 0.625rem;
+  }
+  /* "Nothing found" in the middle of a wide table would start off the screen */
+  main table td[colspan].text-center {
+    text-align: left;
+  }
+  main > .px-8 {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
 @keyframes modal-in {
   from {
     opacity: 0;
