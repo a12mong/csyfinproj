@@ -10,6 +10,7 @@
     "test": "turbo run test",
     "db:push": "pnpm --filter @csyfinproj/api exec prisma db push",
     "db:migrate": "pnpm --filter @csyfinproj/api exec prisma migrate dev",
+    "db:deploy": "pnpm --filter @csyfinproj/api exec node prisma/deploy-db.mjs",
     "db:generate": "pnpm --filter @csyfinproj/api exec prisma generate"
   },
   "devDependencies": {

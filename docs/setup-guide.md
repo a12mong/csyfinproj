@@ -279,7 +279,7 @@ git push origin main
 แท็บ **Actions** → คลิก run ล่าสุด จะเห็น 3 jobs:
 
 1. `Build api image` + `Build web image` (รันขนาน ~5–10 นาทีครั้งแรก ครั้งถัดไปเร็วขึ้นเพราะ cache)
-2. `Deploy to droplet` — copy ไฟล์, pull image, sync DB schema (`prisma db push`), start ทุก service
+2. `Deploy to droplet` — copy ไฟล์, pull image, ใช้ migration กับ DB (`prisma/deploy-db.mjs`), start ทุก service
 
 ทุก job ต้องเขียว ✅ — ถ้าแดง คลิกเข้าไปดู log ของ step ที่ fail แล้วเทียบกับ [Troubleshooting](#troubleshooting)
 
@@ -632,7 +632,7 @@ DATABASE_URL="mysql://csyfin:<MYSQL_PASSWORD ของ dev>@127.0.0.1:3307/csyfi
 → ผ่านแล้ว merge develop เข้า main (PR หรือ git merge) → ขึ้น live อัตโนมัติ
 ```
 
-- schema เปลี่ยน: dev จะ `prisma db push` ให้เองตอน deploy — live ก็เช่นกัน
+- schema เปลี่ยน: ต้องมีไฟล์ migration ใน PR (`pnpm db:migrate --name <ชื่อ>`) แล้ว deploy จะใช้ migration ให้เองทั้ง dev และ live ดู docs/deployment.md
   แต่ถ้าเป็นการเปลี่ยนแบบทำลายข้อมูล deploy จะ fail ให้ไป backup แล้วรันเอง (ดู Troubleshooting)
 - อยากบังคับ deploy ซ้ำโดยไม่แก้โค้ด: แท็บ Actions → Run workflow → เลือก branch
 
@@ -650,7 +650,8 @@ DATABASE_URL="mysql://csyfin:<MYSQL_PASSWORD ของ dev>@127.0.0.1:3307/csyfi
 | Seed fail: `Server has closed the connection` ตั้งแต่คำสั่งแรก | MySQL บน server ยังไม่รัน (เช่น เพิ่ง `docker compose down` ไว้ หรือ deploy ยังไม่สำเร็จ) — tunnel เปิดได้แต่ปลายทางว่างเปล่า → ตรวจบน server: `docker compose ps` ต้องเห็น `db ... Up (healthy)` ก่อน แล้วค่อยรัน seed ใหม่ (อย่าลืม: เครื่อง live ใช้ `seed:prod` เท่านั้น) |
 | Deploy fail: `Error: P1013 ... invalid port number in database URL` | รหัส `MYSQL_PASSWORD` มีอักขระพิเศษ (`/` `+` `=` จาก base64) ไปพัง DATABASE_URL — แก้บน server: `nano /opt/csyfinproj/.env` เปลี่ยนรหัส MySQL ทั้งสองเป็นค่าจาก `openssl rand -hex 24` แล้ว **ถ้ายังเป็น deploy แรก (ไม่มีข้อมูล)** รัน `docker compose down -v` เพื่อล้าง volume ให้ MySQL init รหัสใหม่ จากนั้นกด Re-run job ใน Actions |
 | Deploy fail: `Error: P1000: Authentication failed ... credentials for \`csyfin\`` | เปลี่ยนรหัสใน `.env` หลังจาก MySQL เคย start ไปแล้ว — ตัวแปร `MYSQL_*` มีผลเฉพาะตอน **สร้าง data volume ครั้งแรก** volume เดิมยังจำรหัสเก่า → ถ้ายังไม่มีข้อมูลจริง: `cd /opt/csyfinproj && docker compose down && docker volume rm csyfinproj_db_data` แล้ว Re-run job (ถ้ามีข้อมูลแล้ว ต้อง `ALTER USER` ด้วยรหัส root เดิมแทน — ห้ามลบ volume) |
-| Deploy fail ตอน `prisma db push` ขึ้นเตือน data loss | ตั้งใจให้ fail — มีการเปลี่ยน schema แบบทำลายข้อมูล เข้าไป backup ก่อนแล้วรันเองบน server: `docker compose run --rm api npx prisma db push --skip-generate --accept-data-loss` |
+| Deploy fail ตอน `deploy-db.mjs` บอกว่า DB ไม่ตรงกับ schema.prisma | มีการแก้ schema ที่ไม่มีไฟล์ migration ระบบเก่ายังรันอยู่ ให้สร้าง migration (`pnpm db:migrate --name <ชื่อ>`) ใน PR ใหม่แล้ว deploy อีกรอบ |
+| Deploy fail ตอน `deploy-db.mjs` ครั้งแรกบน live เตือน data loss | ตั้งใจให้ fail ตอนเปลี่ยนจาก db push ครั้งแรก เข้าไป backup ก่อนแล้วรันเองบน server: `docker compose run --rm api npx prisma db push --skip-generate --accept-data-loss` จากนั้น deploy อีกรอบ |
 | เว็บขึ้นแต่ login ไม่ติด (กดแล้วเด้งกลับ) | เปิดผ่าน HTTP หรือผ่าน IP ตรง ๆ — cookie production ต้องการ HTTPS + domain ให้เข้าผ่าน `https://app.example.com` เท่านั้น และ `CORS_ORIGIN` ต้องตรงกับ origin ที่เปิด |
 | API ตอบ 502 จาก Caddy | `docker compose ps` ดูว่า api ตาย restart loop หรือไม่ → `docker compose logs api` — เจอบ่อยสุด: `DATABASE_URL`/`JWT_SECRET` ใน `.env` ผิดหรือสั้นเกิน (JWT ต้อง ≥32 ตัว) |
 | เครื่องอืด / OOM | `free -h` + `docker stats` — ถ้า RAM เต็มประจำ อัปไซส์ droplet: ปิดเครื่องจากหน้า DO → **Resize** → เลือกแผนใหญ่ขึ้น → เปิดเครื่อง (data อยู่ครบ) |
