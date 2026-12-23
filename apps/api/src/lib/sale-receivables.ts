@@ -135,3 +135,21 @@ export async function saleReceivables(db: typeof prisma | Tx, saleId: string): P
     outstanding: Math.max(0, r.expected - r.approved - r.pending) / 100,
   }));
 }
+
+/** Whether the sale's down payment is approved in full. A recorded one that still waits is not. */
+export async function downPaymentSettled(db: typeof prisma | Tx, saleId: string): Promise<boolean> {
+  const rows = await saleReceivables(db, saleId);
+  return !rows.some((r) => r.purpose === "down_payment" && r.approved < r.expected);
+}
+
+/** Payments of a contract; some hang only on an installment. */
+export const ofContract = (contractId: string) => ({ OR: [{ contractId }, { installment: { contractId } }] });
+
+/** Money approved on a contract, late fees included. */
+export async function approvedOnContract(db: typeof prisma | Tx, contractId: string): Promise<number> {
+  const { _sum } = await db.payment.aggregate({
+    where: { ...ofContract(contractId), verified: true },
+    _sum: { amount: true },
+  });
+  return Number(_sum.amount ?? 0);
+}

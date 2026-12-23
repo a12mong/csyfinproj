@@ -41,3 +41,25 @@ export async function lockCustomer(tx: Tx, id: string): Promise<Customer> {
   if (!customer) throw httpError(404, "ไม่พบลูกค้า");
   return customer;
 }
+
+/** MySQL ended this transaction to break a deadlock. Nothing of it was saved. */
+function isDeadlock(err: unknown): boolean {
+  const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
+  // P2010: the statement was a raw query, so only the text says what went wrong
+  return code === "P2034" || (code === "P2010" && /\b1213\b|deadlock/i.test(String(message)));
+}
+
+/**
+ * Run a transaction again when it lost a deadlock. The order above cannot rule
+ * them out: a foreign key locks the row it points at, e.g. an invoice its
+ * customer and its sale. `run` may do nothing outside the transaction.
+ */
+export async function retryOnDeadlock<T>(run: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (err) {
+      if (!isDeadlock(err) || attempt >= attempts) throw err;
+    }
+  }
+}

@@ -199,6 +199,57 @@ interface LineWebhookPayload {
   events: LineMessageEvent[];
 }
 
+/** One message: a link code, or the picture of a payment slip. Everything else is ignored. */
+async function handleEvent(event: LineMessageEvent): Promise<void> {
+  if (!event || event.type !== "message" || !event.message) return;
+
+  const lineUserId = event.source?.userId;
+  if (!lineUserId || typeof lineUserId !== "string") return;
+
+  // Text messages: account-link codes ("LINK A1B2C3")
+  if (event.message.type === "text" && typeof event.message.text === "string") {
+    await handleLinkTextMessage(event.message.text, lineUserId, event.replyToken);
+    return;
+  }
+
+  // Image messages: payment slips
+  if (event.message.type !== "image") return;
+
+  const messageId = event.message.id;
+  if (typeof messageId !== "string" || !LINE_MESSAGE_ID_RE.test(messageId)) {
+    console.warn("[LINE Webhook] Ignoring image event with malformed message id");
+    return;
+  }
+
+  const slipImageUrl = await downloadLineImage(messageId);
+
+  const result = await createLinePayment({
+    lineUserId,
+    lineMessageId: messageId,
+    slipImageUrl,
+  });
+
+  if (result.result === "created") {
+    console.log(
+      `[LINE Webhook] Auto-created payment ${result.payment.id} for customer ${result.customer.id} installment ${result.installment.id}`
+    );
+  } else if (result.result === "no_installment") {
+    console.warn(`[LINE Webhook] Slip from customer ${result.customer.id}, who has no open installment`);
+    if (event.replyToken) {
+      await replyLineMessage(event.replyToken, "ไม่พบงวดที่ค้างชำระ กรุณาติดต่อร้าน");
+    }
+  } else if (result.result === "unknown_sender") {
+    console.warn(`[LINE Webhook] No customer is linked to LINE user ${lineUserId}`);
+    // Only in a chat with the shop: pictures in a group are not slips
+    if (event.replyToken && event.source.type === "user") {
+      await replyLineMessage(
+        event.replyToken,
+        "บัญชี LINE นี้ยังไม่ได้เชื่อมกับข้อมูลลูกค้าของร้าน กรุณาแจ้งร้านเพื่อเชื่อมต่อก่อนส่งสลิป"
+      );
+    }
+  }
+}
+
 /**
  * POST /api/v1/webhooks/line
  *
@@ -255,45 +306,16 @@ lineWebhookRouter.post(
       }
 
       for (const event of events) {
-        if (!event || event.type !== "message" || !event.message) continue;
-
-        const lineUserId = event.source?.userId;
-        if (!lineUserId || typeof lineUserId !== "string") continue;
-
-        // Text messages: account-link codes ("LINK A1B2C3")
-        if (event.message.type === "text" && typeof event.message.text === "string") {
-          await handleLinkTextMessage(event.message.text, lineUserId, event.replyToken);
-          continue;
-        }
-
-        // Image messages: payment slips
-        if (event.message.type !== "image") continue;
-
-        const messageId = event.message.id;
-        if (typeof messageId !== "string" || !LINE_MESSAGE_ID_RE.test(messageId)) {
-          console.warn("[LINE Webhook] Ignoring image event with malformed message id");
-          continue;
-        }
-
-        const slipImageUrl = await downloadLineImage(messageId);
-
-        const result = await createLinePayment({
-          lineUserId,
-          lineMessageId: messageId,
-          slipImageUrl,
-        });
-
-        if (result.result === "created") {
-          console.log(
-            `[LINE Webhook] Auto-created payment ${result.payment.id} for customer ${result.customer.id} installment ${result.installment.id}`
-          );
-        } else if (result.result === "no_installment") {
-          console.warn(`[LINE Webhook] Slip from customer ${result.customer.id}, who has no open installment`);
-          if (event.replyToken) {
-            await replyLineMessage(event.replyToken, "ไม่พบงวดที่ค้างชำระ กรุณาติดต่อร้าน");
+        try {
+          await handleEvent(event);
+        } catch (err) {
+          // One bad event must not lose the others. LINE does not send an event
+          // again by itself, so the customer has to
+          console.error("[LINE Webhook] Event failed:", err);
+          if (event?.replyToken) {
+            const what = event.message?.type === "image" ? "ส่งสลิป" : "ส่งข้อความ";
+            await replyLineMessage(event.replyToken, `ระบบขัดข้องชั่วคราว กรุณา${what}อีกครั้ง`);
           }
-        } else if (result.result === "unknown_sender") {
-          console.warn(`[LINE Webhook] No customer is linked to LINE user ${lineUserId}`);
         }
       }
 
