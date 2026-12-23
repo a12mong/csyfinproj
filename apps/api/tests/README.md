@@ -46,7 +46,13 @@ NODE_ENV=test
 
 # JWT
 JWT_SECRET=test-secret-change-in-production
+
+# Where the API under test runs (default http://localhost:4000)
+TEST_API_URL=http://localhost:4000
 ```
+
+The API must run on the same database and `JWT_SECRET` as the tests. Test files
+run one after another because they share that database.
 
 ### 2. Database Setup
 
@@ -111,6 +117,12 @@ const admin = await factories.createAdmin();
 const customer = await factories.createCustomer();
 const motorcycle = await factories.createMotorcycle();
 const sale = await factories.createSale(customer.id, motorcycle.id, admin.id);
+
+// Through the API: customer, motorcycle, installment sale and contract
+const deal = await factories.createContractDeal(adminToken, { sale: { down_payment: 5000 } });
+// A user with exactly these rights
+const role = await factories.createRole(["payments.view"]);
+const cashier = await factories.createUser({ roleId: role.id });
 ```
 
 ### Helpers (`tests/helpers.ts`)
@@ -128,6 +140,10 @@ const response = await makeRequest("POST", "/api/v1/auth/login", undefined, {
 });
 
 const data = await jsonResponse<{ token: string }>(response);
+
+// Multipart, as the payment screen sends it; and several requests at the same moment
+await postPayment(token, { contract_id: contractId, amount: 500 }, { slip: true });
+await parallel(4, () => postPayment(token, { contract_id: contractId, amount: 500 }));
 ```
 
 ## Test Examples
@@ -307,7 +323,7 @@ npm run dev
 
 ## API Server Requirements
 
-Integration tests require the API server to be running. The tests make HTTP requests to `http://localhost:4000`.
+Integration tests require the API server to be running. The tests make HTTP requests to `TEST_API_URL` (default `http://localhost:4000`).
 
 ### Start the API Server
 

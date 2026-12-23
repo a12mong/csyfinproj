@@ -1,0 +1,62 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  bangkokDayRange,
+  bangkokMonthRange,
+  bangkokNow,
+  businessDate,
+  formatThaiDate,
+  formatThaiDateTime,
+  isOverdue,
+} from "../../src/lib/dates";
+
+const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+const message = (result: { success: boolean; error?: { issues: Array<{ message: string }> } }) =>
+  result.error?.issues[0]?.message;
+
+describe("dates", () => {
+  // 00:30 on 24 Dec in Thailand, still 23 Dec in UTC
+  beforeEach(() => void vi.useFakeTimers().setSystemTime(new Date("2026-12-23T17:30:00Z")));
+  afterEach(() => void vi.useRealTimers());
+
+  it("uses the day in Thailand", () => {
+    expect(bangkokNow().toISOString()).toBe("2026-12-24T00:30:00.000Z");
+    expect(bangkokDayRange()).toEqual({ start: day("2026-12-24"), end: day("2026-12-25") });
+    expect(bangkokDayRange(day("2026-12-31"))).toEqual({ start: day("2026-12-31"), end: day("2027-01-01") });
+    expect(bangkokMonthRange(2026, 12)).toEqual({ start: day("2026-12-01"), end: day("2027-01-01") });
+  });
+
+  it("does not call an installment due today overdue", () => {
+    expect(isOverdue(day("2026-12-23"))).toBe(true);
+    expect(isOverdue(day("2026-12-24"))).toBe(false);
+    expect(isOverdue(day("2026-12-25"))).toBe(false);
+  });
+
+  it("prints Thai dates and Thai time", () => {
+    expect(formatThaiDate(day("2026-12-24"))).toBe("24 ธันวาคม 2569");
+    expect(formatThaiDateTime(new Date("2026-12-23T17:30:00Z"))).toBe("24 ธันวาคม 2569 00:30 น.");
+    expect(formatThaiDate(null)).toBe("-");
+  });
+
+  it("accepts Gregorian and Buddhist-era dates up to today", () => {
+    const schema = businessDate();
+    expect(schema.parse("2026-12-24")).toBe("2026-12-24");
+    expect(schema.parse("2569-12-24")).toBe("2026-12-24");
+    expect(schema.parse("2567-02-29")).toBe("2024-02-29");
+    expect(message(schema.safeParse("2026-12-25"))).toBe("วันที่ต้องไม่เกินวันนี้");
+  });
+
+  it("refuses dates that do not exist", () => {
+    for (const bad of ["2026-02-30", "2026-13-45", "24/12/2569", "", undefined, 20261224]) {
+      expect(message(businessDate().safeParse(bad))).toBe("วันที่ไม่ถูกต้อง");
+    }
+  });
+
+  it("keeps to the given range", () => {
+    const schema = businessDate({ maxFutureDays: 366, maxPastDays: 365 });
+    expect(schema.safeParse("2027-12-25").success).toBe(true);
+    expect(message(schema.safeParse("2027-12-26"))).toBe("วันที่ล่วงหน้าได้ไม่เกิน 366 วัน");
+    expect(schema.safeParse("2025-12-24").success).toBe(true);
+    expect(message(schema.safeParse("2025-12-23"))).toBe("วันที่ย้อนหลังเกินกำหนด");
+    expect(message(businessDate().safeParse("1999-12-31"))).toBe("วันที่ย้อนหลังเกินกำหนด");
+  });
+});

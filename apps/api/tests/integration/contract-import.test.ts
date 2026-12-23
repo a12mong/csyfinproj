@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
-import { generateToken, makeRequest } from "../helpers";
+import { TEST_API_URL, generateToken, makeRequest } from "../helpers";
 import { buildTemplate } from "../../src/modules/contract-import/template";
 import { CONTRACT_COLUMNS, OVERRIDE_COLUMNS, PAYMENT_COLUMNS, SHEETS } from "../../src/modules/contract-import/columns";
 import { idCardChecksumOk } from "../../src/modules/contract-import/values";
 
 // Every person, card and vehicle number below is made up.
 type Row = Record<string, string | number | Date | null>;
-const API = "http://localhost:4000/api/v1";
+const API = `${TEST_API_URL}/api/v1`;
 
 /** Fill the real template, the way the shop would. */
 async function workbook(contracts: Row[], payments: Row[] = [], overrides: Row[] = []): Promise<Buffer> {

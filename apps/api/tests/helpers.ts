@@ -3,12 +3,16 @@ import type { AuthPayload } from "../src/middleware/auth";
 
 const JWT_SECRET = process.env.JWT_SECRET ?? "change-me";
 
+/** Where the API under test runs */
+export const TEST_API_URL = process.env.TEST_API_URL ?? "http://localhost:4000";
+
 export function generateToken(payload: Omit<AuthPayload, "sub"> & { sub?: string }, userId?: string): string {
   return jwt.sign(
     {
       sub: userId || "test-user-id",
       email: payload.email,
       role: payload.role,
+      ...(payload.tv !== undefined && { tv: payload.tv }),
     },
     JWT_SECRET,
     { expiresIn: "8h" }
@@ -25,7 +29,6 @@ export async function makeRequest(
   token?: string,
   body?: unknown
 ): Promise<Response> {
-  const baseUrl = "http://localhost:4000";
   const headers: HeadersInit = {
     "Content-Type": "application/json",
   };
@@ -43,9 +46,46 @@ export async function makeRequest(
     init.body = JSON.stringify(body);
   }
 
-  return fetch(`${baseUrl}${path}`, init);
+  return fetch(`${TEST_API_URL}${path}`, init);
 }
 
 export async function jsonResponse<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
+}
+
+/** Run `fn` n times at the same moment. */
+export function parallel<T>(n: number, fn: (index: number) => Promise<T>): Promise<T[]> {
+  return Promise.all(Array.from({ length: n }, (_, i) => fn(i)));
+}
+
+/** Today in Thailand, YYYY-MM-DD */
+export function todayIso(): string {
+  return new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+}
+
+// 1x1 PNG
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64"
+);
+
+/**
+ * POST /payments as the payment screen sends it (multipart). Paid today in cash
+ * unless `fields` says otherwise; `slip: true` attaches a small picture.
+ */
+export function postPayment(
+  token: string,
+  fields: Record<string, string | number | undefined>,
+  options: { slip?: boolean } = {}
+): Promise<Response> {
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ payment_date: todayIso(), payment_channel: "cash", ...fields })) {
+    if (value !== undefined) form.append(key, String(value));
+  }
+  if (options.slip) form.append("slip_image", new Blob([PNG], { type: "image/png" }), "slip.png");
+  return fetch(`${TEST_API_URL}/api/v1/payments`, {
+    method: "POST",
+    headers: createAuthHeader(token),
+    body: form,
+  });
 }
