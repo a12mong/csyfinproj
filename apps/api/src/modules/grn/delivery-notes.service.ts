@@ -15,6 +15,7 @@ import { parseDocumentText } from "./document-parser.js";
 import { readDocumentPhoto } from "./document-reader.js";
 import type {
   CreateDeliveryNoteInput,
+  ReplaceDeliveryNoteInput,
   DeliveryNoteItemInput,
   ListDeliveryNotesInput,
   UpdateDeliveryNoteInput,
@@ -628,13 +629,18 @@ export async function createDeliveryNote(input: CreateDeliveryNoteInput, userId:
 }
 
 /** Replace the contents of a note that has not been verified yet. */
-export async function replaceDeliveryNote(id: string, input: CreateDeliveryNoteInput, userId: string) {
+export async function replaceDeliveryNote(id: string, input: ReplaceDeliveryNoteInput, userId: string) {
   const { items, header } = prepareNote(input);
 
   await prisma.$transaction(async (tx) => {
     // Updating first takes the row lock, so a verify at the same time waits
     const claimed = await tx.deliveryNote.updateMany({
-      where: { id, status: "pending", stockPosted: false },
+      where: {
+        id,
+        status: "pending",
+        stockPosted: false,
+        ...(input.expected_updated_at && { updatedAt: new Date(input.expected_updated_at) }),
+      },
       data: {
         ...header,
         ...(input.note_number && { noteNumber: input.note_number }),
@@ -645,7 +651,12 @@ export async function replaceDeliveryNote(id: string, input: CreateDeliveryNoteI
     if (claimed.count !== 1) {
       const note = await tx.deliveryNote.findUnique({ where: { id } });
       if (!note) throw httpError(404, "ไม่พบใบรับสินค้า");
-      throw httpError(409, "แก้ไขได้เฉพาะใบรับที่ยังไม่ได้รับของเข้าสต็อก");
+      throw httpError(
+        409,
+        note.status === "pending" && !note.stockPosted
+          ? "ใบรับสินค้านี้ถูกแก้ไขหลังจากที่คุณเปิด กรุณาเปิดใหม่แล้วตรวจอีกครั้ง"
+          : "แก้ไขได้เฉพาะใบรับที่ยังไม่ได้รับของเข้าสต็อก"
+      );
     }
 
     await assertNotReceivedBefore(tx, input, items, id);
@@ -826,6 +837,7 @@ export async function lookupItems(query: {
         name: stock?.name ?? last?.description ?? null,
         item_type: stock?.type ?? null,
         stock_qty: stock?.stockQty ?? null,
+        active: stock?.active ?? null,
         selling_price: stock ? stock.price.toNumber() : null,
         last_list_price: num(last?.listPrice),
         last_price_includes_vat: last?.deliveryNote.pricesIncludeVat ?? false,

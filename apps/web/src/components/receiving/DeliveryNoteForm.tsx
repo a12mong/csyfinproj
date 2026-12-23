@@ -11,6 +11,7 @@ import {
   DeliveryNoteDetailApi,
   DocumentType,
   KnownBike,
+  KnownPart,
   LookupApi,
   PartRow,
   ReadDocumentApi,
@@ -59,6 +60,9 @@ function Field({
     </label>
   );
 }
+
+/** The goods will be added to a stock item that sales can't pick */
+const isSwitchedOff = (part: KnownPart | null) => part !== null && "active" in part && part.active === false;
 
 // ─── Header state ─────────────────────────────────────────────────────────────
 
@@ -730,7 +734,11 @@ export default function DeliveryNoteForm({ note }: Props) {
     try {
       const res = await apiFetch<{ data: { id: string } }>(
         note ? `/delivery-notes/${note.id}` : "/delivery-notes",
-        { method: note ? "PUT" : "POST", body: JSON.stringify(payload) }
+        {
+          method: note ? "PUT" : "POST",
+          // The stamp makes the API refuse it when someone else edited the note meanwhile
+          body: JSON.stringify(note ? { ...payload, expected_updated_at: note.updated_at } : payload),
+        }
       );
       toastSuccess(receiveNow ? "รับเข้าสต็อกเรียบร้อยแล้ว" : "บันทึกใบรับสินค้าแล้ว");
       router.push(`/receiving/${res.data.id}`);
@@ -1231,6 +1239,11 @@ export default function DeliveryNoteForm({ note }: Props) {
                               {m.item_type === "part" ? "อะไหล่" : "อุปกรณ์"} เหลือ {m.stock_qty})
                             </label>
                           ))}
+                        {isSwitchedOff(part.known) && (
+                          <span className="block text-xs text-amber-700 mt-1">
+                            สินค้านี้ปิดการขายอยู่ รับเข้าได้แต่จะไม่แสดงในหน้าขาย
+                          </span>
+                        )}
                       </td>
                       <td className="pb-2 pr-2">
                         <select
