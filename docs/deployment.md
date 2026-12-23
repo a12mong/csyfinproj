@@ -92,7 +92,7 @@ push ขึ้น `main` หรือกด **Actions → Build & Deploy → Run
 
 1. build image `csyfinproj-api` / `csyfinproj-web` แล้ว push ขึ้น GHCR (tag `latest` + commit SHA)
 2. scp `deploy/docker-compose.yml` + `Caddyfile` ไป `/opt/csyfinproj`
-3. ssh เข้าไป: login GHCR → เขียน `IMAGE_TAG=<sha>` ลง `.env` → `docker compose pull` → start db → `prisma db push` → `up -d`
+3. ssh เข้าไป: login GHCR → เขียน `IMAGE_TAG=<sha>` ลง `.env` → `docker compose pull` → start db → `node prisma/deploy-db.mjs` (ใช้ migration กับ DB แล้วเช็คว่าตรงกับ schema) → `up -d`
 
 ### 7. Seed ข้อมูลเริ่มต้น (ครั้งแรกเท่านั้น)
 
@@ -108,14 +108,23 @@ DATABASE_URL="mysql://csyfin:<MYSQL_PASSWORD>@127.0.0.1:3307/csyfinproj" \
 
 หลังระบบขึ้นแล้ว ตั้งค่า webhook ใน LINE Developers Console เป็น `https://<domain>/api/v1/webhooks/line` (ดูได้จากหน้า settings ของระบบ ซึ่งอ่านจาก `PUBLIC_API_URL`)
 
-## เรื่อง Database schema: `db push` ไม่ใช่ `migrate deploy`
+## เรื่อง Database schema: ใช้ migration (`prisma migrate deploy`)
 
-โปรเจกต์นี้ใช้ **`prisma db push`** เป็น convention (โฟลเดอร์ `prisma/migrations` มี drift กับ DB dev แล้ว) CI จึง sync schema ด้วย `db push` เช่นกัน โดย**ไม่ใส่** `--accept-data-loss`:
+ตั้งแต่ 23 ธ.ค. 2026 โปรเจกต์นี้กลับมาใช้ migration จริง ตอน deploy workflow จะรัน `node prisma/deploy-db.mjs` ในคอนเทนเนอร์ api ซึ่งทำ 3 อย่าง:
 
-- การเปลี่ยน schema แบบปกติ (เพิ่มตาราง/คอลัมน์) → ผ่านอัตโนมัติ
-- การเปลี่ยนแบบทำลายข้อมูล (ลบ/เปลี่ยนชนิดคอลัมน์) → step นี้ **fail และระบบเวอร์ชันเก่ายังรันต่อ** — ตั้งใจให้เป็นแบบนั้น ให้เข้าไปจัดการเอง เช่น backup แล้วรัน `docker compose run --rm api npx prisma db push --skip-generate --accept-data-loss` บน droplet
+1. **ครั้งแรกกับ DB เดิมที่เคยใช้ `db push`** (ยังไม่มี migration `*_baseline` ในตาราง `_prisma_migrations`): รัน `prisma db push` แบบเดิมหนึ่งครั้งให้ DB ตรงกับ schema แล้ว mark ทุก migration ว่าใช้แล้ว (`prisma migrate resolve --applied`) ไม่ต้องเข้าไปทำอะไรบน server เอง
+2. รัน `prisma migrate deploy` ใช้ migration ที่ยังค้าง
+3. เทียบ DB กับ `schema.prisma` (`prisma migrate diff --exit-code`) ถ้ายังไม่ตรง step นี้ **fail และระบบเวอร์ชันเก่ายังรันต่อ** มักแปลว่ามีคน merge การแก้ schema โดยไม่มีไฟล์ migration
 
-ระยะยาวถ้าอยากกลับมาใช้ migration จริง ให้ reconcile migrations ใหม่ (`prisma migrate diff` → สร้าง baseline) แล้วเปลี่ยนคำสั่งใน workflow เป็น `prisma migrate deploy`
+`--accept-data-loss` ใช้เฉพาะกับ `db push` ครั้งแรกบน dev เท่านั้น production ไม่ใส่ ถ้าการเปลี่ยนครั้งแรกนั้นทำให้ข้อมูลหาย step จะ fail และระบบเก่ายังรันต่อเหมือนเดิม
+
+### แก้ schema ต้องมีไฟล์ migration ใน PR เสมอ
+
+1. แก้ `apps/api/prisma/schema.prisma`
+2. รัน `pnpm db:migrate --name <ชื่อการเปลี่ยน>` กับ DB บนเครื่องตัวเอง จะได้โฟลเดอร์ใหม่ใน `apps/api/prisma/migrations/`
+3. commit ทั้ง schema และโฟลเดอร์ migration ในการเปลี่ยนเดียวกัน แล้วรีวิว SQL ใน PR (การลบคอลัมน์หรือเปลี่ยนชนิดจะเห็นตรงนี้)
+
+ถ้า DB บนเครื่องตัวเองเคยใช้ `pnpm db:push` มาก่อน ให้รัน `pnpm db:deploy` ครั้งหนึ่งก่อน (เปลี่ยน DB นั้นให้มีประวัติ migration แบบเดียวกับ server) แล้วเลิกใช้ `db:push` กับ DB ที่ใช้งานจริง
 
 ## คำสั่งดูแลระบบที่ใช้บ่อย (บน droplet, ใน `/opt/csyfinproj`)
 

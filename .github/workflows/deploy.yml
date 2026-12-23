@@ -118,12 +118,13 @@ jobs:
             docker compose pull
             docker compose up -d --wait db
 
-            # Sync schema (project convention: prisma db push, see docs).
-            # dev: disposable seed data → auto-accept destructive changes
-            # (Prisma also demands the flag for safe ones like new unique
-            # indexes). live: stay strict — a destructive change FAILS here,
-            # leaving the old version running; resolve it manually via tunnel.
-            docker compose run --rm api npx prisma db push --skip-generate \
+            # Apply prisma/migrations (prisma migrate deploy), then fail if the
+            # DB still differs from schema.prisma — the old version keeps
+            # running in that case. A DB that was only ever kept in sync with
+            # `db push` is switched over once by the script (db push, then the
+            # migrations are marked as applied). --accept-data-loss only
+            # applies to that one-time db push, and only on dev.
+            docker compose run --rm api node prisma/deploy-db.mjs \
               ${{ github.ref_name == 'main' && '' || '--accept-data-loss' }}
 
             docker compose up -d --remove-orphans --wait
