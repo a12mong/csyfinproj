@@ -533,6 +533,12 @@ export default function DeliveryNoteForm({ note }: Props) {
       return;
     }
 
+    if (receiveNow && readInfo && paperTotal === null) {
+      // The total is what reveals a line that could not be read at all
+      setError("พิมพ์ยอดรวมทั้งสิ้นบนกระดาษก่อน เพื่อเช็คว่าระบบอ่านรายการได้ครบ");
+      return;
+    }
+
     const mismatch = paperTotal !== null && !totalMatches;
     if (mismatch) {
       const ok = await confirm({

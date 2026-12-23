@@ -71,7 +71,7 @@ function cleanText(raw: string): string[] {
     .replace(/\u0E4D([\u0E48-\u0E4B]?)\u0E32/g, "$1\u0E33") // ํ + า → ำ
     .split("\n")
     .map((l) => l.replace(/[ \t\u00A0]+/g, " ").trim())
-    .filter(Boolean);
+    .filter((l) => l !== "" && l.length <= 400); // no line of an invoice is longer
 }
 
 // ─── Dates ────────────────────────────────────────────────────────────────────

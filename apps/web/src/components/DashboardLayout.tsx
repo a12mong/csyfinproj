@@ -163,7 +163,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
         {/* Page content */}
         <main className="flex-1 min-w-0 overflow-auto">
-          <div className="md:hidden flex items-center gap-3 px-4 py-3 bg-white border-b border-gray-200">
+          <div className="md:hidden print:hidden flex items-center gap-3 px-4 py-3 bg-white border-b border-gray-200">
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
