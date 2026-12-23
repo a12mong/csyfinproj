@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { requireAuth, requireRole, resolveUserPermissions } from "../../middleware/auth.js";
+import { sendError } from "../../lib/http-error.js";
 import { bulkUpdatePermissionsSchema } from "./permissions.schemas.js";
 import {
   getUserPermissions,
@@ -23,9 +24,8 @@ permissionsRouter.get("/me", requireAuth, async (req, res) => {
       canDelete: !!perms[`${page}.edit`],
     }));
     res.json({ data: { role: req.user!.role, permissions, actions: perms } });
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -38,9 +38,8 @@ permissionsRouter.get(
     try {
       const result = await getUserPermissions(req.params["userId"] as string);
       res.json({ data: result });
-    } catch (err: unknown) {
-      const e = err as { statusCode?: number; message?: string };
-      res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    } catch (err) {
+      sendError(res, err);
     }
   }
 );
@@ -63,9 +62,8 @@ permissionsRouter.put(
         parsed.data
       );
       res.json({ data: result });
-    } catch (err: unknown) {
-      const e = err as { statusCode?: number; message?: string };
-      res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    } catch (err) {
+      sendError(res, err);
     }
   }
 );

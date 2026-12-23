@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import { httpError } from "../../lib/http-error.js";
 import type { PermissionPage } from "@prisma/client";
 
 export const PAGES: PermissionPage[] = [
@@ -145,6 +146,8 @@ export async function createRole(input: { name: string; parent_id?: string | nul
     if (!parent) {
       throw Object.assign(new Error("ไม่พบ role แม่"), { statusCode: 404 });
     }
+    // Everything under a system role has every right, whatever is ticked for it
+    if (parent.isSystem) throw httpError(400, `สร้างบทบาทย่อยใต้ ${parent.name} ไม่ได้`);
     const parentDepth = await roleDepth(parent.id);
     if (parentDepth >= MAX_TREE_DEPTH) {
       throw Object.assign(
@@ -159,13 +162,14 @@ export async function createRole(input: { name: string; parent_id?: string | nul
       data: { name, parentId: input.parent_id ?? null },
     });
     return role;
-  } catch (err: unknown) {
-    const e = err as { code?: string };
-    if (e.code === "P2002") {
-      throw Object.assign(new Error(`มี role ชื่อ "${name}" อยู่แล้ว`), { statusCode: 409 });
-    }
-    throw err;
+  } catch (err) {
+    throw nameTaken(err, name);
   }
+}
+
+/** The error to throw when saving a role fails: a name already in use gets its own message. */
+function nameTaken(err: unknown, name: string): unknown {
+  return (err as { code?: string }).code === "P2002" ? httpError(409, `มี role ชื่อ "${name}" อยู่แล้ว`) : err;
 }
 
 export async function updateRole(id: string, input: { name?: string }) {
@@ -174,10 +178,12 @@ export async function updateRole(id: string, input: { name?: string }) {
   if (role.isSystem) {
     throw Object.assign(new Error("แก้ไข role ระบบไม่ได้"), { statusCode: 422 });
   }
-  const updated = await prisma.role.update({
-    where: { id },
-    data: { ...(input.name ? { name: input.name.trim() } : {}) },
-  });
+  const name = input.name?.trim();
+  const updated = await prisma.role
+    .update({ where: { id }, data: { ...(name && { name }) } })
+    .catch((err: unknown) => {
+      throw nameTaken(err, name ?? "");
+    });
   invalidatePermissionCache();
   return updated;
 }

@@ -21,15 +21,16 @@ function locale(): string {
   return config.dateFormat === "gregorian" ? "th-TH-u-ca-gregory" : "th-TH";
 }
 
-/** ฿1,234.56 — decimal places follow the system setting */
+/** ฿1,234 or ฿1,234.50 — satang always show when there are any, whatever the system setting */
 export function formatPrice(n: number | string | null | undefined): string {
   if (n == null || n === "" || isNaN(Number(n))) return "—";
+  const amount = round2(Number(n));
   return new Intl.NumberFormat("th-TH", {
     style: "currency",
     currency: "THB",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: config.decimalPlaces,
-  }).format(Number(n));
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
 }
 
 /** 20 ก.ค. 2569 (แบบย่อ) */
@@ -61,6 +62,26 @@ export function formatDateTime(d: string | Date | null | undefined): string {
   });
 }
 
+/** Calendar day of a date-only API value (or of a Date), YYYY-MM-DD */
+function dayOf(d: string | Date): string {
+  return (typeof d === "string" ? d : d.toISOString()).slice(0, 10);
+}
+
+/**
+ * Label of an installment as of `today` (YYYY-MM-DD, default today). "Overdue"
+ * is never stored, so it is worked out from the due date; due today is not overdue.
+ */
+export function installmentLabel(
+  inst: { status: string; dueDate: string | Date },
+  today: string = todayLocalISO()
+): string {
+  if (inst.status === "paid") return TH.installmentStatus.paid!;
+  const due = dayOf(inst.dueDate);
+  if (due < today) return TH.installmentStatus.overdue!;
+  if (due === today) return "ครบกำหนดวันนี้";
+  return TH.installmentStatus[inst.status === "partially_paid" ? "partially_paid" : "pending"]!;
+}
+
 /**
  * Contextual label for an installment: a partially paid installment whose due
  * date is still in the future is an ADVANCE payment (ชำระล่วงหน้า), not a
@@ -71,7 +92,7 @@ export function installmentStatusLabel(
   dueDate?: string | Date | null
 ): string {
   if (status === "partially_paid" && dueDate) {
-    return new Date(dueDate).getTime() > Date.now()
+    return isAdvancePartial(status, dueDate)
       ? "ชำระล่วงหน้าบางส่วน"
       : "ค้างชำระบางส่วน";
   }
@@ -83,11 +104,7 @@ export function isAdvancePartial(
   status: string,
   dueDate?: string | Date | null
 ): boolean {
-  return (
-    status === "partially_paid" &&
-    !!dueDate &&
-    new Date(dueDate).getTime() > Date.now()
-  );
+  return status === "partially_paid" && !!dueDate && dayOf(dueDate) >= todayLocalISO();
 }
 
 // ─── Thai labels for enums used across the app ────────────────────────────────
@@ -106,7 +123,7 @@ export const TH = {
     cancelled: "ยกเลิก",
   } as Record<string, string>,
   installmentStatus: {
-    pending: "ค้างชำระ",
+    pending: "รอชำระ",
     paid: "ชำระแล้ว",
     overdue: "เกินกำหนด",
     partially_paid: "ชำระบางส่วน",

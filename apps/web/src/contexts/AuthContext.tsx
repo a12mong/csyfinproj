@@ -69,13 +69,14 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 interface MeResponse {
   data: {
-    role: string;
+    role: User["role"];
     permissions: Array<{ page: PermissionPage } & PagePermission>;
     actions: ActionsMap;
   };
 }
 
 async function loadPermissions(): Promise<{
+  role: User["role"];
   permissions: PermissionsMap;
   actions: ActionsMap;
 } | null> {
@@ -90,9 +91,29 @@ async function loadPermissions(): Promise<{
         canDelete: entry.canDelete,
       };
     }
-    return { permissions: map, actions: res.data.actions ?? {} };
+    return { role: res.data.role, permissions: map, actions: res.data.actions ?? {} };
   } catch {
     return null;
+  }
+}
+
+/**
+ * The user with today's role: the stored copy keeps the role from sign-in, and
+ * someone who is no longer admin must not see admin buttons.
+ */
+function withRole(user: User, role: User["role"]): User {
+  if (user.role === role) return user;
+  const fresh = { ...user, role };
+  setUser(fresh);
+  return fresh;
+}
+
+/** Pages cache figures here; the next user on this computer must not see them. */
+function clearPageCaches() {
+  try {
+    sessionStorage.clear();
+  } catch {
+    // storage unavailable (private mode): nothing was cached either
   }
 }
 
@@ -113,7 +134,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loadFormatSettings();
       loadPermissions().then((result) => {
         if (result !== null) {
-          setState({ user, isLoading: false, ...result });
+          const { role, permissions, actions } = result;
+          setState({ user: withRole(user, role), isLoading: false, permissions, actions });
         } else {
           // Cookie expired or invalid — clear stored user
           removeUser();
@@ -126,12 +148,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   function login(user: User) {
+    clearPageCaches();
     setUser(user);
     loadFormatSettings();
     // Keep isLoading true while fetching permissions to avoid permission flash
     setState({ user, isLoading: true, permissions: null, actions: null });
     loadPermissions().then((result) => {
-      setState({ user, isLoading: false, permissions: null, actions: null, ...result });
+      setState({
+        user: result ? withRole(user, result.role) : user,
+        isLoading: false,
+        permissions: result?.permissions ?? null,
+        actions: result?.actions ?? null,
+      });
     });
   }
 
@@ -139,6 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Clear the HttpOnly cookie server-side
     apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
     removeUser();
+    clearPageCaches();
     setState({ user: null, isLoading: false, permissions: null, actions: null });
   }
 

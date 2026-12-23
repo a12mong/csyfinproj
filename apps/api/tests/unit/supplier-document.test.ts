@@ -112,9 +112,35 @@ describe("Supplier document maths", () => {
     };
     expect(check({ subtotal: 1041.6, vat: 72.91, total: 1114.5 }).inconsistent).toBe(true);
     expect(check({ subtotal: 1041.5 })).toEqual({ inconsistent: false, differs: true });
-    expect(check({ total: 1114.5 })).toEqual({ inconsistent: false, differs: true });
+    expect(check({ total: 1110 })).toEqual({ inconsistent: false, differs: true });
     expect(check({ vat: 80 })).toEqual({ inconsistent: false, differs: true });
     expect(check({ total: 1114.51 })).toEqual({ inconsistent: false, differs: false });
+  });
+
+  it("puts a rounding gap on the VAT when only one total was typed", () => {
+    const parts = priceDocument({ lines: [{ price: 100.05, quantity: 1 }], ...beforeVat, paper: { total: 107.06 } });
+    expect(parts).toMatchObject({ totals: { subtotal: 100.05, vat: 7.01, total: 107.06 }, differs: false });
+    // Calculated 875.91 + 61.31
+    const typed = priceDocument({ lines: [{ price: 937.22, quantity: 1 }], ...withVat, paper: { subtotal: 875.9 } });
+    expect(typed).toMatchObject({ totals: { subtotal: 875.9, vat: 61.32, total: 937.22 }, differs: false });
+
+    // More than a baht is no rounding
+    const far = priceDocument({ lines: [{ price: 100, quantity: 1 }], ...beforeVat, paper: { total: 108.01 } });
+    expect(far.differs).toBe(true);
+    // Without VAT there is none to round
+    const noVat = { vatRate: 0, includesVat: false };
+    const total = priceDocument({ lines: [{ price: 100, quantity: 1 }], ...noVat, paper: { total: 100.5 } });
+    expect(total).toMatchObject({ totals: { subtotal: 100.5, vat: 0, total: 100.5 }, differs: true });
+  });
+
+  it("gives lines their own VAT when the paper is for other goods", () => {
+    const { lines, totals } = priceDocument({
+      lines: [{ price: 100, quantity: 1 }],
+      ...beforeVat,
+      paper: { subtotal: 200, vat: 14, total: 214 },
+    });
+    expect(lines[0]).toMatchObject({ amount: 100, vat: 7, total: 107 });
+    expect(totals).toEqual({ subtotal: 200, vat: 14, total: 214 });
   });
 
   it("shares VAT over lines to the last satang", () => {

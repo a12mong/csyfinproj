@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, useCallback, FormEvent, Suspense } from "react";
+import { useEffect, useRef, useState, useCallback, FormEvent, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { useSummaryShown } from "@/lib/useSummaryShown";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
@@ -18,6 +19,7 @@ import type {
   PaginatedResponse,
   FinancialInstitution,
 } from "@csyfinproj/shared";
+import { loadError } from "../payments/helpers";
 
 const STATUS_OPTIONS = [
   { value: "", label: "ทุกสถานะ" },
@@ -104,6 +106,8 @@ function StepIndicator({ current }: { current: number }) {
   );
 }
 
+const customersError = (err: unknown) => loadError(err, "ข้อมูลลูกค้า", "ดูลูกค้า");
+
 // ─── Step 1 — Customer ────────────────────────────────────────────────────────
 
 function StepCustomer({
@@ -116,6 +120,7 @@ function StepCustomer({
   const [search, setSearch] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchCustomers = useCallback(async (q: string) => {
     setLoading(true);
@@ -124,8 +129,10 @@ function StepCustomer({
       if (q) params.set("search", q);
       const res = await apiFetch<PaginatedResponse<Customer>>(`/customers?${params}`);
       setCustomers(res.data);
-    } catch {
+      setError(null);
+    } catch (err) {
       setCustomers([]);
+      setError(customersError(err));
     } finally {
       setLoading(false);
     }
@@ -151,6 +158,8 @@ function StepCustomer({
           Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-12 bg-gray-100 rounded-lg animate-pulse" />
           ))
+        ) : error ? (
+          <p role="alert" className="text-sm text-red-600 py-4 text-center">{error}</p>
         ) : customers.length === 0 ? (
           <p className="text-sm text-gray-400 py-4 text-center">ไม่พบลูกค้า</p>
         ) : (
@@ -194,6 +203,7 @@ function StepMotorcycle({
   const [search, setSearch] = useState("");
   const [motorcycles, setMotorcycles] = useState<Motorcycle[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchMotos = useCallback(async (q: string) => {
     setLoading(true);
@@ -202,8 +212,10 @@ function StepMotorcycle({
       if (q) params.set("search", q);
       const res = await apiFetch<PaginatedResponse<Motorcycle>>(`/motorcycles?${params}`);
       setMotorcycles(res.data);
-    } catch {
+      setError(null);
+    } catch (err) {
       setMotorcycles([]);
+      setError(loadError(err, "ข้อมูลรถ", "ดูคลังสินค้า"));
     } finally {
       setLoading(false);
     }
@@ -229,6 +241,8 @@ function StepMotorcycle({
           Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-14 bg-gray-100 rounded-lg animate-pulse" />
           ))
+        ) : error ? (
+          <p role="alert" className="text-sm text-red-600 py-4 text-center">{error}</p>
         ) : motorcycles.length === 0 ? (
           <p className="text-sm text-gray-400 py-4 text-center">ไม่มีรถจักรยานยนต์ในสต็อก</p>
         ) : (
@@ -267,6 +281,13 @@ function StepMotorcycle({
 // ─── Step 3 — Pricing ─────────────────────────────────────────────────────────
 
 type PaymentMethod = "cash" | "installment" | "finance_company";
+type BillingOption = "pay_separately" | "included_in_finance" | "free_gift";
+
+const BILLING_LABELS: Record<BillingOption, string> = {
+  pay_separately: "จ่ายแยก",
+  included_in_finance: "รวมในยอดจัด",
+  free_gift: "แถมฟรี",
+};
 
 interface PricingForm {
   payment_method: PaymentMethod;
@@ -279,6 +300,26 @@ interface PricingForm {
   financial_institution_id?: string;
   finance_reference_number?: string;
 }
+
+/** The figures behind the price step, the summary and the final question. */
+function pricingFigures(form: PricingForm) {
+  const total = parseFloat(form.total_price) || 0;
+  const discount = parseFloat(form.discount_amount) || 0;
+  const net = Math.max(0, round2(total - discount));
+  // Cash is paid in full: there is no down payment to choose
+  const down = form.payment_method === "cash" ? net : parseFloat(form.down_payment) || 0;
+  return {
+    total,
+    discount,
+    net,
+    down,
+    financed: Math.max(0, round2(net - down)),
+    // Nothing to compare with while the price is still being typed
+    downTooHigh: net > 0 && down > net,
+  };
+}
+
+const defaultDownPayment = (price: unknown) => String(Math.round(toNum(price) * 0.25));
 
 function StepPricing({
   motorcycle,
@@ -302,6 +343,7 @@ function StepPricing({
   const [buyerSearch, setBuyerSearch] = useState("");
   const [buyerCandidates, setBuyerCandidates] = useState<Customer[]>([]);
   const [buyerLoading, setBuyerLoading] = useState(false);
+  const [buyerLoadError, setBuyerLoadError] = useState<string | null>(null);
   const [institutions, setInstitutions] = useState<FinancialInstitution[]>([]);
 
   useEffect(() => {
@@ -315,12 +357,15 @@ function StepPricing({
 
   const isCash = form.payment_method === "cash";
   const requiresBuyer = invoiceCustomer?.type === "finance";
-  const totalPrice = parseFloat(form.total_price) || 0;
-  const discountAmount = parseFloat(form.discount_amount) || 0;
-  const downPayment = parseFloat(form.down_payment) || 0;
-  const effectiveTotalPrice = totalPrice > 0 ? totalPrice : Number(motorcycle.sellingPrice);
-  const netPrice = Math.max(0, effectiveTotalPrice - discountAmount);
-  const financeAmount = Math.max(0, netPrice - downPayment);
+  const {
+    total: totalPrice,
+    discount: discountAmount,
+    net: netPrice,
+    down: downPayment,
+    financed: financeAmount,
+    downTooHigh,
+  } = pricingFigures(form);
+  const downError = downTooHigh ? "เงินดาวน์ต้องไม่เกินราคาหลังหักส่วนลด" : errors.down_payment;
 
   // Pre-fill finance company name if invoice customer is type finance
   useEffect(() => {
@@ -344,8 +389,10 @@ function StepPricing({
       if (q) params.set("search", q);
       const res = await apiFetch<PaginatedResponse<Customer>>(`/customers?${params}`);
       setBuyerCandidates(res.data);
-    } catch {
+      setBuyerLoadError(null);
+    } catch (err) {
       setBuyerCandidates([]);
+      setBuyerLoadError(customersError(err));
     } finally {
       setBuyerLoading(false);
     }
@@ -383,18 +430,16 @@ function StepPricing({
             <button
               key={method}
               type="button"
-              onClick={() => {
-                const isCashVal = method === "cash";
-                const totalPriceVal = parseFloat(form.total_price) || Number(motorcycle.sellingPrice);
-                const nextDown = isCashVal
-                  ? String(totalPriceVal)
-                  : String(Math.round(totalPriceVal * 0.25));
+              onClick={() =>
                 onChange({
                   ...form,
                   payment_method: method,
-                  down_payment: nextDown,
-                });
-              }}
+                  down_payment:
+                    isCash && method !== "cash"
+                      ? defaultDownPayment(totalPrice || motorcycle.sellingPrice)
+                      : form.down_payment,
+                })
+              }
               className={`flex-1 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
                 form.payment_method === method
                   ? "border-primary-500 bg-primary-50 text-primary-700"
@@ -460,6 +505,8 @@ function StepPricing({
               Array.from({ length: 3 }).map((_, i) => (
                 <div key={i} className="h-12 bg-amber-100 rounded-lg animate-pulse" />
               ))
+            ) : buyerLoadError ? (
+              <p role="alert" className="text-sm text-red-600 py-3 text-center">{buyerLoadError}</p>
             ) : buyerCandidates.length === 0 ? (
               <p className="text-sm text-amber-700 py-3 text-center">
                 ไม่พบลูกค้าบุคคลทั่วไป
@@ -570,6 +617,9 @@ function StepPricing({
                 placeholder="0"
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
               />
+              {errors.commission_amount && (
+                <p className="mt-1 text-xs text-red-600">{errors.commission_amount}</p>
+              )}
             </div>
           </div>
         </div>
@@ -585,24 +635,7 @@ function StepPricing({
             type="number"
             min={1}
             value={form.total_price}
-            onChange={(e) => {
-              const val = e.target.value;
-              const numericVal = parseFloat(val) || 0;
-              let nextDown = form.down_payment;
-              if (form.payment_method === "cash") {
-                nextDown = val;
-              } else {
-                const currentDown = parseFloat(form.down_payment) || 0;
-                if (currentDown > numericVal) {
-                  nextDown = val;
-                }
-              }
-              onChange({
-                ...form,
-                total_price: val,
-                down_payment: nextDown,
-              });
-            }}
+            onChange={(e) => set("total_price", e.target.value)}
             placeholder={String(motorcycle.sellingPrice)}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
           />
@@ -610,38 +643,22 @@ function StepPricing({
             <p className="mt-1 text-xs text-red-600">{errors.total_price}</p>
           )}
         </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            เงินดาวน์ (บาท)
-          </label>
-          <input
-            type="number"
-            min={0}
-            value={form.down_payment}
-            disabled={isCash}
-            onChange={(e) => {
-              const val = e.target.value;
-              const numericVal = parseFloat(val) || 0;
-              const currentTotal = parseFloat(form.total_price) || 0;
-              let nextTotal = form.total_price;
-              
-              if (numericVal > currentTotal) {
-                nextTotal = val;
-              }
-              
-              onChange({
-                ...form,
-                down_payment: val,
-                total_price: nextTotal,
-              });
-            }}
-            placeholder="0"
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:bg-gray-100 disabled:text-gray-500"
-          />
-          {errors.down_payment && (
-            <p className="mt-1 text-xs text-red-600">{errors.down_payment}</p>
-          )}
-        </div>
+        {!isCash && (
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              เงินดาวน์ (บาท)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={form.down_payment}
+              onChange={(e) => set("down_payment", e.target.value)}
+              placeholder="0"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            />
+            {downError && <p className="mt-1 text-xs text-red-600">{downError}</p>}
+          </div>
+        )}
       </div>
 
       {/* Discount */}
@@ -663,9 +680,9 @@ function StepPricing({
           )}
         </div>
         <div className="flex items-end">
-          {discountAmount > 0 && (
+          {(isCash || discountAmount > 0) && (
             <div className="w-full rounded-md bg-green-50 border border-green-200 px-3 py-2 text-sm flex justify-between">
-              <span className="text-green-700">ราคาหลังหักส่วนลด</span>
+              <span className="text-green-700">{isCash ? "ยอดที่ลูกค้าต้องจ่าย" : "ราคาหลังหักส่วนลด"}</span>
               <span className="font-semibold text-green-800">{formatPrice(netPrice)}</span>
             </div>
           )}
@@ -687,7 +704,7 @@ function StepPricing({
             min={0}
             max={netPrice}
             step={100}
-            value={downPayment}
+            value={Math.min(downPayment, netPrice)}
             onChange={(e) => set("down_payment", e.target.value)}
             className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600"
           />
@@ -728,6 +745,7 @@ function StepPricing({
 function StepAddons({
   addons,
   loading,
+  error,
   selected,
   onToggle,
   billingOptions,
@@ -736,10 +754,11 @@ function StepAddons({
 }: {
   addons: Addon[];
   loading: boolean;
+  error: string | null;
   selected: string[];
   onToggle: (id: string) => void;
-  billingOptions: Record<string, "pay_separately" | "included_in_finance" | "free_gift">;
-  onChangeBillingOption: (id: string, option: "pay_separately" | "included_in_finance" | "free_gift") => void;
+  billingOptions: Record<string, BillingOption>;
+  onChangeBillingOption: (id: string, option: BillingOption) => void;
   paymentMethod: string;
 }) {
   const totalAddonsPrice = round2(addons
@@ -767,6 +786,8 @@ function StepAddons({
         Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="h-12 bg-gray-100 rounded-lg animate-pulse mb-2" />
         ))
+      ) : error ? (
+        <p role="alert" className="text-sm text-red-600 py-4 text-center">{error}</p>
       ) : addons.length === 0 ? (
         <p className="text-sm text-gray-400 py-4 text-center">ไม่มีบริการเสริม</p>
       ) : (
@@ -892,6 +913,23 @@ function StepAddons({
 
 // ─── Step 5 — Confirm ─────────────────────────────────────────────────────────
 
+function chosenAddons(addons: Addon[], ids: string[], options: Record<string, BillingOption>) {
+  return addons
+    .filter((a) => ids.includes(a.id))
+    .map((a) => ({ ...a, option: options[a.id] ?? ("pay_separately" as BillingOption) }));
+}
+
+/** What the customer hands over on the day: the price or down payment, and add-ons paid separately */
+function collectToday(
+  pricing: PricingForm,
+  addons: Addon[],
+  ids: string[],
+  options: Record<string, BillingOption>
+): number {
+  const separately = chosenAddons(addons, ids, options).filter((a) => a.option === "pay_separately");
+  return round2(pricingFigures(pricing).down + sumMoney(separately, (a) => a.price));
+}
+
 function StepConfirm({
   invoiceCustomer,
   buyerCustomer,
@@ -907,19 +945,20 @@ function StepConfirm({
   pricing: PricingForm;
   addons: Addon[];
   addonIds: string[];
-  addonBillingOptions: Record<string, string>;
+  addonBillingOptions: Record<string, BillingOption>;
 }) {
-  const totalPrice = parseFloat(pricing.total_price) || 0;
-  const discountAmount = parseFloat(pricing.discount_amount) || 0;
-  const netPrice = Math.max(0, totalPrice - discountAmount);
-  const downPayment = parseFloat(pricing.down_payment) || 0;
-
-  const baseFinanceAmount = Math.max(0, netPrice - downPayment);
-  const addonsFinanceAmount = sumMoney(
-    addons.filter((a) => addonIds.includes(a.id) && (addonBillingOptions[a.id] || "pay_separately") === "included_in_finance"),
-    (a) => a.price
+  const {
+    total: totalPrice,
+    discount: discountAmount,
+    net: netPrice,
+    down: downPayment,
+    financed,
+  } = pricingFigures(pricing);
+  const isCash = pricing.payment_method === "cash";
+  const chosen = chosenAddons(addons, addonIds, addonBillingOptions);
+  const totalFinanceAmount = round2(
+    financed + sumMoney(chosen.filter((a) => a.option === "included_in_finance"), (a) => a.price)
   );
-  const totalFinanceAmount = round2(baseFinanceAmount + addonsFinanceAmount);
 
   return (
     <div>
@@ -990,11 +1029,13 @@ function StepConfirm({
               </div>
             </>
           )}
-          <div className="flex justify-between">
-            <span className="text-gray-500">เงินดาวน์</span>
-            <span className="font-medium">{formatPrice(downPayment)}</span>
-          </div>
-          {pricing.payment_method !== "cash" && totalFinanceAmount > 0 && (
+          {!isCash && (
+            <div className="flex justify-between">
+              <span className="text-gray-500">เงินดาวน์</span>
+              <span className="font-medium">{formatPrice(downPayment)}</span>
+            </div>
+          )}
+          {!isCash && totalFinanceAmount > 0 && (
             <div className="flex justify-between">
               <span className="text-gray-500">ยอดจัดไฟแนนซ์</span>
               <span className="font-medium">{formatPrice(totalFinanceAmount)}</span>
@@ -1020,18 +1061,37 @@ function StepConfirm({
               )}
             </>
           )}
-          {addonIds.length > 0 && (
-            <div className="flex justify-between">
-              <span className="text-gray-500">บริการเสริม</span>
-              <span className="font-medium">{addonIds.length} รายการ</span>
-            </div>
-          )}
           {pricing.notes && (
             <div className="flex justify-between">
               <span className="text-gray-500">หมายเหตุ</span>
               <span className="font-medium text-right max-w-[60%]">{pricing.notes}</span>
             </div>
           )}
+        </div>
+
+        {/* Add-ons */}
+        {chosen.length > 0 && (
+          <div className="px-4 py-3 space-y-1 text-sm">
+            <p className="text-xs text-gray-500">บริการเสริม {chosen.length} รายการ</p>
+            {chosen.map((a) => (
+              <div key={a.id} className="flex justify-between gap-3">
+                <span className="text-gray-700">
+                  {a.name} <span className="text-xs text-gray-500">({BILLING_LABELS[a.option]})</span>
+                </span>
+                <span className="font-medium shrink-0">
+                  {formatPrice(a.option === "free_gift" ? 0 : a.price)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Money to take from the customer */}
+        <div className="px-4 py-3 flex justify-between items-center text-sm bg-primary-50">
+          <span className="font-semibold text-gray-900">เก็บวันนี้</span>
+          <span className="text-base font-bold text-primary-700">
+            {formatPrice(collectToday(pricing, addons, addonIds, addonBillingOptions))}
+          </span>
         </div>
       </div>
     </div>
@@ -1065,9 +1125,10 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
   const [motorcycle, setMotorcycle] = useState<Motorcycle | null>(null);
   const [pricing, setPricing] = useState<PricingForm>(INITIAL_PRICING);
   const [addonIds, setAddonIds] = useState<string[]>([]);
-  const [addonBillingOptions, setAddonBillingOptions] = useState<Record<string, "pay_separately" | "included_in_finance" | "free_gift">>({});
+  const [addonBillingOptions, setAddonBillingOptions] = useState<Record<string, BillingOption>>({});
   const [addons, setAddons] = useState<Addon[]>([]);
   const [addonsLoading, setAddonsLoading] = useState(false);
+  const [addonsError, setAddonsError] = useState<string | null>(null);
   const [pricingErrors, setPricingErrors] = useState<Partial<PricingForm>>({});
   const [buyerCustomerError, setBuyerCustomerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -1079,7 +1140,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
     setAddonsLoading(true);
     apiFetch<{ data: Addon[] }>("/addons")
       .then((res) => setAddons(res.data.filter((a) => a.active)))
-      .catch(() => setAddons([]))
+      .catch((err) => setAddonsError(loadError(err, "สินค้าและบริการเสริม", "ดูคลังสินค้า")))
       .finally(() => setAddonsLoading(false));
   }, []);
 
@@ -1095,29 +1156,34 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
     }
   }, [prefilledCustomerId, customer]);
 
-  // Automatically pre-fill total price and cash down payment when motorcycle is selected
-  useEffect(() => {
-    if (motorcycle) {
-      setPricing((prev) => {
-        const priceStr = String(motorcycle.sellingPrice);
-        const numericPrice = Number(motorcycle.sellingPrice);
-        return {
-          ...prev,
-          total_price: priceStr,
-          down_payment:
-            prev.payment_method === "cash"
-              ? priceStr
-              : String(Math.round(numericPrice * 0.25)),
-        };
-      });
-    } else {
+  // Another bike brings its own price; the same one again keeps what was agreed
+  function selectMotorcycle(next: Motorcycle) {
+    if (next.id !== motorcycle?.id) {
       setPricing((prev) => ({
         ...prev,
-        total_price: "",
-        down_payment: "",
+        total_price: String(next.sellingPrice),
+        discount_amount: "",
+        down_payment: defaultDownPayment(next.sellingPrice),
       }));
+      setPricingErrors({});
     }
-  }, [motorcycle]);
+    setMotorcycle(next);
+  }
+
+  function changePricing(next: PricingForm) {
+    if (next.payment_method === "cash" && pricing.payment_method !== "cash") {
+      // Nothing is financed in a cash sale, so nothing can be billed with it
+      setAddonBillingOptions((prev) =>
+        Object.fromEntries(
+          Object.entries(prev).map(([id, option]) => [
+            id,
+            option === "included_in_finance" ? "pay_separately" : option,
+          ])
+        )
+      );
+    }
+    setPricing(next);
+  }
 
   function toggleAddon(id: string) {
     setAddonIds((prev) => {
@@ -1146,7 +1212,11 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
       errors.total_price = "กรุณากรอกราคารวมที่ถูกต้อง";
     }
     const downPayment = parseFloat(pricing.down_payment);
-    if (pricing.down_payment !== "" && (isNaN(downPayment) || downPayment < 0)) {
+    if (
+      pricing.payment_method !== "cash" &&
+      pricing.down_payment !== "" &&
+      (isNaN(downPayment) || downPayment < 0)
+    ) {
       errors.down_payment = "กรุณากรอกเงินดาวน์ที่ถูกต้อง";
     }
     const discountVal = parseFloat(pricing.discount_amount);
@@ -1190,10 +1260,11 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
     if (step !== 5 || !summaryShown || submitting) return;
     if (!customer || !motorcycle) return;
 
+    const { total, discount, net, down } = pricingFigures(pricing);
     const methodLabel = TH.paymentMethod[pricing.payment_method] ?? pricing.payment_method;
     const confirmed = await confirm({
       title: "ยืนยันการสร้างรายการขาย?",
-      text: `${customer.name} · ${motorcycle.brand} ${motorcycle.model} · ${methodLabel} · ยอดรวม ${formatPrice(parseFloat(pricing.total_price) || 0)}`,
+      text: `${customer.name} · ${motorcycle.brand} ${motorcycle.model} · ${methodLabel} · ราคาสุทธิ ${formatPrice(net)} · เก็บวันนี้ ${formatPrice(collectToday(pricing, addons, addonIds, addonBillingOptions))}`,
       confirmText: "ยืนยันสร้างรายการขาย",
       cancelText: "ยกเลิก",
       icon: "question",
@@ -1207,11 +1278,11 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
       const body: Record<string, unknown> = {
         invoice_customer_id: customer.id,
         motorcycle_id: motorcycle.id,
-        total_price: parseFloat(pricing.total_price),
-        discount_amount: parseFloat(pricing.discount_amount) || 0,
-        down_payment: parseFloat(pricing.down_payment) || 0,
+        total_price: total,
+        discount_amount: discount,
         payment_method: pricing.payment_method,
       };
+      if (pricing.payment_method !== "cash") body.down_payment = down;
       if (buyerCustomer) {
         body.buyer_customer_id = buyerCustomer.id;
       }
@@ -1253,7 +1324,9 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
   const canAdvance =
     (step === 1 && customer !== null) ||
     (step === 2 && motorcycle !== null) ||
-    (step === 3 && (!requiresBuyerCustomer || buyerCustomer !== null)) ||
+    (step === 3 &&
+      (!requiresBuyerCustomer || buyerCustomer !== null) &&
+      !pricingFigures(pricing).downTooHigh) ||
     step === 4;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
@@ -1314,7 +1387,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
             </div>
           )}
           <div className="px-4 py-3 flex justify-between">
-            <span className="text-gray-500">เงินดาวน์</span>
+            <span className="text-gray-500">{pricing.payment_method === "cash" ? "ยอดรับชำระ" : "เงินดาวน์"}</span>
             <span className="font-medium text-gray-900">{formatPrice(downPayment)}</span>
           </div>
           {pricing.payment_method !== "cash" && (
@@ -1350,12 +1423,12 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
       <StepIndicator current={step} />
 
       {step === 1 && <StepCustomer selected={customer} onSelect={setCustomer} />}
-      {step === 2 && <StepMotorcycle selected={motorcycle} onSelect={setMotorcycle} />}
+      {step === 2 && <StepMotorcycle selected={motorcycle} onSelect={selectMotorcycle} />}
       {step === 3 && motorcycle && (
         <StepPricing
           motorcycle={motorcycle}
           form={pricing}
-          onChange={setPricing}
+          onChange={changePricing}
           errors={pricingErrors}
           invoiceCustomer={customer}
           buyerCustomer={buyerCustomer}
@@ -1367,6 +1440,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
         <StepAddons
           addons={addons}
           loading={addonsLoading}
+          error={addonsError}
           selected={addonIds}
           onToggle={toggleAddon}
           billingOptions={addonBillingOptions}
@@ -1442,17 +1516,23 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
 
 // ─── Sales Page ───────────────────────────────────────────────────────────────
 
+type SaleRow = Sale & { customer: Pick<Customer, "id" | "name" | "phone">; motorcycle: Motorcycle };
+
 function SalesPageInner() {
+  const { hasAction } = useAuth();
+  const canEdit = hasAction("sales", "edit");
   const router = useRouter();
   const searchParams = useSearchParams();
   const openNew = searchParams.get("open") === "new";
   const prefilledCustomerId = searchParams.get("customer_id") ?? undefined;
 
-  const [sales, setSales] = useState<Sale[]>([]);
+  const [sales, setSales] = useState<SaleRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
   const [methodFilter, setMethodFilter] = useState("");
+  const [searchText, setSearchText] = useState("");
+  const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showNewModal, setShowNewModal] = useState(false);
@@ -1462,32 +1542,43 @@ function SalesPageInner() {
     if (openNew) setShowNewModal(true);
   }, [openNew]);
 
-  const fetchSales = useCallback(
-    async (currentPage: number, status: string, method: string) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams({
-          page: String(currentPage),
-          limit: String(PAGE_SIZE),
-        });
-        if (status) params.set("status", status);
-        if (method) params.set("payment_method", method);
-        const res = await apiFetch<PaginatedResponse<Sale>>(`/sales?${params}`);
-        setSales(res.data);
-        setTotal(res.total);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "ไม่สามารถโหลดรายการขายได้");
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
+  const latestRequest = useRef(0);
+  const fetchSales = useCallback(async () => {
+    const request = ++latestRequest.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+      if (statusFilter) params.set("status", statusFilter);
+      if (methodFilter) params.set("payment_method", methodFilter);
+      if (query) params.set("q", query);
+      const res = await apiFetch<PaginatedResponse<SaleRow>>(`/sales?${params}`);
+      // A slow answer to an earlier search must not replace a newer one
+      if (request !== latestRequest.current) return;
+      setSales(res.data);
+      setTotal(res.total);
+    } catch (err) {
+      if (request !== latestRequest.current) return;
+      setError(err instanceof Error ? err.message : "ไม่สามารถโหลดรายการขายได้");
+    } finally {
+      if (request === latestRequest.current) setLoading(false);
+    }
+  }, [page, statusFilter, methodFilter, query]);
 
   useEffect(() => {
-    fetchSales(page, statusFilter, methodFilter);
-  }, [page, statusFilter, methodFilter, fetchSales]);
+    fetchSales();
+  }, [fetchSales]);
+
+  // Search once typing pauses
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = searchText.trim();
+      if (next === query) return;
+      setQuery(next);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchText, query]);
 
   function handleStatusFilter(value: string) {
     setStatusFilter(value);
@@ -1506,7 +1597,7 @@ function SalesPageInner() {
 
   function handleCancelModal() {
     setShowNewModal(false);
-    fetchSales(page, statusFilter, methodFilter);
+    fetchSales();
   }
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -1522,12 +1613,14 @@ function SalesPageInner() {
               ทั้งหมด {total} รายการ
             </p>
           </div>
-          <button
-            onClick={() => setShowNewModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-          >
-            <span>+</span> สร้างรายการขาย
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => setShowNewModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+            >
+              <span>+</span> สร้างรายการขาย
+            </button>
+          )}
         </div>
 
         {/* Payment method tabs (สไตล์เดียวกับหน้า /inventory) */}
@@ -1547,21 +1640,31 @@ function SalesPageInner() {
           ))}
         </div>
 
-        {/* Status Sub-tabs (Pills — สไตล์เดียวกับหน้า /inventory) */}
-        <div className="flex bg-gray-100 p-1 rounded-lg self-start w-fit mb-6">
-          {[...STATUS_OPTIONS.filter((o) => o.value !== ""), { value: "", label: "ทั้งหมด" }].map((opt) => (
-            <button
-              key={opt.value}
-              onClick={() => handleStatusFilter(opt.value)}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                statusFilter === opt.value
-                  ? "bg-white text-gray-900 shadow-sm"
-                  : "text-gray-500 hover:text-gray-900"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-3 mb-6">
+          {/* Status Sub-tabs (Pills — สไตล์เดียวกับหน้า /inventory) */}
+          <div className="flex bg-gray-100 p-1 rounded-lg self-start w-fit">
+            {[...STATUS_OPTIONS.filter((o) => o.value !== ""), { value: "", label: "ทั้งหมด" }].map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => handleStatusFilter(opt.value)}
+                className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                  statusFilter === opt.value
+                    ? "bg-white text-gray-900 shadow-sm"
+                    : "text-gray-500 hover:text-gray-900"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="ค้นหาชื่อลูกค้า เบอร์โทร เลขตัวถัง เลขเครื่อง…"
+            aria-label="ค้นหารายการขาย"
+            className="flex-1 min-w-[16rem] max-w-md rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+          />
         </div>
 
         {error && (
@@ -1577,6 +1680,8 @@ function SalesPageInner() {
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50">
                   <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่ขาย</th>
+                  <th className="text-left px-5 py-3 font-medium text-gray-500">ลูกค้า</th>
+                  <th className="text-left px-5 py-3 font-medium text-gray-500">รถจักรยานยนต์</th>
                   <th className="text-left px-5 py-3 font-medium text-gray-500">วิธีชำระ</th>
                   <th className="text-right px-5 py-3 font-medium text-gray-500">ราคารวม</th>
                   <th className="text-right px-5 py-3 font-medium text-gray-500">เงินดาวน์</th>
@@ -1589,7 +1694,7 @@ function SalesPageInner() {
                 {loading ? (
                   Array.from({ length: 8 }).map((_, i) => (
                     <tr key={i} className="border-b border-gray-50">
-                      {Array.from({ length: 7 }).map((__, j) => (
+                      {Array.from({ length: 9 }).map((__, j) => (
                         <td key={j} className="px-5 py-3">
                           <div className="h-4 bg-gray-100 rounded animate-pulse" />
                         </td>
@@ -1598,14 +1703,16 @@ function SalesPageInner() {
                   ))
                 ) : sales.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-5 py-12 text-center text-sm text-gray-400">
+                    <td colSpan={9} className="px-5 py-12 text-center text-sm text-gray-400">
                       ไม่พบรายการขาย{" "}
-                      <button
-                        onClick={() => setShowNewModal(true)}
-                        className="text-primary-600 hover:underline"
-                      >
-                        สร้างรายการใหม่?
-                      </button>
+                      {canEdit && (
+                        <button
+                          onClick={() => setShowNewModal(true)}
+                          className="text-primary-600 hover:underline"
+                        >
+                          สร้างรายการใหม่?
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -1615,6 +1722,16 @@ function SalesPageInner() {
                       className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
                     >
                       <td className="px-5 py-3 text-gray-600">{formatDate(sale.saleDate)}</td>
+                      <td className="px-5 py-3">
+                        <p className="font-medium text-gray-900">{sale.customer.name}</p>
+                        <p className="text-xs text-gray-500">{sale.customer.phone}</p>
+                      </td>
+                      <td className="px-5 py-3">
+                        <p className="text-gray-900">
+                          {sale.motorcycle.brand} {sale.motorcycle.model}
+                        </p>
+                        <p className="text-xs text-gray-500 font-mono">{sale.motorcycle.chassisNumber}</p>
+                      </td>
                       <td className="px-5 py-3 text-gray-600">
                         {TH.paymentMethod[sale.paymentMethod] ?? sale.paymentMethod}
                       </td>
@@ -1622,7 +1739,7 @@ function SalesPageInner() {
                         {formatPrice(sale.totalPrice)}
                       </td>
                       <td className="px-5 py-3 text-right text-gray-600">
-                        {formatPrice(sale.downPayment)}
+                        {sale.paymentMethod === "cash" ? "—" : formatPrice(sale.downPayment)}
                       </td>
                       <td className="px-5 py-3 text-right text-gray-600">
                         {sale.paymentMethod !== "cash" && toNum(sale.financeAmount) > 0
@@ -1682,7 +1799,7 @@ function SalesPageInner() {
 
       {/* New Sale Modal */}
       <FormModal
-        open={showNewModal}
+        open={showNewModal && canEdit}
         onClose={handleCancelModal}
         title="สร้างรายการขาย"
         maxWidth="max-w-2xl"

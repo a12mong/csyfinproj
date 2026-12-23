@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
+import { loginIdentifier } from "../modules/auth/auth.schemas.js";
 import { prisma } from "./prisma.js";
 
 // ─── PDPA masking helpers ─────────────────────────────────────────────────────
@@ -21,7 +22,14 @@ export function maskEmail(email: string): string {
 }
 
 // Keys stripped or masked before anything is written to the audit trail
-const STRIP_KEYS = new Set(["password", "newPassword", "passwordHash", "token"]);
+const STRIP_KEYS = new Set([
+  "password",
+  "newPassword",
+  "new_password",
+  "current_password",
+  "passwordHash",
+  "token",
+]);
 const MASK_RULES: Record<string, (v: string) => string> = {
   idCardNumber: maskIdCard,
   id_card_number: maskIdCard,
@@ -79,6 +87,28 @@ const ACTION_LABELS: Record<string, string> = {
   DELETE: "ลบ",
 };
 
+const AUTH_ACTIONS: Record<string, string> = {
+  login: "เข้าสู่ระบบ",
+  logout: "ออกจากระบบ",
+  "change-password": "เปลี่ยนรหัสผ่าน",
+};
+
+/** What was done, where the method alone does not tell. */
+function specialAction(segments: string[], body: unknown): string | null {
+  if (segments[0] === "payments" && segments[2] === "verify") {
+    const { verified } = (body ?? {}) as { verified?: unknown };
+    if (typeof verified === "boolean") return verified ? "อนุมัติการรับชำระ" : "ปฏิเสธการรับชำระ";
+  }
+  return segments[0] === "auth" ? (AUTH_ACTIONS[segments[1] ?? ""] ?? null) : null;
+}
+
+/** Who did it. A sign-in that failed has no user, only what was typed. */
+function actorName(req: Request, segments: string[]): string | null {
+  if (req.user) return req.user.email;
+  if (segments[0] !== "auth" || segments[1] !== "login") return null;
+  return loginIdentifier(req.body).slice(0, 255) || null;
+}
+
 /**
  * Express middleware: records every mutating API call (POST/PATCH/PUT/DELETE)
  * into audit_logs after the response finishes. Request bodies are PDPA-masked
@@ -102,19 +132,31 @@ export function auditTap(req: Request, res: Response, next: NextFunction): void 
   }
 
   const startedPath = req.path;
+  // A new record's id is only in the answer
+  let createdId: string | null = null;
+  const originalJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    const id = (body as { data?: { id?: unknown } | null } | null | undefined)?.data?.id;
+    if (res.statusCode === 201 && typeof id === "string") createdId = id.slice(0, 64);
+    return originalJson(body);
+  }) as Response["json"];
+
   res.on("finish", () => {
     try {
       const segments = startedPath.split("/").filter(Boolean);
       const entityKey = segments[0] ?? "unknown";
       // Pull a plausible entity id out of the path (uuid segment)
-      const entityId =
-        segments.find((s) => /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(s)) ?? null;
+      const pathId = segments.find((s) => /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(s)) ?? null;
+      const entityId = pathId ?? createdId;
 
       const entityLabel = ENTITY_LABELS[entityKey] ?? entityKey;
       const actionLabel = ACTION_LABELS[req.method] ?? req.method;
-      const suffix = segments.length > 1 ? ` (${segments.slice(1).filter((s) => s !== entityId).join("/")})` : "";
+      const rest = segments.slice(1).filter((s) => s !== pathId).join("/");
+      const suffix = rest ? ` (${rest})` : "";
       const ok = res.statusCode < 400;
-      const summary = `${actionLabel}${entityLabel ? " " + entityLabel : ""}${suffix}${ok ? "" : " — ไม่สำเร็จ"}`;
+      const what =
+        specialAction(segments, req.body) ?? `${actionLabel}${entityLabel ? " " + entityLabel : ""}${suffix}`;
+      const summary = `${what}${ok ? "" : " — ไม่สำเร็จ"}`;
 
       const body =
         req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)
@@ -125,7 +167,7 @@ export function auditTap(req: Request, res: Response, next: NextFunction): void 
         .create({
           data: {
             userId: req.user?.sub ?? null,
-            userName: req.user?.email ?? null,
+            userName: actorName(req, segments),
             action: req.method.toLowerCase(),
             entity: entityKey.slice(0, 60),
             entityId,
@@ -177,7 +219,8 @@ export function startAuditRetentionJob() {
   const run = async () => {
     try {
       const { getSetting } = await import("../modules/settings/settings.service.js");
-      const days = parseInt((await getSetting("audit_retention_days")) ?? "365") || 365;
+      // Never less than the setting's own minimum: a bad value stored earlier must not empty the log
+      const days = Math.max(30, parseInt((await getSetting("audit_retention_days")) ?? "365") || 365);
       const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
       const result = await prisma.auditLog.deleteMany({
         where: { createdAt: { lt: cutoff } },

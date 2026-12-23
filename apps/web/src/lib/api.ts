@@ -1,14 +1,101 @@
+import { getUser, removeUser } from "@/lib/auth";
+
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1";
+
+/** What the API adds to a refused form: messages per field. */
+export interface ApiErrorDetails {
+  formErrors?: string[];
+  fieldErrors?: Record<string, string[] | undefined>;
+  [key: string]: unknown;
+}
 
 /** Error thrown by apiFetch; carries the HTTP status code. */
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  details?: ApiErrorDetails;
+  constructor(message: string, status: number, details?: ApiErrorDetails) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.details = details;
   }
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  name: "ชื่อ",
+  phone: "เบอร์โทร",
+  email: "อีเมล",
+  address: "ที่อยู่",
+  username: "ชื่อผู้ใช้",
+  password: "รหัสผ่าน",
+  id_card_number: "เลขบัตรประชาชน",
+  chassis_number: "เลขตัวถัง",
+  engine_number: "เลขเครื่องยนต์",
+  model: "รุ่น",
+  color: "สี",
+  year: "ปี",
+  sku: "รหัสสินค้า",
+  price: "ราคา",
+  cost_price: "ราคาทุน",
+  selling_price: "ราคาขาย",
+  stock_qty: "จำนวนในสต็อก",
+  amount: "จำนวนเงิน",
+  late_fee_amount: "ค่าปรับ",
+  payment_date: "วันที่ชำระ",
+  payment_channel: "ช่องทางชำระ",
+  total_price: "ราคาขาย",
+  discount_amount: "ส่วนลด",
+  down_payment: "เงินดาวน์",
+  commission_amount: "ค่าคอมมิชชัน",
+  finance_company_name: "บริษัทไฟแนนซ์",
+  start_date: "วันที่เริ่มสัญญา",
+  first_due_date: "วันครบกำหนดงวดแรก",
+  interest_rate: "อัตราดอกเบี้ย",
+  num_installments: "จำนวนงวด",
+  total_principal: "ยอดจัด",
+  supplier_name: "ผู้ขาย",
+  received_date: "วันที่รับสินค้า",
+  notes: "หมายเหตุ",
+};
+
+const isThai = (text: string) => /[ก-๙]/.test(text);
+
+/** A form refusal says only "Validation failed": name the first field instead. */
+function errorMessage(message: string, status: number, details?: ApiErrorDetails): string {
+  if (status !== 400 || isThai(message)) return message;
+  const [field, messages] = Object.entries(details?.fieldErrors ?? {}).find(([, m]) => m?.length) ?? [];
+  if (field) {
+    const text = messages!.find(isThai) ?? "ข้อมูลไม่ถูกต้อง";
+    return `${FIELD_LABELS[field] ?? field}: ${text}`;
+  }
+  return details?.formErrors?.find(isThai) ?? message;
+}
+
+// Pages that work without a sign-in
+const PUBLIC_PATHS = ["/login", "/customers/link-line", "/privacy-policy", "/terms-of-use"];
+
+/** The session ended: forget the user and what was cached for them, and ask to sign in again. */
+function endSession(): void {
+  if (typeof window === "undefined") return;
+  const path = window.location.pathname;
+  if (PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`))) return;
+  // Already signed out: a late answer to an earlier request needs no message
+  if (!getUser()) return;
+  removeUser();
+  sessionStorage.clear();
+  window.location.assign("/login?expired=1");
+}
+
+/**
+ * The error for a response that is not ok, with the end of the session handled.
+ * For requests that cannot use apiFetch, such as uploads.
+ */
+export async function apiErrorFrom(res: Response): Promise<ApiError> {
+  const body = (await res.json().catch(() => ({}))) as { error?: string; details?: ApiErrorDetails };
+  if (res.status === 401) endSession();
+  const message = body.error || res.statusText || "เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่";
+  return new ApiError(errorMessage(message, res.status, body.details), res.status, body.details);
 }
 
 export async function apiFetch<T>(
@@ -24,10 +111,7 @@ export async function apiFetch<T>(
     },
   });
 
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({ error: res.statusText }));
-    throw new ApiError(error.error || res.statusText, res.status);
-  }
+  if (!res.ok) throw await apiErrorFrom(res);
 
   return res.json();
 }

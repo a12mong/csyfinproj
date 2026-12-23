@@ -74,7 +74,7 @@ export async function getUserPermissions(userId: string): Promise<PermissionDto[
   });
 
   if (!user) {
-    throw Object.assign(new Error("User not found"), { statusCode: 404 });
+    throw Object.assign(new Error("ไม่พบผู้ใช้"), { statusCode: 404 });
   }
 
   if (user.role === "admin") {
@@ -113,12 +113,12 @@ export async function updateUserPermissions(
   });
 
   if (!user) {
-    throw Object.assign(new Error("User not found"), { statusCode: 404 });
+    throw Object.assign(new Error("ไม่พบผู้ใช้"), { statusCode: 404 });
   }
 
   if (user.role === "admin") {
     throw Object.assign(
-      new Error("Admin users have implicit full permissions; stored permissions are not applicable"),
+      new Error("Admin มีสิทธิ์ทุกอย่างเสมอ แก้ไขไม่ได้"),
       { statusCode: 422 }
     );
   }

@@ -16,8 +16,10 @@ describe("Auth Integration Tests", () => {
       });
 
       expect(response.status).toBe(200);
-      const data = await jsonResponse<{ token: string; user: { id: string; email: string } }>(response);
-      expect(data.token).toBeDefined();
+      // The token goes into an HttpOnly cookie only, never into the body
+      expect(response.headers.getSetCookie().join()).toMatch(/^token=[^;]+;.*HttpOnly/);
+      const data = await jsonResponse<{ token?: string; user: { id: string; email: string } }>(response);
+      expect(data.token).toBeUndefined();
       expect(data.user.email).toBe("user@test.local");
       expect(data.user.id).toBe(user.id);
     });
@@ -34,7 +36,7 @@ describe("Auth Integration Tests", () => {
 
       expect(response.status).toBe(401);
       const data = await jsonResponse<{ error: string }>(response);
-      expect(data.error).toContain("Invalid credentials");
+      expect(data.error).toContain("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
     });
 
     it("should reject non-existent user", async () => {
@@ -45,7 +47,7 @@ describe("Auth Integration Tests", () => {
 
       expect(response.status).toBe(401);
       const data = await jsonResponse<{ error: string }>(response);
-      expect(data.error).toContain("Invalid credentials");
+      expect(data.error).toContain("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
     });
 
     it("should reject invalid request body", async () => {
@@ -132,7 +134,7 @@ describe("Auth Integration Tests", () => {
 
       expect(response.status).toBe(409);
       const data = await jsonResponse<{ error: string }>(response);
-      expect(data.error).toContain("Email already in use");
+      expect(data.error).toContain("อีเมลนี้ถูกใช้แล้ว");
     });
 
     it("should reject invalid request body", async () => {

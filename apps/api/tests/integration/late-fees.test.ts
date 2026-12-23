@@ -51,6 +51,12 @@ const pay = (contract_id: string, amount: number, late_fee_amount?: number, paym
   });
 const fees = async (id: string, asOf?: string) =>
   (await call("GET", `/late-fees/contracts/${id}${asOf ? `?as_of=${asOf}` : ""}`)).body.data;
+/** Approve everything on the contract that waits for it */
+async function approveAll(id: string) {
+  for (const p of await prisma.payment.findMany({ where: { contractId: id, verified: false, rejectedAt: null } })) {
+    expect((await call("PATCH", `/payments/${p.id}/verify`, { verified: true })).status).toBe(200);
+  }
+}
 const statusOf = async (id: string) => (await prisma.contract.findUniqueOrThrow({ where: { id } })).status;
 
 describe("Late fees", () => {
@@ -68,6 +74,8 @@ describe("Late fees", () => {
     expect(await fees(id)).toMatchObject({ terms: null, lines: [], outstanding: 0 });
     expect((await pay(id, 0, 10)).status).toBe(400);
     expect((await pay(id, 2000)).status).toBe(201);
+    expect(await statusOf(id)).toBe("active");
+    await approveAll(id);
     expect(await statusOf(id)).toBe("completed");
   });
 
@@ -93,6 +101,17 @@ describe("Late fees", () => {
     const byStaff = await call("POST", "/contracts", body, staff);
     expect(byStaff.status).toBe(201);
     expect((await fees(byStaff.body.data.id)).terms).toMatchObject(PER_YEAR);
+  });
+
+  it("shows what is owed to those who take the money, and nothing more", async () => {
+    const { id } = await contractDue([-20], PER_DAY);
+    const role = await factories.createRole(["payments.view", "payments.edit"]);
+    const user = await factories.createUser({ roleId: role.id });
+    const cashier = generateToken({ email: user.email, role: "staff" }, user.id);
+    const seen = await call("GET", `/late-fees/contracts/${id}`, undefined, cashier);
+    expect([seen.status, seen.body.data.outstanding]).toEqual([200, 50]);
+    expect((await call("GET", "/late-fees/default", undefined, cashier)).status).toBe(403);
+    expect((await call("PUT", `/late-fees/contracts/${id}`, { terms: null, from: null }, cashier)).status).toBe(403);
   });
 
   it("refuses terms that make no sense", async () => {
@@ -148,13 +167,27 @@ describe("Late fees", () => {
     expect(untouched.every((i) => Number(i.amountPaid) === 0)).toBe(true);
   });
 
-  it("keeps a paid-up contract open until its fees are paid, and reopens it if that payment is rejected", async () => {
+  it("keeps a paid-up contract open until its fees are paid and approved", async () => {
     const { id } = await contractDue([-20], PER_DAY);
     await pay(id, 1000);
+    await approveAll(id);
     expect(await statusOf(id)).toBe("active");
     expect((await pay(id, 100)).status).toBe(422);
     expect((await pay(id, 0, 50)).status).toBe(201);
+    expect(await statusOf(id)).toBe("active");
+    const fee = await prisma.payment.findFirstOrThrow({ where: { contractId: id, isLateFee: true } });
+    await call("PATCH", `/payments/${fee.id}/verify`, { verified: false });
+    expect(await statusOf(id)).toBe("active");
+    expect((await fees(id)).outstanding).toBe(50);
+    await pay(id, 0, 50);
+    await approveAll(id);
     expect(await statusOf(id)).toBe("completed");
+  });
+
+  it("reopens a contract that was closed before its payments were approved, when one is rejected", async () => {
+    const { id } = await contractDue([-20], PER_DAY);
+    await pay(id, 1000, 50);
+    await prisma.contract.update({ where: { id }, data: { status: "completed" } });
     const fee = await prisma.payment.findFirstOrThrow({ where: { contractId: id, isLateFee: true } });
     await call("PATCH", `/payments/${fee.id}/verify`, { verified: false });
     expect(await statusOf(id)).toBe("active");
@@ -163,6 +196,7 @@ describe("Late fees", () => {
   it("closes in one payment when installment and fee are both paid", async () => {
     const { id } = await contractDue([-20], PER_DAY);
     expect((await pay(id, 1000, 50)).status).toBe(201);
+    await approveAll(id);
     expect(await statusOf(id)).toBe("completed");
   });
 
@@ -171,6 +205,7 @@ describe("Late fees", () => {
     const waive = (amount: number, reason = "ลูกค้าประจำ", token = admin) =>
       call("POST", `/late-fees/contracts/${id}/waive`, { installment_id: installments[0]!.id, amount, reason }, token);
     await pay(id, 1000);
+    await approveAll(id);
     expect((await waive(50, "ลูกค้าประจำ", staff)).status).toBe(403);
     expect((await waive(50, "")).status).toBe(400);
     expect((await waive(51)).status).toBe(400);
@@ -178,6 +213,10 @@ describe("Late fees", () => {
     expect(await statusOf(id)).toBe("active");
     expect((await waive(30)).body.data.outstanding).toBe(0);
     expect(await statusOf(id)).toBe("completed");
+    expect((await fees(id)).waivers).toMatchObject([
+      { installment_number: 1, amount: 30, reason: "ลูกค้าประจำ", created_by: { name: "Test Admin" } },
+      { installment_number: 1, amount: 20 },
+    ]);
   });
 
   it("does not take the same fee twice when two people save at once", async () => {
@@ -203,9 +242,72 @@ describe("Late fees", () => {
   it("closes a paid-up contract when its terms are removed", async () => {
     const { id } = await contractDue([-20], PER_DAY);
     await pay(id, 1000);
+    await approveAll(id);
     const res = await call("PUT", `/late-fees/contracts/${id}`, { terms: null, from: null });
     expect(res.body.data.terms).toBeNull();
     expect(await statusOf(id)).toBe("completed");
+  });
+
+  it("sets a fee taken in excess against the other installments and reports the rest", async () => {
+    // 20 a day: 860 for installment 1 and 260 for installment 2
+    const terms = { type: "fixed", value: 20, period: "day", grace_days: 3, cap_rate: null, round_down: false };
+    const { id } = await contractDue([-43, -13], terms);
+    expect((await fees(id)).outstanding).toBe(860 + 260);
+    expect((await pay(id, 0, 860)).body.warnings).toBeUndefined();
+    // Installment 1 was really paid 5 days late, so its fee is 100
+    const late = await pay(id, 1000, undefined, dayFromNow(-38));
+    expect(late.status).toBe(201);
+    expect(late.body.warnings[0]).toContain("500.00");
+    const owed = await fees(id);
+    expect(owed).toMatchObject({ outstanding: 0, overpaid: 500 });
+    expect(owed.lines.map((l: any) => [l.fee, l.paid, l.credit_applied, l.outstanding])).toEqual([
+      [100, 860, 0, 0],
+      [260, 0, 260, 0],
+    ]);
+    expect((await pay(id, 0, 10)).status).toBe(400);
+  });
+
+  it("closes a contract whose fee was paid in excess, and still reports it", async () => {
+    const terms = { type: "fixed", value: 20, period: "day", grace_days: 3, cap_rate: null, round_down: false };
+    const { id } = await contractDue([-13], terms);
+    await pay(id, 0, 260);
+    await pay(id, 1000, undefined, dayFromNow(-13));
+    await approveAll(id);
+    expect(await statusOf(id)).toBe("completed");
+    expect(await fees(id)).toMatchObject({ outstanding: 0, overpaid: 260 });
+  });
+
+  it("does not call a waiver money to give back", async () => {
+    const { id, installments } = await contractDue([-20, -15], PER_DAY);
+    await call("POST", `/late-fees/contracts/${id}/waive`, { installment_id: installments[0]!.id, amount: 50, reason: "ทดสอบ" });
+    await pay(id, 1000, undefined, dayFromNow(-20));
+    expect(await fees(id)).toMatchObject({ outstanding: 37, overpaid: 0 });
+  });
+
+  it("leaves a contract that was decided to have no fee alone when the default is applied", async () => {
+    const never = await contractDue([-20]);
+    const decided = await contractDue([-20]);
+    const set = await call("PUT", `/late-fees/contracts/${decided.id}`, { terms: null, from: null });
+    expect(set.body.data).toMatchObject({ terms: null, decided_none: true });
+    expect((await fees(never.id)).decided_none).toBe(false);
+    expect((await call("PUT", "/late-fees/default", { terms: PER_DAY })).body.data.contracts_without).toBe(1);
+    expect((await call("POST", "/late-fees/apply-default", { from: dayFromNow(-30) })).body.data.updated).toBe(1);
+    expect((await fees(decided.id)).terms).toBeNull();
+    expect((await fees(never.id)).terms).toMatchObject(PER_DAY);
+  });
+
+  it("refuses part-satang amounts and a date in the future", async () => {
+    const { id } = await contractDue([-20], PER_DAY);
+    expect((await pay(id, 0, 0.001)).status).toBe(400);
+    expect((await pay(id, 100.555)).status).toBe(400);
+    expect((await pay(id, 1000, 0, dayFromNow(1))).status).toBe(400);
+    expect(await prisma.payment.count()).toBe(0);
+  });
+
+  it("takes only a fee on a defaulted contract", async () => {
+    const { id } = await contractDue([-20], PER_DAY);
+    await prisma.contract.update({ where: { id }, data: { status: "defaulted" } });
+    expect((await pay(id, 0, 50)).status).toBe(201);
   });
 
   it("previews an example, and says when the ceiling applies", async () => {
@@ -224,6 +326,7 @@ describe("Late fees", () => {
     expect(due.map((i: any) => i.late_fee)).toEqual([50, 0]);
 
     await pay(id, 400, 50);
+    await approveAll(id);
     const summary = (await call("GET", `/finance/daily-summary?date=${dayFromNow(0)}`)).body.data;
     expect(summary).toMatchObject({ total_collected: 450, late_fees_collected: 50, remaining_outstanding: 600 });
 

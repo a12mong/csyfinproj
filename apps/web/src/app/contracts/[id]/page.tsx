@@ -5,13 +5,15 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
-import { toastSuccess, alertError, confirm } from "@/lib/swal";
+import { toastSuccess, alertError, alertInfo, confirm } from "@/lib/swal";
 import { useAuth } from "@/contexts/AuthContext";
 import FormModal from "@/components/FormModal";
 import EditScheduleForm from "@/components/EditScheduleForm";
+import StatusBadge from "@/components/StatusBadge";
+import { PAYMENT_STATE_LABELS, paymentState, type PaymentState } from "@/lib/paymentStatus";
 import LateFeeCard from "./LateFeeCard";
-import { formatPrice, formatDate, TH, interestRateLabel, installmentStatusLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
-import type { ContractDetail, ContractInstallment, ContractParty } from "@csyfinproj/shared";
+import { formatPrice, formatDate, TH, interestRateLabel, installmentLabel, isAdvancePartial, sumMoney, todayLocalISO, toNum, round2, outstanding } from "@/lib/format";
+import type { ContractDetail, ContractLateFees, ContractParty, ContractPayment } from "@csyfinproj/shared";
 
 // ─── Status configs ────────────────────────────────────────────────────────────
 
@@ -22,19 +24,48 @@ const CONTRACT_STATUS_STYLES: Record<string, string> = {
   cancelled: "bg-gray-100 text-gray-500",
 };
 
-const INSTALLMENT_STATUS_STYLES: Record<ContractInstallment["status"], string> = {
-  pending: "bg-yellow-50 text-yellow-700",
-  paid: "bg-green-50 text-green-700",
-  overdue: "bg-red-50 text-red-700",
-  partially_paid: "bg-orange-50 text-orange-700",
+type ContractStatus = ContractDetail["status"];
+type InstallmentPayment = ContractPayment & { taxInvoices?: Array<{ id: string; invoiceNumber: string }> };
+type InstallmentRow = ContractDetail["installments"][number] & { payments?: InstallmentPayment[] };
+
+/** Label and color of an installment as of today. */
+function installmentBadge(inst: InstallmentRow, contractStatus: ContractStatus): { label: string; className: string } {
+  if (inst.status === "paid") {
+    return hasWaitingPayment(inst)
+      ? { label: "จ่ายครบ รออนุมัติ", className: "bg-yellow-50 text-yellow-700" }
+      : { label: installmentLabel(inst), className: "bg-green-50 text-green-700" };
+  }
+  // Nothing is due on a cancelled contract any more
+  if (contractStatus === "cancelled") return { label: "ยกเลิก", className: "bg-gray-100 text-gray-500" };
+  if (inst.dueDate.slice(0, 10) < todayLocalISO()) {
+    return { label: installmentLabel(inst), className: "bg-red-50 text-red-700" };
+  }
+  if (inst.status === "partially_paid") return { label: installmentLabel(inst), className: "bg-sky-50 text-sky-700" };
+  return { label: installmentLabel(inst), className: "bg-gray-100 text-gray-600" };
+}
+
+const hasWaitingPayment = (inst: InstallmentRow) =>
+  (inst.payments ?? []).some((p) => !p.isLateFee && paymentState(p) === "pending");
+
+const PAYMENT_STATE_TEXT: Record<PaymentState, string> = {
+  approved: "text-green-600",
+  pending: "text-amber-500",
+  rejected: "text-red-600",
 };
 
-const CONTRACT_STATUSES: Array<{ value: string; label: string }> = [
-  { value: "active", label: TH.contractStatus.active },
-  { value: "completed", label: TH.contractStatus.completed },
-  { value: "defaulted", label: TH.contractStatus.defaulted },
-  { value: "cancelled", label: TH.contractStatus.cancelled },
-];
+/** Statuses staff can move a contract to from the one it has. */
+const NEXT_STATUSES: Record<ContractStatus, ContractStatus[]> = {
+  active: ["active", "completed", "defaulted", "cancelled"],
+  defaulted: ["defaulted", "active", "completed", "cancelled"],
+  completed: ["completed", "active", "cancelled"],
+  cancelled: ["cancelled"],
+};
+
+/** Every payment of the contract once; some hang only on an installment. */
+function paymentsOf(contract: ContractDetail): ContractPayment[] {
+  const all = [...contract.payments, ...contract.installments.flatMap((i: InstallmentRow) => i.payments ?? [])];
+  return [...new Map(all.map((p) => [p.id, p])).values()];
+}
 
 const CONTRACT_PARTY_ROLE_LABELS: Record<ContractParty["role"], string> = {
   owner: "ผู้ให้เช่าซื้อ (สถาบันการเงิน)",
@@ -67,37 +98,84 @@ function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
 
 // ─── Update Status Modal ───────────────────────────────────────────────────────
 
-function UpdateStatusPanel({
-  contractId,
-  currentStatus,
-  currentNotes,
-  onUpdated,
-}: {
-  contractId: string;
-  currentStatus: string;
-  currentNotes?: string | null;
-  onUpdated: (updated: ContractDetail) => void;
-}) {
-  const [status, setStatus] = useState(currentStatus);
-  const [notes, setNotes] = useState(currentNotes ?? "");
+function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; onUpdated: () => Promise<void> }) {
+  const [status, setStatus] = useState<ContractStatus>(contract.status);
+  const [notes, setNotes] = useState(contract.notes ?? "");
   const [saving, setSaving] = useState(false);
+  const [lateFees, setLateFees] = useState<number | null>(null);
+  const { user } = useAuth();
+
+  useEffect(() => {
+    apiFetch<{ data: ContractLateFees }>(`/late-fees/contracts/${contract.id}`)
+      .then((res) => setLateFees(res.data.outstanding))
+      .catch(() => {});
+  }, [contract]);
+
+  const payments = paymentsOf(contract);
+  const waiting = payments.filter((p) => paymentState(p) === "pending");
+  const waitingAmount = sumMoney(waiting, (p) => p.amount);
+  const approvedAmount = sumMoney(payments.filter((p) => paymentState(p) === "approved"), (p) => p.amount);
+  const owed = sumMoney(
+    contract.installments.filter((i) => i.status !== "paid"),
+    (i) => outstanding(i.amountDue, i.amountPaid)
+  );
+
+  const changesStatus = status !== contract.status;
+  const notesChanged = notes.trim() !== (contract.notes ?? "").trim();
+  // The API refuses it too
+  const adminMustCancel = approvedAmount > 0 && user?.role !== "admin" && contract.status !== "cancelled";
+  const canClose = owed <= 0 && (lateFees ?? 0) <= 0 && waiting.length === 0;
+  const blocked = changesStatus && status === "completed" && !canClose;
+
+  function question(): Parameters<typeof confirm>[0] {
+    if (status === "cancelled") {
+      const money = [
+        waiting.length > 0 &&
+          `มีเงินรออนุมัติ ${waiting.length} รายการ รวม ${formatPrice(waitingAmount)} ต้องไปกดปฏิเสธที่หน้ารับชำระ`,
+        approvedAmount > 0 && `รับเงินที่อนุมัติแล้ว ${formatPrice(approvedAmount)} ระบบไม่คืนเงินให้ ต้องตกลงกับลูกค้าเอง`,
+      ].filter(Boolean);
+      return {
+        title: "ยกเลิกสัญญานี้?",
+        text: [...money, "ยกเลิกแล้วเปิดใหม่ไม่ได้ ต้องสร้างสัญญาใหม่"].join(" · "),
+        confirmText: "ยืนยันยกเลิกสัญญา",
+        cancelText: "ปิดหน้าต่าง",
+        icon: "warning",
+      };
+    }
+    if (status === "completed") {
+      return {
+        title: "ปิดสัญญานี้?",
+        text: "ค่างวด ค่าปรับ และรายการรออนุมัติไม่มีค้าง ยอดค้าง 0 บาท",
+        confirmText: "ปิดสัญญา",
+        cancelText: "ปิดหน้าต่าง",
+      };
+    }
+    return {
+      title: `เปลี่ยนสถานะเป็น "${TH.contractStatus[status]}"?`,
+      text: status === "defaulted" ? "ยังรับชำระค่างวดของสัญญานี้ได้ตามเดิม" : undefined,
+      confirmText: "เปลี่ยนสถานะ",
+      cancelText: "ปิดหน้าต่าง",
+    };
+  }
 
   async function handleSave() {
-    const ok = await confirm({
-      title: "อัปเดตสัญญา?",
-      text: `เปลี่ยนสถานะเป็น "${TH.contractStatus[status] ?? status}"?`,
-      confirmText: "อัปเดต",
-    });
-    if (!ok) return;
+    if (changesStatus && !(await confirm(question()))) return;
 
     setSaving(true);
     try {
-      const res = await apiFetch<{ data: ContractDetail }>(`/contracts/${contractId}`, {
+      const res = await apiFetch<{ pending_payments?: number }>(`/contracts/${contract.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ status, notes: notes.trim() || undefined }),
+        body: JSON.stringify({
+          ...(changesStatus && { status }),
+          ...(notesChanged && { notes: notes.trim() }),
+        }),
       });
-      toastSuccess("อัปเดตสัญญาแล้ว");
-      onUpdated(res.data);
+      if (res.pending_payments) {
+        alertInfo("ยกเลิกสัญญาแล้ว", `ยังมีรายการรออนุมัติ ${res.pending_payments} รายการ กรุณากดปฏิเสธที่หน้ารับชำระ`);
+      } else {
+        toastSuccess("อัปเดตสัญญาแล้ว");
+      }
+      await onUpdated();
     } catch (err) {
       alertError(err instanceof Error ? err.message : "ไม่สามารถอัปเดตสัญญาได้");
     } finally {
@@ -108,17 +186,33 @@ function UpdateStatusPanel({
   return (
     <div className="space-y-3">
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">สถานะ</label>
+        <label htmlFor="contract-status" className="block text-sm font-medium text-gray-700 mb-1">สถานะ</label>
         <select
+          id="contract-status"
           value={status}
-          onChange={(e) => setStatus(e.target.value)}
+          onChange={(e) => setStatus(e.target.value as ContractStatus)}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
         >
-          {CONTRACT_STATUSES.map((s) => (
-            <option key={s.value} value={s.value}>{s.label}</option>
-          ))}
+          {NEXT_STATUSES[contract.status]
+            .filter((s) => !(s === "cancelled" && adminMustCancel))
+            .map((s) => (
+              <option key={s} value={s}>{TH.contractStatus[s]}</option>
+            ))}
         </select>
+        {adminMustCancel && (
+          <p className="mt-1 text-xs text-gray-500">สัญญานี้รับเงินแล้ว ยกเลิกได้เฉพาะผู้ดูแลระบบ</p>
+        )}
       </div>
+      {blocked && (
+        <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <p className="font-medium">ยังปิดสัญญาไม่ได้</p>
+          <ul className="mt-1 space-y-0.5">
+            {owed > 0 && <li>ค้างค่างวด {formatPrice(owed)}</li>}
+            {(lateFees ?? 0) > 0 && <li>ค้างค่าปรับ {formatPrice(lateFees)}</li>}
+            {waiting.length > 0 && <li>รออนุมัติ {waiting.length} รายการ รวม {formatPrice(waitingAmount)}</li>}
+          </ul>
+        </div>
+      )}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">หมายเหตุ</label>
         <textarea
@@ -132,7 +226,7 @@ function UpdateStatusPanel({
       <button
         type="button"
         onClick={handleSave}
-        disabled={saving}
+        disabled={saving || blocked || (!changesStatus && !notesChanged)}
         className="w-full px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
       >
         {saving ? "กำลังบันทึก…" : "บันทึกการเปลี่ยนแปลง"}
@@ -150,7 +244,8 @@ export default function ContractDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [showActions, setShowActions] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(false);
-  const { hasAction } = useAuth();
+  const { hasAction, hasPermission } = useAuth();
+  const canEdit = hasPermission("contracts", "canEdit");
 
   const handlePrint = (type: "full" | "cover") => {
     const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1";
@@ -178,6 +273,16 @@ export default function ContractDetailPage() {
   useEffect(() => {
     fetchContract();
   }, [fetchContract]);
+
+  // From the latest figures: someone else may have edited since this page was opened
+  async function openScheduleEdit() {
+    try {
+      await refreshContract();
+      setEditingSchedule(true);
+    } catch (err) {
+      alertError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลสัญญาได้");
+    }
+  }
 
   if (loading) {
     return (
@@ -208,14 +313,19 @@ export default function ContractDetailPage() {
     );
   }
 
-  const paidInstallments = contract.installments.filter((i) => i.status === "paid").length;
-  // Only verified payments count as paid; Decimal amounts arrive as strings.
-  const totalPaid = sumMoney(
-    (contract.payments ?? []).filter((p) => p.verified === true && !p.isLateFee),
-    (p) => p.amount
-  );
+  const installments: InstallmentRow[] = contract.installments;
+  // An installment is marked paid when the money is recorded; it counts once that is approved
+  const recordedInstallments = installments.filter((i) => i.status === "paid");
+  const waitingInstallments = recordedInstallments.filter(hasWaitingPayment).length;
+  const paidInstallments = recordedInstallments.length - waitingInstallments;
+  const installmentPayments = paymentsOf(contract).filter((p) => !p.isLateFee);
+  const totalPaid = sumMoney(installmentPayments.filter((p) => paymentState(p) === "approved"), (p) => p.amount);
+  const totalWaiting = sumMoney(installmentPayments.filter((p) => paymentState(p) === "pending"), (p) => p.amount);
   const totalAmount = toNum(contract.totalAmount);
-  const remainingAmount = Math.max(0, round2(totalAmount - totalPaid));
+  // A cancelled contract is owed nothing any more
+  const isCancelled = contract.status === "cancelled";
+  const remainingAmount = isCancelled ? 0 : Math.max(0, round2(totalAmount - totalPaid));
+  const remainingInstallments = isCancelled ? 0 : installments.length - paidInstallments;
 
   // Determine if installments have amortization data
   const hasAmortizationData = contract.installments.some(
@@ -273,12 +383,14 @@ export default function ContractDetailPage() {
             >
               พิมพ์ใบปะหน้า
             </button>
-            <button
-              onClick={() => setShowActions((v) => !v)}
-              className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              {showActions ? "ซ่อนเมนูจัดการ" : "จัดการสัญญา"}
-            </button>
+            {canEdit && (
+              <button
+                onClick={() => setShowActions((v) => !v)}
+                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                {showActions ? "ซ่อนเมนูจัดการ" : "จัดการสัญญา"}
+              </button>
+            )}
           </div>
         </div>
 
@@ -311,15 +423,21 @@ export default function ContractDetailPage() {
                 <InfoRow label="จำนวนงวด" value={`${contract.numInstallments} งวด`} />
                 <InfoRow label="วันที่เริ่มสัญญา" value={formatDate(contract.startDate)} />
                 <InfoRow
-                  label="ชำระแล้วรวม"
+                  label="ชำระแล้วรวม (อนุมัติแล้ว)"
                   value={
                     <span className={totalPaid >= totalAmount ? "text-green-700" : ""}>
                       {formatPrice(totalPaid)}
                     </span>
                   }
                 />
+                {totalWaiting > 0 && (
+                  <InfoRow
+                    label="รออนุมัติ"
+                    value={<span className="text-amber-600">{formatPrice(totalWaiting)}</span>}
+                  />
+                )}
                 <InfoRow
-                  label="คงเหลือ"
+                  label={totalWaiting > 0 && !isCancelled ? "คงเหลือ (ยังไม่หักยอดรออนุมัติ)" : "คงเหลือ"}
                   value={formatPrice(remainingAmount)}
                 />
                 {contract.notes && <InfoRow label="หมายเหตุ" value={<span className="whitespace-pre-line">{contract.notes}</span>} />}
@@ -417,6 +535,7 @@ export default function ContractDetailPage() {
                 <div className="flex items-center gap-3">
                   <span className="text-xs text-gray-500">
                     ชำระแล้ว {paidInstallments} / {contract.installments.length} งวด
+                    {waitingInstallments > 0 && ` · รออนุมัติ ${waitingInstallments} งวด`}
                   </span>
                   {hasAction("contracts", "edit_schedule") &&
                     (contract.scheduleLockReason ? (
@@ -424,7 +543,7 @@ export default function ContractDetailPage() {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setEditingSchedule(true)}
+                        onClick={openScheduleEdit}
                         className="px-3 py-1.5 text-xs font-medium text-primary-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
                       >
                         แก้ตารางค่างวด
@@ -474,8 +593,9 @@ export default function ContractDetailPage() {
                           </td>
                         </tr>
                       )}
-                      {contract.installments.map((inst) => {
-                        const linkedPayments = (inst as any).payments || [];
+                      {installments.map((inst) => {
+                        const linkedPayments = inst.payments ?? [];
+                        const badge = installmentBadge(inst, contract.status);
                         return (
                           <tr key={inst.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
                             <td className="px-4 py-3 text-center text-gray-500">{inst.installmentNumber}</td>
@@ -527,7 +647,7 @@ export default function ContractDetailPage() {
                             <td className="px-4 py-3 text-xs text-gray-600">
                               {linkedPayments.length > 0 ? (
                                 <div className="space-y-1.5 max-w-[280px]">
-                                  {linkedPayments.map((p: any) => (
+                                  {linkedPayments.map((p) => (
                                     <div key={p.id} className="border-b border-dashed border-gray-100 pb-1 last:border-0 last:pb-0">
                                       <div className="flex justify-between font-medium text-gray-800">
                                         <span>{formatPrice(p.amount)}{p.isLateFee && " (ค่าปรับ)"}</span>
@@ -535,12 +655,12 @@ export default function ContractDetailPage() {
                                       </div>
                                       <div className="flex justify-between text-[10px] text-gray-400">
                                         <span>{formatDate(p.paymentDate)}</span>
-                                        <span className={p.verified ? "text-green-600 font-semibold" : "text-amber-500 font-semibold"}>
-                                          {p.verified ? "ตรวจสอบแล้ว" : "รอตรวจสอบ"}
+                                        <span className={`${PAYMENT_STATE_TEXT[paymentState(p)]} font-semibold`}>
+                                          {PAYMENT_STATE_LABELS[paymentState(p)]}
                                         </span>
                                       </div>
                                       {/* Tax Invoices linked to this payment */}
-                                      {p.taxInvoices && p.taxInvoices.map((inv: any) => (
+                                      {p.taxInvoices?.map((inv) => (
                                         <div key={inv.id} className="flex justify-between items-center bg-gray-50 rounded px-1.5 py-0.5 mt-1 text-[10px]">
                                           <span className="font-mono text-gray-600">📄 {inv.invoiceNumber}</span>
                                           <a
@@ -567,13 +687,9 @@ export default function ContractDetailPage() {
                             <td className="px-4 py-3 text-center">
                               <div className="flex flex-col items-center">
                                 <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                                    isAdvancePartial(inst.status, inst.dueDate)
-                                      ? "bg-sky-50 text-sky-700"
-                                      : INSTALLMENT_STATUS_STYLES[inst.status] ?? "bg-gray-100 text-gray-500"
-                                  }`}
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${badge.className}`}
                                 >
-                                  {installmentStatusLabel(inst.status, inst.dueDate)}
+                                  {badge.label}
                                 </span>
                                 {inst.status === "partially_paid" && (
                                   <span
@@ -618,7 +734,7 @@ export default function ContractDetailPage() {
                         <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่</th>
                         <th className="text-right px-5 py-3 font-medium text-gray-500">จำนวนเงิน</th>
                         <th className="text-left px-5 py-3 font-medium text-gray-500">ช่องทาง</th>
-                        <th className="text-center px-5 py-3 font-medium text-gray-500">การตรวจสอบ</th>
+                        <th className="text-center px-5 py-3 font-medium text-gray-500">การอนุมัติ</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -636,15 +752,7 @@ export default function ContractDetailPage() {
                             {TH.paymentChannel[payment.paymentChannel] ?? payment.paymentChannel.replace("_", " ")}
                           </td>
                           <td className="px-5 py-3 text-center">
-                            {payment.verified ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-50 text-green-700">
-                                ตรวจสอบแล้ว
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-500">
-                                รอตรวจสอบ
-                              </span>
-                            )}
+                            <StatusBadge status={paymentState(payment)} />
                           </td>
                         </tr>
                       ))}
@@ -680,7 +788,7 @@ export default function ContractDetailPage() {
                 <>
                   <div className="flex justify-between text-xs text-gray-500 mb-1.5">
                     <span>ชำระแล้ว {paidInstallments} งวด</span>
-                    <span>คงเหลือ {contract.installments.length - paidInstallments} งวด</span>
+                    <span>คงเหลือ {remainingInstallments} งวด</span>
                   </div>
                   <div className="w-full bg-gray-100 rounded-full h-2">
                     <div
@@ -700,24 +808,17 @@ export default function ContractDetailPage() {
             </div>
 
             {/* Actions */}
-            {showActions && (
+            {showActions && canEdit && (
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4">
                 <h2 className="text-sm font-semibold text-gray-900 mb-3">อัปเดตสัญญา</h2>
-                <UpdateStatusPanel
-                  contractId={contract.id}
-                  currentStatus={contract.status}
-                  currentNotes={contract.notes}
-                  onUpdated={(updated) =>
-                    setContract((prev) => prev ? { ...prev, ...updated } : prev)
-                  }
-                />
+                <UpdateStatusPanel key={contract.updatedAt} contract={contract} onUpdated={refreshContract} />
               </div>
             )}
           </div>
         </div>
       </div>
       <FormModal
-        open={editingSchedule}
+        open={editingSchedule && !contract.scheduleLockReason}
         onClose={() => setEditingSchedule(false)}
         title={`แก้ตารางค่างวด ${contract.contractNumber}`}
         maxWidth="max-w-xl"

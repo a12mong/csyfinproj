@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
 
@@ -16,15 +17,23 @@ interface SettingRow {
 // Keys managed on this page (LINE OA is on the LINE settings page)
 const SYSTEM_KEYS = [
   "date_format",
-  "decimal_places",
   "audit_retention_days",
   "customer_erasure_lock_years",
 ];
 
+// Same limits as the API
+const LIMITS: Record<string, { min: number; max: number }> = {
+  audit_retention_days: { min: 30, max: 3650 },
+  customer_erasure_lock_years: { min: 1, max: 30 },
+};
+
 export default function SystemSettingsPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [settings, setSettings] = useState<SettingRow[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,17 +43,18 @@ export default function SystemSettingsPage() {
         setSettings(rows);
         setValues(Object.fromEntries(rows.map((r) => [r.key, r.value])));
       })
-      .catch(() => {})
+      .catch((err) => setLoadError(err instanceof Error ? err.message : "โหลดการตั้งค่าไม่สำเร็จ"))
       .finally(() => setLoading(false));
   }, []);
 
   async function save(key: string) {
     setSavingKey(key);
     try {
-      await apiFetch(`/settings/${key}`, {
+      const res = await apiFetch<{ data: { value: string } }>(`/settings/${key}`, {
         method: "PUT",
         body: JSON.stringify({ value: values[key] ?? "" }),
       });
+      setValues((prev) => ({ ...prev, [key]: res.data.value }));
       toastSuccess("บันทึกแล้ว");
     } catch (err) {
       alertError(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
@@ -60,6 +70,7 @@ export default function SystemSettingsPage() {
     if (row.key === "date_format") {
       return (
         <select
+          aria-label={row.label}
           value={v || "buddhist"}
           onChange={(e) => set(e.target.value)}
           className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none"
@@ -69,22 +80,11 @@ export default function SystemSettingsPage() {
         </select>
       );
     }
-    if (row.key === "decimal_places") {
-      return (
-        <select
-          value={v || "2"}
-          onChange={(e) => set(e.target.value)}
-          className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none"
-        >
-          <option value="0">0 ตำแหน่ง (฿1,234)</option>
-          <option value="2">2 ตำแหน่ง (฿1,234.56)</option>
-        </select>
-      );
-    }
     return (
       <input
         type="number"
-        min={1}
+        {...LIMITS[row.key]}
+        aria-label={row.label}
         value={v}
         placeholder={row.key === "audit_retention_days" ? "365" : "5"}
         onChange={(e) => set(e.target.value)}
@@ -115,6 +115,8 @@ export default function SystemSettingsPage() {
             <div className="bg-white rounded-xl border border-gray-200 p-6 text-sm text-gray-400">
               กำลังโหลด…
             </div>
+          ) : loadError ? (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</div>
           ) : (
             <div className="space-y-4">
               {settings.map((row) => (
@@ -129,15 +131,17 @@ export default function SystemSettingsPage() {
                   {inputFor(row)}
                   <button
                     onClick={() => save(row.key)}
-                    disabled={savingKey === row.key}
+                    disabled={!isAdmin || savingKey === row.key}
                     className="px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
                   >
                     {savingKey === row.key ? "กำลังบันทึก…" : "บันทึก"}
                   </button>
                 </div>
               ))}
+              {!isAdmin && <p className="text-xs text-gray-500">เฉพาะ Admin เท่านั้นที่แก้การตั้งค่าได้</p>}
+              <p className="text-sm text-gray-600">ยอดเงินแสดงสตางค์เสมอเมื่อมีเศษสตางค์</p>
               <p className="text-[11px] text-gray-400">
-                รูปแบบวันที่/ทศนิยมมีผลทันทีหลังรีเฟรชหน้าจอ · audit log
+                รูปแบบวันที่มีผลหลังรีเฟรชหน้าจอ · audit log
                 เก่ากว่ากำหนดจะถูกลบอัตโนมัติวันละครั้ง
               </p>
             </div>

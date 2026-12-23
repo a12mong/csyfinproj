@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, TH } from "@/lib/format";
 import type { DeliveryNoteHeaderApi } from "@/lib/receiving";
@@ -40,6 +41,7 @@ const PAGE_SIZE = 20;
 // ─── Receiving Page ────────────────────────────────────────────────────────────
 
 export default function ReceivingPage() {
+  const canEdit = useAuth().hasPermission("receiving", "canEdit");
   const [notes, setNotes] = useState<DeliveryNoteListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -84,6 +86,9 @@ export default function ReceivingPage() {
     fetchNotes(page, statusFilter, search, dateFrom, dateTo);
   }, [page, statusFilter, search, dateFrom, dateTo, fetchNotes]);
 
+  // The API leaves prices out for users who may not see them
+  const hasPrices = notes.some((n) => n.grand_total !== undefined);
+  const columns = hasPrices ? 11 : 8;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
@@ -99,12 +104,14 @@ export default function ReceivingPage() {
               ใบรับสินค้า {total} ใบ
             </p>
           </div>
-          <Link
-            href="/receiving/new"
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-          >
-            <span>+</span> รับของใหม่
-          </Link>
+          {canEdit && (
+            <Link
+              href="/receiving/new"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+            >
+              <span>+</span> รับของใหม่
+            </Link>
+          )}
         </div>
 
         {/* Filters */}
@@ -185,7 +192,7 @@ export default function ReceivingPage() {
                   <th className="text-center px-5 py-3 font-medium text-gray-500">
                     จำนวนรายการ
                   </th>
-                  {["ราคาก่อน VAT", "ยอด VAT", "ราคารวม VAT"].map((label) => (
+                  {hasPrices && ["ราคาก่อน VAT", "ยอด VAT", "ราคารวม VAT"].map((label) => (
                     <th key={label} className="text-right px-5 py-3 font-medium text-gray-500">
                       {label}
                     </th>
@@ -203,7 +210,7 @@ export default function ReceivingPage() {
                 {loading ? (
                   Array.from({ length: 6 }).map((_, i) => (
                     <tr key={i} className="border-b border-gray-50">
-                      {Array.from({ length: 11 }).map((__, j) => (
+                      {Array.from({ length: columns }).map((__, j) => (
                         <td key={j} className="px-5 py-3">
                           <div className="h-4 bg-gray-100 rounded animate-pulse" />
                         </td>
@@ -213,13 +220,15 @@ export default function ReceivingPage() {
                 ) : notes.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={11}
+                      colSpan={columns}
                       className="px-5 py-12 text-center text-sm text-gray-400"
                     >
                       ไม่พบใบรับสินค้า{" "}
-                      <Link href="/receiving/new" className="text-primary-600 hover:underline">
-                        รับของใหม่?
-                      </Link>
+                      {canEdit && (
+                        <Link href="/receiving/new" className="text-primary-600 hover:underline">
+                          รับของใหม่?
+                        </Link>
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -243,15 +252,19 @@ export default function ReceivingPage() {
                       <td className="px-5 py-3 text-center text-gray-600">
                         {note.item_count}
                       </td>
-                      <td className="px-5 py-3 text-right text-gray-600 tabular-nums">
-                        {formatPrice(note.subtotal)}
-                      </td>
-                      <td className="px-5 py-3 text-right text-gray-600 tabular-nums">
-                        {formatPrice(note.vat_amount)}
-                      </td>
-                      <td className="px-5 py-3 text-right text-gray-900 font-medium tabular-nums">
-                        {formatPrice(note.grand_total)}
-                      </td>
+                      {hasPrices && (
+                        <>
+                          <td className="px-5 py-3 text-right text-gray-600 tabular-nums">
+                            {formatPrice(note.subtotal)}
+                          </td>
+                          <td className="px-5 py-3 text-right text-gray-600 tabular-nums">
+                            {formatPrice(note.vat_amount)}
+                          </td>
+                          <td className="px-5 py-3 text-right text-gray-900 font-medium tabular-nums">
+                            {formatPrice(note.grand_total)}
+                          </td>
+                        </>
+                      )}
                       <td className="px-5 py-3 text-gray-600">
                         {formatDate(note.due_date)}
                       </td>

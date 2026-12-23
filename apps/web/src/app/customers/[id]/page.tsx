@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
-import { apiFetch } from "@/lib/api";
+import FormModal from "@/components/FormModal";
+import { API_BASE_URL, ApiError, apiErrorFrom, apiFetch } from "@/lib/api";
 import { confirm as swalConfirm, toastSuccess, alertError } from "@/lib/swal";
 import { useAuth } from "@/contexts/AuthContext";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1";
-import { formatPrice, formatDate, TH } from "@/lib/format";
-import type { CustomerWithDebtSummary, Sale, PaginatedResponse } from "@csyfinproj/shared";
+import { formatPrice, formatDate, formatDateTime, TH } from "@/lib/format";
+import type { Sale, PaginatedResponse } from "@csyfinproj/shared";
+import EditCustomerForm from "./EditCustomerForm";
+import QrImage from "./QrImage";
+import type { CustomerDetail } from "./types";
 
 const SALE_STATUS_STYLES: Record<string, string> = {
   active: "bg-blue-50 text-blue-700",
@@ -21,8 +22,11 @@ const SALE_STATUS_STYLES: Record<string, string> = {
 };
 
 export default function CustomerDetailPage() {
-  const { user: authUser, hasPermission } = useAuth();
+  const { user: authUser, hasPermission, hasAction } = useAuth();
   const canEditCustomer = hasPermission("customers", "canEdit");
+  const canViewSales = hasPermission("sales", "canView");
+  const canCreateSale = hasPermission("sales", "canEdit");
+  const [showEdit, setShowEdit] = useState(false);
 
   // Identity documents (PDPA-protected, blurred server-side without permission)
   const [docVersion, setDocVersion] = useState(0);
@@ -39,10 +43,7 @@ export default function CustomerDetailPage() {
         credentials: "include",
         body: fd,
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: res.statusText }));
-        throw new Error(err.error || res.statusText);
-      }
+      if (!res.ok) throw await apiErrorFrom(res);
       toastSuccess("อัปโหลดรูปเรียบร้อยแล้ว");
       setDocMissing((prev) => ({ ...prev, [type]: false }));
       setDocVersion((v) => v + 1);
@@ -71,8 +72,9 @@ export default function CustomerDetailPage() {
       alertError(err instanceof Error ? err.message : "ไม่สามารถปกปิดข้อมูลได้");
     }
   }
-  const [customer, setCustomer] = useState<CustomerWithDebtSummary | null>(null);
+  const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [sales, setSales] = useState<Sale[]>([]);
+  const [salesError, setSalesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [unlinking, setUnlinking] = useState(false);
@@ -85,12 +87,13 @@ export default function CustomerDetailPage() {
   } | null>(null);
   const [generatingCode, setGeneratingCode] = useState(false);
 
-  async function generateLinkCode() {
+  /** The code that works now; `renew` makes a new one and ends the old one */
+  async function loadLinkCode(renew = false) {
     setGeneratingCode(true);
     try {
       const res = await apiFetch<{
         data: { code: string; expires_at: string; oa_basic_id: string | null };
-      }>(`/customers/${params.id}/line-link-code`, { method: "POST" });
+      }>(`/customers/${params.id}/line-link-code`, { method: "POST", body: JSON.stringify({ renew }) });
       setLinkCode(res.data);
     } catch (err) {
       alertError(err instanceof Error ? err.message : "ไม่สามารถสร้างรหัสเชื่อมต่อได้");
@@ -99,25 +102,33 @@ export default function CustomerDetailPage() {
     }
   }
 
-  useEffect(() => {
-    async function fetchData() {
-      setLoading(true);
-      setError(null);
-      try {
-        const [customerRes, salesRes] = await Promise.all([
-          apiFetch<{ data: CustomerWithDebtSummary }>(`/customers/${params.id}`),
-          apiFetch<PaginatedResponse<Sale>>(`/sales?customer_id=${params.id}&limit=50`),
-        ]);
-        setCustomer(customerRes.data);
-        setSales(salesRes.data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลลูกค้าได้");
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchData();
+  const loadCustomer = useCallback(async () => {
+    const res = await apiFetch<{ data: CustomerDetail }>(`/customers/${params.id}`);
+    setCustomer(res.data);
   }, [params.id]);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    loadCustomer()
+      .catch((err) => setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลลูกค้าได้"))
+      .finally(() => setLoading(false));
+  }, [loadCustomer]);
+
+  // Loaded apart: not everyone who may see customers may see sales
+  useEffect(() => {
+    if (!canViewSales) return;
+    apiFetch<PaginatedResponse<Sale>>(`/sales?customer_id=${params.id}&limit=50`)
+      .then((res) => {
+        setSales(res.data);
+        setSalesError(null);
+      })
+      .catch((err) =>
+        setSalesError(
+          err instanceof ApiError && err.status === 403 ? "ไม่มีสิทธิ์ดูรายการขาย" : "โหลดประวัติการซื้อไม่สำเร็จ"
+        )
+      );
+  }, [canViewSales, params.id]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -125,18 +136,18 @@ export default function CustomerDetailPage() {
     }
   }, []);
 
-  // Auto-generate a link code when viewing an unlinked customer
+  // Show the link code of an unlinked customer. Opening the page never changes it:
+  // the customer may already have it
+  const isLinked = customer?.isLineLinked;
   useEffect(() => {
-    if (customer && !customer.isLineLinked && !linkCode && !generatingCode) {
-      generateLinkCode();
-    }
+    if (isLinked === false && canEditCustomer) loadLinkCode();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customer?.isLineLinked]);
+  }, [isLinked, canEditCustomer]);
 
   useEffect(() => {
     let pollInterval: NodeJS.Timeout;
     let attempts = 0;
-    if (customer && !customer.isLineLinked) {
+    if (isLinked === false && canEditCustomer) {
       pollInterval = setInterval(async () => {
         // Stop polling after ~5 minutes; staff can refresh the page to resume
         if (++attempts > 100) {
@@ -147,7 +158,7 @@ export default function CustomerDetailPage() {
           // Poll the authenticated customer endpoint: the public link-status
           // endpoint now requires the customer's link code and no longer
           // returns the LINE ID.
-          const res = await apiFetch<{ data: CustomerWithDebtSummary }>(
+          const res = await apiFetch<{ data: CustomerDetail }>(
             `/customers/${params.id}`
           );
           if (res.data?.isLineLinked) {
@@ -170,7 +181,7 @@ export default function CustomerDetailPage() {
     return () => {
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [customer?.isLineLinked, params.id]);
+  }, [isLinked, canEditCustomer, params.id]);
 
   async function handleUnlink() {
     const ok = await swalConfirm({
@@ -193,6 +204,7 @@ export default function CustomerDetailPage() {
             }
           : null
       );
+      setLinkCode(null);
     } catch (err) {
       alertError(err instanceof Error ? err.message : "ไม่สามารถยกเลิกการเชื่อมต่อบัญชี LINE ได้");
     } finally {
@@ -271,27 +283,58 @@ export default function CustomerDetailPage() {
             <h1 className="text-2xl font-bold text-gray-900">{customer.name}</h1>
             <p className="text-sm text-gray-500 mt-1">{customer.phone}</p>
           </div>
-          <Link
-            href={`/sales?open=new&customer_id=${customer.id}`}
-            className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
-          >
-            + สร้างรายการขาย
-          </Link>
+          <div className="flex gap-2 shrink-0">
+            {canEditCustomer && !customer.anonymizedAt && (
+              <button
+                type="button"
+                onClick={() => setShowEdit(true)}
+                className="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                แก้ไขข้อมูล
+              </button>
+            )}
+            {canCreateSale && (
+              <Link
+                href={`/sales?open=new&customer_id=${customer.id}`}
+                className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
+              >
+                + สร้างรายการขาย
+              </Link>
+            )}
+          </div>
         </div>
+
+        <FormModal open={showEdit} onClose={() => setShowEdit(false)} title="แก้ไขข้อมูลลูกค้า">
+          <EditCustomerForm
+            customer={customer}
+            canViewPii={hasAction("customers", "view_pii")}
+            onSaved={() => {
+              setShowEdit(false);
+              loadCustomer().catch(() => window.location.reload());
+            }}
+            onCancel={() => setShowEdit(false)}
+          />
+        </FormModal>
 
         {/* Debt Summary Cards */}
         <div className="grid grid-cols-3 gap-4 mb-6">
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            <p className="text-xs text-gray-500 mb-1">ยอดหนี้รวม</p>
+            <p className="text-xs text-gray-500 mb-1">ยอดค่างวดคงเหลือ</p>
             <p className="text-xl font-bold text-gray-900">
               {formatPrice(customer.totalDebt)}
             </p>
+            {customer.late_fee_debt > 0 && (
+              <p className="text-xs font-semibold text-red-600 mt-1">
+                ค่าปรับค้าง {formatPrice(customer.late_fee_debt)}
+              </p>
+            )}
           </div>
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
             <p className="text-xs text-gray-500 mb-1">ยอดที่ชำระแล้ว</p>
             <p className="text-xl font-bold text-green-600">
               {formatPrice(customer.paidAmount)}
             </p>
+            <p className="text-[11px] text-gray-400 mt-1">ของสัญญาที่กำลังผ่อน รวมรายการที่รออนุมัติ</p>
           </div>
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
             <p className="text-xs text-gray-500 mb-1">เกินกำหนด</p>
@@ -308,14 +351,80 @@ export default function CustomerDetailPage() {
             { label: "เบอร์โทรศัพท์", value: customer.phone },
             { label: "เลขบัตรประชาชน", value: <span className="font-mono text-xs">{customer.idCardNumber}</span> },
             { label: "อีเมล", value: customer.email ?? "—" },
-            { label: "LINE ID", value: customer.lineId ?? "—" },
+            {
+              label: "LINE ID",
+              value: customer.lineId
+                ? `${customer.lineId}${customer.isLineLinked ? "" : " (ยังไม่เชื่อมต่อ)"}`
+                : "—",
+            },
             { label: "ที่อยู่", value: customer.address ?? "—" },
+            {
+              label: "ประเภทลูกค้า",
+              value: TH.customerType[customer.type ?? "personal"] ?? "บุคคลทั่วไป",
+            },
+            {
+              label: "ความยินยอม (PDPA)",
+              value: customer.consentAcceptedAt ? (
+                `ยินยอมเมื่อ ${formatDate(customer.consentAcceptedAt)}`
+              ) : (
+                <span className="text-amber-700">ยังไม่ได้บันทึก</span>
+              ),
+            },
           ].map(({ label, value }) => (
             <div key={label} className="flex items-center justify-between px-6 py-4">
               <span className="text-sm text-gray-500">{label}</span>
               <span className="text-sm text-gray-900">{value}</span>
             </div>
           ))}
+        </div>
+
+        {/* Contracts */}
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm mb-6 overflow-hidden">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+            <h2 className="text-base font-semibold text-gray-900">
+              สัญญา <span className="text-sm font-normal text-gray-400">({customer.contracts.length})</span>
+            </h2>
+            {customer.contracts.length > 0 && hasPermission("contracts", "canView") && (
+              <Link
+                href={`/finance/${customer.id}`}
+                className="text-sm text-primary-600 hover:text-primary-700 font-medium"
+              >
+                ดูตารางค่างวดทั้งหมด →
+              </Link>
+            )}
+          </div>
+          {customer.contracts.length === 0 ? (
+            <p className="px-6 py-6 text-center text-sm text-gray-400">ยังไม่มีสัญญา</p>
+          ) : (
+            <ul className="divide-y divide-gray-100">
+              {customer.contracts.map((c) => (
+                <li key={c.id} className="flex items-center justify-between px-6 py-3 text-sm">
+                  <div>
+                    {hasPermission("contracts", "canView") ? (
+                      <Link href={`/contracts/${c.id}`} className="font-mono text-primary-600 hover:underline">
+                        {c.contract_number}
+                      </Link>
+                    ) : (
+                      <span className="font-mono text-gray-700">{c.contract_number}</span>
+                    )}
+                    <span
+                      className={`ml-2 inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                        SALE_STATUS_STYLES[c.status] ?? "bg-gray-100 text-gray-500"
+                      }`}
+                    >
+                      {TH.contractStatus[c.status] ?? c.status}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-medium text-gray-900">คงเหลือ {formatPrice(c.balance)}</p>
+                    {c.late_fee_outstanding > 0 && (
+                      <p className="text-xs text-red-600">ค่าปรับค้าง {formatPrice(c.late_fee_outstanding)}</p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {/* Identity documents (PDPA) */}
@@ -406,25 +515,33 @@ export default function CustomerDetailPage() {
                 </p>
                 <div className="mt-2 font-mono text-xs text-gray-600 bg-gray-50 rounded-lg p-2 max-w-md truncate flex justify-between items-center border border-gray-100">
                   <span className="truncate flex-1">LINE ID: {customer.lineId}</span>
-                  <button
-                    onClick={handleUnlink}
-                    disabled={unlinking}
-                    className="text-red-600 hover:text-red-700 font-semibold text-xs ml-4 shrink-0 transition-colors"
-                  >
-                    {unlinking ? "กำลังยกเลิกการเชื่อมต่อ..." : "ยกเลิกการเชื่อมต่อ"}
-                  </button>
+                  {canEditCustomer && (
+                    <button
+                      onClick={handleUnlink}
+                      disabled={unlinking}
+                      className="text-red-600 hover:text-red-700 font-semibold text-xs ml-4 shrink-0 transition-colors"
+                    >
+                      {unlinking ? "กำลังยกเลิกการเชื่อมต่อ..." : "ยกเลิกการเชื่อมต่อ"}
+                    </button>
+                  )}
                 </div>
-                <div className="pt-2">
-                  <button
-                    onClick={handleSendGreeting}
-                    disabled={sendingGreeting}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06C755] hover:bg-[#05b04b] text-white text-xs font-semibold rounded-lg transition-colors shadow-sm disabled:opacity-50"
-                  >
-                    💬 {sendingGreeting ? "กำลังส่ง..." : "ส่งข้อความทักทาย"}
-                  </button>
-                </div>
+                {canEditCustomer && (
+                  <div className="pt-2">
+                    <button
+                      onClick={handleSendGreeting}
+                      disabled={sendingGreeting}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06C755] hover:bg-[#05b04b] text-white text-xs font-semibold rounded-lg transition-colors shadow-sm disabled:opacity-50"
+                    >
+                      💬 {sendingGreeting ? "กำลังส่ง..." : "ส่งข้อความทักทาย"}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
+          ) : !canEditCustomer ? (
+            <p className="text-sm text-gray-500">
+              ยังไม่เชื่อมต่อ — ผู้มีสิทธิ์แก้ไขข้อมูลลูกค้าเท่านั้นที่ออกรหัสเชื่อมต่อได้
+            </p>
           ) : (
             <div className="flex flex-col md:flex-row gap-6 items-center md:items-start">
               <div className="flex-1 space-y-3">
@@ -451,10 +568,11 @@ export default function CustomerDetailPage() {
                         {linkCode.code}
                       </div>
                       <div className="text-[11px] text-gray-400">
-                        <p>รหัสหมดอายุ {formatDate(linkCode.expires_at)}</p>
+                        <p>ใช้ได้ถึง {formatDateTime(linkCode.expires_at)}</p>
                         <button
-                          onClick={generateLinkCode}
+                          onClick={() => loadLinkCode(true)}
                           disabled={generatingCode}
+                          title="รหัสเดิมที่ให้ลูกค้าไปแล้วจะใช้ไม่ได้"
                           className="text-primary-600 hover:underline font-medium disabled:opacity-50"
                         >
                           {generatingCode ? "กำลังสร้าง…" : "สร้างรหัสใหม่"}
@@ -475,8 +593,7 @@ export default function CustomerDetailPage() {
                     </p>
                     {linkCode && !linkCode.oa_basic_id && (
                       <p className="text-[11px] text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                        ⚠ ยังไม่ได้ตั้งค่า <span className="font-mono">LINE_OA_BASIC_ID</span> ใน
-                        API .env — ระบบจึงใช้วิธีเชื่อมต่อแบบ LINE Login (LIFF) ชั่วคราว
+                        ⚠ ยังไม่ได้ตั้งค่า LINE OA Basic ID (ตั้งค่า → LINE) ระบบจึงใช้วิธีเชื่อมต่อแบบ LINE Login (LIFF) ชั่วคราว
                       </p>
                     )}
                   </>
@@ -487,18 +604,31 @@ export default function CustomerDetailPage() {
                     วิธีสำรอง — LINE Login (LIFF):
                   </p>
                   {liffLinkPath ? (
-                    <a
-                      href={liffLinkPath}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-block text-[11px] font-medium text-primary-600 hover:underline break-all bg-primary-50 px-2 py-1 rounded-lg transition-all"
-                    >
-                      {`${windowOrigin}${liffLinkPath}`}
-                    </a>
+                    <>
+                      <a
+                        href={liffLinkPath}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block text-[11px] font-medium text-primary-600 hover:underline break-all bg-primary-50 px-2 py-1 rounded-lg transition-all"
+                      >
+                        {`${windowOrigin}${liffLinkPath}`}
+                      </a>
+                      {!linkCode?.oa_basic_id && (
+                        <button
+                          type="button"
+                          onClick={() => loadLinkCode(true)}
+                          disabled={generatingCode}
+                          title="ลิงก์เดิมที่ให้ลูกค้าไปแล้วจะใช้ไม่ได้"
+                          className="block mt-1 text-[11px] font-medium text-primary-600 hover:underline disabled:opacity-50"
+                        >
+                          {generatingCode ? "กำลังสร้าง…" : "สร้างรหัสใหม่"}
+                        </button>
+                      )}
+                    </>
                   ) : (
                     <button
                       type="button"
-                      onClick={generateLinkCode}
+                      onClick={() => loadLinkCode()}
                       disabled={generatingCode}
                       className="inline-block text-[11px] font-medium text-gray-500 bg-gray-50 px-2 py-1 rounded-lg hover:text-primary-600 disabled:opacity-50"
                     >
@@ -510,14 +640,13 @@ export default function CustomerDetailPage() {
 
               <div className="shrink-0 flex flex-col items-center p-3 border border-gray-100 bg-gray-50/50 rounded-xl text-center space-y-2">
                 {linkCode?.oa_basic_id || liffLinkPath ? (
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(
+                  <QrImage
+                    text={
                       linkCode?.oa_basic_id
                         ? `https://line.me/R/oaMessage/${encodeURIComponent(linkCode.oa_basic_id)}/?${encodeURIComponent(`LINK ${linkCode.code}`)}`
                         : `${windowOrigin}${liffLinkPath}`
-                    )}`}
-                    alt="LINE Link QR Code"
-                    className="w-[150px] h-[150px] bg-white rounded-lg shadow-sm border border-gray-100"
+                    }
+                    alt="QR เชื่อมบัญชี LINE"
                   />
                 ) : (
                   <div className="w-[150px] h-[150px] flex items-center justify-center bg-white rounded-lg border border-dashed border-gray-200 text-[10px] text-gray-400">
@@ -538,20 +667,28 @@ export default function CustomerDetailPage() {
         <div>
           <h2 className="text-base font-semibold text-gray-900 mb-3">
             ประวัติการซื้อ
-            <span className="ml-2 text-sm font-normal text-gray-400">
-              ({sales.length})
-            </span>
+            {canViewSales && !salesError && (
+              <span className="ml-2 text-sm font-normal text-gray-400">
+                ({sales.length})
+              </span>
+            )}
           </h2>
 
-          {sales.length === 0 ? (
+          {!canViewSales || salesError ? (
+            <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center text-sm text-gray-400">
+              {salesError ?? "ไม่มีสิทธิ์ดูรายการขาย"}
+            </div>
+          ) : sales.length === 0 ? (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center text-sm text-gray-400">
               ยังไม่มีรายการขาย{" "}
-              <Link
-                href={`/sales?open=new&customer_id=${customer.id}`}
-                className="text-primary-600 hover:underline"
-              >
-                สร้างรายการใหม่?
-              </Link>
+              {canCreateSale && (
+                <Link
+                  href={`/sales?open=new&customer_id=${customer.id}`}
+                  className="text-primary-600 hover:underline"
+                >
+                  สร้างรายการใหม่?
+                </Link>
+              )}
             </div>
           ) : (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">

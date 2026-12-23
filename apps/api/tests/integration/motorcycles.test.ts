@@ -131,7 +131,7 @@ describe("Motorcycles Integration Tests", () => {
       expect(data.data.selling_price).toBe(26000);
     });
 
-    it("should update motorcycle status", async () => {
+    it("should move an unsold motorcycle between in stock and reserved only", async () => {
       const user = await factories.createAdmin();
       const token = generateToken({ email: user.email, role: "admin" }, user.id);
       const motorcycle = await factories.createMotorcycle();
@@ -141,13 +141,17 @@ describe("Motorcycles Integration Tests", () => {
         `/api/v1/motorcycles/${motorcycle.id}`,
         token,
         {
-          status: "sold",
+          status: "reserved",
         }
       );
 
       expect(response.status).toBe(200);
       const data = await jsonResponse<{ data: { status: string } }>(response);
-      expect(data.data.status).toBe("sold");
+      expect(data.data.status).toBe("reserved");
+
+      // Only a sale makes a bike sold
+      const sold = await makeRequest("PATCH", `/api/v1/motorcycles/${motorcycle.id}`, token, { status: "sold" });
+      expect(sold.status).toBe(409);
     });
   });
 });

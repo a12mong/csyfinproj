@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import DeliveryNoteForm from "@/components/receiving/DeliveryNoteForm";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import type { DeliveryNoteDetailApi } from "@/lib/receiving";
 
 export default function EditReceivingPage() {
   const params = useParams<{ id: string }>();
+  const canEdit = useAuth().hasPermission("receiving", "canEdit");
   const [note, setNote] = useState<DeliveryNoteDetailApi | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,8 +41,10 @@ export default function EditReceivingPage() {
           <span>/</span>
           <span className="text-gray-900 font-medium">แก้ไข</span>
         </div>
-        {error ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+        {error || !canEdit ? (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error ?? "ไม่มีสิทธิ์แก้ไขใบรับสินค้า"}
+          </div>
         ) : note ? (
           <>
             <h1 className="text-2xl font-bold text-gray-900 mb-5">แก้ไขใบรับ {note.note_number}</h1>

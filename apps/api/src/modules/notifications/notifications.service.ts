@@ -1,16 +1,36 @@
+import type { NotificationChannel, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { formatThaiDate, todayInBangkok } from "../../lib/dates.js";
+import { httpError } from "../../lib/http-error.js";
+import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
+import { overdueInstallment, remainingOf } from "../finance/money.js";
 import type { SendRemindersInput, GetLogsQuery, SendGreetingInput } from "./notifications.schemas.js";
 
 const PAGE_SIZE = 20;
 
+/** Messages come from the shop, not from the system */
+const SHOP_NAME = "หจก. ประเสริฐยนต์มหาราช (CSY)";
+
+const baht = (n: number) => n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 // --- Channel senders ---
 
-async function sendViaLine(lineId: string, message: string): Promise<boolean> {
+/** null = sent, otherwise why it was not, in words for staff */
+type SendResult = string | null;
+
+const NO_GATEWAY = "ยังไม่ได้เชื่อมต่อผู้ให้บริการ";
+const LINE_FAILED = "LINE ปฏิเสธหรือไม่ตอบรับข้อความ";
+
+async function sendViaLine(lineId: string, message: string): Promise<SendResult> {
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
   if (!token) {
+    if (process.env.NODE_ENV === "production") {
+      console.error("[LINE Notification] LINE_CHANNEL_ACCESS_TOKEN not set — message not sent");
+      return "ยังไม่ได้ตั้งค่า LINE Channel Access Token";
+    }
     console.warn("[LINE Notification] LINE_CHANNEL_ACCESS_TOKEN not set — using stub console log");
     console.log(`[LINE stub] → ${lineId}: ${message}`);
-    return true;
+    return null;
   }
 
   try {
@@ -36,130 +56,183 @@ async function sendViaLine(lineId: string, message: string): Promise<boolean> {
       console.error(
         `[LINE Notification] Failed to send LINE push: ${response.status} - ${errText}`
       );
-      return false;
+      return LINE_FAILED;
     }
 
     console.log(`[LINE Notification] Successfully sent push message to ${lineId}`);
-    return true;
+    return null;
   } catch (err) {
     console.error("[LINE Notification] Error sending LINE push message:", err);
-    return false;
+    return LINE_FAILED;
   }
 }
 
-async function sendViaSms(phone: string, message: string): Promise<boolean> {
-  console.log(`[SMS stub] → ${phone}: ${message}`);
+async function sendViaSms(): Promise<SendResult> {
   // TODO: integrate with SMS gateway when SMS_API_KEY is configured
-  return true;
+  console.warn("[SMS] not sent: no gateway is connected");
+  return NO_GATEWAY;
 }
 
-async function sendViaEmail(email: string, message: string): Promise<boolean> {
-  console.log(`[Email stub] → ${email}: ${message}`);
+async function sendViaEmail(): Promise<SendResult> {
   // TODO: integrate with SMTP when SMTP_HOST/SMTP_USER/SMTP_PASS are configured
-  return true;
+  console.warn("[Email] not sent: no mail server is connected");
+  return NO_GATEWAY;
 }
 
-// --- Send reminders ---
+// --- Choosing a channel, sending and logging ---
 
-export async function sendReminders(input: SendRemindersInput) {
-  const overdueInstallments = await prisma.installment.findMany({
-    where: {
-      status: "overdue",
-      saleId: { not: null },
-      ...(input.customer_id
-        ? { sale: { customerId: input.customer_id } }
-        : {}),
-    },
-    include: {
-      sale: {
-        include: { customer: true },
-      },
-    },
-  });
+const CHANNEL_NAMES: Record<NotificationChannel, string> = { line: "LINE", sms: "SMS", email: "อีเมล" };
 
-  let sent = 0;
-  let failed = 0;
-
-  for (const installment of overdueInstallments) {
-    if (!installment.sale) continue;
-    const customer = installment.sale.customer;
-    const message =
-      `แจ้งเตือนค่างวด: ลูกค้า ${customer.name} มียอดค้างชำระ ` +
-      `${Number(installment.amountDue).toFixed(2)} บาท ` +
-      `(ครบกำหนด ${installment.dueDate.toISOString().slice(0, 10)})`;
-
-    // Determine which channels to send on
-    const channels = resolveChannels(input.channel, customer);
-
-    for (const { channel, address } of channels) {
-      let success = false;
-      try {
-        if (channel === "line") {
-          success = await sendViaLine(address, message);
-        } else if (channel === "sms") {
-          success = await sendViaSms(address, message);
-        } else {
-          success = await sendViaEmail(address, message);
-        }
-      } catch {
-        success = false;
-      }
-
-      await prisma.notificationLog.create({
-        data: {
-          customerId: customer.id,
-          installmentId: installment.id,
-          channel,
-          message,
-          status: success ? "sent" : "failed",
-          sentAt: success ? new Date() : null,
-        },
-      });
-
-      if (success) {
-        sent++;
-      } else {
-        failed++;
-      }
-    }
-  }
-
-  return { data: { sent, failed } };
+interface Recipient {
+  id: string;
+  name: string;
+  lineId: string | null;
+  isLineLinked: boolean;
+  phone: string;
+  email: string | null;
 }
 
 /** Customers without a known phone are stored as "-" (old paper contracts, anonymized customers). */
 const hasPhone = (phone: string) => /\d/.test(phone);
 
-// Determine which channel+address pairs to use for a customer
-function resolveChannels(
-  preferredChannel: "line" | "sms" | "email" | undefined,
-  customer: { lineId: string | null; phone: string; email: string | null }
-): Array<{ channel: "line" | "sms" | "email"; address: string }> {
-  const results: Array<{ channel: "line" | "sms" | "email"; address: string }> = [];
+/**
+ * The LINE user id to push to. A handle such as "@somchai" that staff typed in
+ * is not one: only an account the customer linked themselves can get messages.
+ */
+const linkedLineId = (c: Recipient) => (c.isLineLinked && c.lineId?.startsWith("U") ? c.lineId : null);
 
-  if (preferredChannel) {
-    // Use only the requested channel if customer has that contact info
-    if (preferredChannel === "line" && customer.lineId) {
-      results.push({ channel: "line", address: customer.lineId });
-    } else if (preferredChannel === "sms" && hasPhone(customer.phone)) {
-      results.push({ channel: "sms", address: customer.phone });
-    } else if (preferredChannel === "email" && customer.email) {
-      results.push({ channel: "email", address: customer.email });
-    }
-    // If customer doesn't have the preferred channel, fall through to default
-    if (results.length > 0) return results;
+/** The preferred channel when the customer has it, else the first of LINE → SMS → email; null when none. */
+function resolveChannel(preferred: NotificationChannel | undefined, customer: Recipient): NotificationChannel | null {
+  const available: NotificationChannel[] = [];
+  if (linkedLineId(customer)) available.push("line");
+  if (hasPhone(customer.phone)) available.push("sms");
+  if (customer.email) available.push("email");
+  return preferred && available.includes(preferred) ? preferred : available[0] ?? null;
+}
+
+interface Delivery {
+  success: boolean;
+  /** Channels the message really went out on */
+  channels: NotificationChannel[];
+  attemptedChannels: NotificationChannel[];
+  /** Why it was not sent; null when it was */
+  error: string | null;
+}
+
+async function deliver(
+  customer: Recipient,
+  message: string,
+  options: { preferred?: NotificationChannel; installmentId?: string } = {}
+): Promise<Delivery> {
+  const channel = resolveChannel(options.preferred, customer);
+  if (!channel) {
+    return { success: false, channels: [], attemptedChannels: [], error: "ลูกค้าไม่มีช่องทางติดต่อ" };
   }
 
-  // Default: prefer LINE → SMS → email
-  if (customer.lineId) {
-    results.push({ channel: "line", address: customer.lineId });
-  } else if (hasPhone(customer.phone)) {
-    results.push({ channel: "sms", address: customer.phone });
-  } else if (customer.email) {
-    results.push({ channel: "email", address: customer.email });
+  const failure =
+    channel === "line"
+      ? await sendViaLine(linkedLineId(customer)!, message)
+      : channel === "sms"
+        ? await sendViaSms()
+        : await sendViaEmail();
+
+  await prisma.notificationLog.create({
+    data: {
+      customerId: customer.id,
+      installmentId: options.installmentId,
+      channel,
+      message,
+      status: failure ? "failed" : "sent",
+      sentAt: failure ? null : new Date(),
+    },
+  });
+
+  return {
+    success: !failure,
+    channels: failure ? [] : [channel],
+    attemptedChannels: [channel],
+    error: failure && `${CHANNEL_NAMES[channel]}: ${failure}`,
+  };
+}
+
+// --- Installment reminders ---
+
+const reminderInclude = {
+  contract: { include: { customer: true } },
+  sale: { include: { customer: true, motorcycle: { select: { brand: true, model: true } } } },
+} satisfies Prisma.InstallmentInclude;
+
+type RemindableInstallment = Prisma.InstallmentGetPayload<{ include: typeof reminderInclude }>;
+
+function reminderMessage(inst: RemindableInstallment, customerName: string): string {
+  const reference = inst.contract
+    ? `สัญญาเลขที่ ${inst.contract.contractNumber}`
+    : `การซื้อรถ ${inst.sale?.motorcycle.brand ?? ""} ${inst.sale?.motorcycle.model ?? ""}`.trim();
+  const what = `เรียนคุณ ${customerName} ${reference} งวดที่ ${inst.installmentNumber}`;
+  const amount = `${baht(remainingOf(inst))} บาท`;
+  const dueDate = formatThaiDate(inst.dueDate);
+  // Nobody is in arrears before the due date
+  return inst.dueDate > todayInBangkok()
+    ? `แจ้งเตือนค่างวดที่จะถึงกำหนด: ${what} จำนวนเงิน ${amount} จะครบกำหนดชำระวันที่ ${dueDate} — ${SHOP_NAME}`
+    : `แจ้งยอดค้างชำระ: ${what} ยอดค้างชำระ ${amount} ครบกำหนดชำระวันที่ ${dueDate} หากชำระแล้วขออภัยมา ณ ที่นี้ — ${SHOP_NAME}`;
+}
+
+async function remind(inst: RemindableInstallment, preferred?: NotificationChannel): Promise<Delivery> {
+  const customer = inst.contract?.customer ?? inst.sale?.customer;
+  if (!customer) throw httpError(404, "ไม่พบลูกค้าของงวดนี้");
+  return deliver(customer, reminderMessage(inst, customer.name), { preferred, installmentId: inst.id });
+}
+
+export async function sendInstallmentReminder(installmentId: string, preferredChannel?: NotificationChannel) {
+  const installment = await prisma.installment.findUnique({
+    where: { id: installmentId },
+    include: reminderInclude,
+  });
+  if (!installment) throw httpError(404, "ไม่พบงวดนี้");
+
+  if (installment.contract && !LIVE_CONTRACT_STATUSES.includes(installment.contract.status)) {
+    throw httpError(409, "สัญญานี้ไม่อยู่ระหว่างผ่อน");
+  }
+  if (!installment.contract && installment.sale && !["active", "defaulted"].includes(installment.sale.status)) {
+    throw httpError(409, "รายการขายนี้ไม่อยู่ระหว่างผ่อน");
+  }
+  if (installment.status === "paid" || remainingOf(installment) <= 0) {
+    throw httpError(409, "งวดนี้ชำระครบแล้ว");
   }
 
-  return results;
+  return remind(installment, preferredChannel);
+}
+
+/** Remind everyone with an overdue installment. One message per installment. */
+export async function sendReminders(input: SendRemindersInput) {
+  const overdue = await prisma.installment.findMany({
+    where: {
+      AND: [
+        overdueInstallment(),
+        input.customer_id
+          ? { OR: [{ contract: { customerId: input.customer_id } }, { contractId: null, sale: { customerId: input.customer_id } }] }
+          : {},
+      ],
+    },
+    include: reminderInclude,
+    orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+  });
+
+  let sent = 0;
+  const failures = new Map<string, number>();
+  for (const installment of overdue) {
+    const result = await remind(installment, input.channel);
+    if (result.success) sent++;
+    else failures.set(result.error!, (failures.get(result.error!) ?? 0) + 1);
+  }
+
+  return {
+    data: {
+      sent,
+      failed: overdue.length - sent,
+      failures: [...failures].map(([reason, count]) => ({ reason, count })),
+    },
+  };
 }
 
 // --- Notification logs ---
@@ -174,7 +247,7 @@ export async function getNotificationLogs(query: GetLogsQuery) {
     prisma.notificationLog.count({ where }),
     prisma.notificationLog.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       skip: (query.page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
       include: {
@@ -186,157 +259,50 @@ export async function getNotificationLogs(query: GetLogsQuery) {
   return { data, total, page: query.page, pageSize: PAGE_SIZE };
 }
 
+// --- Greeting and receipt ---
+
 export async function sendGreetingMessage(input: SendGreetingInput) {
   const customer = await prisma.customer.findUnique({
     where: { id: input.customer_id },
   });
 
-  if (!customer) {
-    throw Object.assign(new Error("Customer not found"), { statusCode: 404 });
-  }
+  if (!customer) throw httpError(404, "ไม่พบลูกค้า");
+  if (!linkedLineId(customer)) throw httpError(400, "ลูกค้ายังไม่ได้เชื่อมบัญชี LINE");
 
-  if (!customer.isLineLinked || !customer.lineId) {
-    throw Object.assign(new Error("Customer has no linked LINE account"), { statusCode: 400 });
-  }
+  const message = `สวัสดีคุณ ${customer.name}! ขอบคุณที่เชื่อมต่อบัญชี LINE กับ${SHOP_NAME} ยินดีที่ได้ให้บริการครับ 🏍️`;
+  const result = await deliver(customer, message, { preferred: "line" });
+  if (!result.success) throw httpError(502, `ส่งข้อความไม่สำเร็จ (${result.error})`);
 
-  const message = `สวัสดีคุณ ${customer.name}! ขอบคุณที่เชื่อมต่อบัญชี LINE กับระบบ csyfinproj ของเรา ยินดีที่ได้ให้บริการและคอยช่วยเหลือท่านครับ 🏍️`;
-
-  const success = await sendViaLine(customer.lineId, message);
-
-  await prisma.notificationLog.create({
-    data: {
-      customerId: customer.id,
-      channel: "line",
-      message,
-      status: success ? "sent" : "failed",
-      sentAt: success ? new Date() : null,
-    },
-  });
-
-  if (!success) {
-    throw Object.assign(new Error("Failed to send LINE message"), { statusCode: 500 });
-  }
-
-  return { success: true, message: "Greeting message sent successfully" };
+  return { success: true, message: "ส่งข้อความทักทายแล้ว" };
 }
 
+/** The receipt sent when a payment is approved, to whoever the tax invoice is made out to. */
 export async function sendPaymentConfirmation(paymentId: string) {
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId },
     include: {
       contract: { include: { customer: true } },
-      installment: { include: { sale: { include: { customer: true } } } },
-      sale: { include: { customer: true } },
+      installment: { include: reminderInclude },
+      sale: { include: { customer: true, motorcycle: { select: { brand: true, model: true } } } },
+      taxInvoices: { include: { customer: true }, orderBy: { createdAt: "desc" }, take: 1 },
     },
   });
-
   if (!payment) return;
 
-  const customer = payment.contract?.customer || payment.installment?.sale?.customer || payment.sale?.customer;
+  const invoice = payment.taxInvoices[0];
+  const contract = payment.contract ?? payment.installment?.contract;
+  const sale = payment.sale ?? payment.installment?.sale;
+  const customer = invoice?.customer ?? contract?.customer ?? sale?.customer;
   if (!customer) return;
 
-  const refNumber = payment.contract?.contractNumber || payment.installment?.sale?.id?.slice(0, 8) || payment.sale?.id?.slice(0, 8);
-  const amountStr = Number(payment.amount).toLocaleString("th-TH", { minimumFractionDigits: 2 });
+  const reference = contract
+    ? `สัญญาเลขที่ ${contract.contractNumber}${payment.installment ? ` งวดที่ ${payment.installment.installmentNumber}` : ""}`
+    : `การซื้อรถ ${sale?.motorcycle.brand ?? ""} ${sale?.motorcycle.model ?? ""}`.trim();
 
   const message =
-    `ใบเสร็จรับเงิน/ใบกำกับภาษี: เรียนคุณ ${customer.name} ` +
-    `เราได้รับชำระเงินสำหรับรายการ ${refNumber} จำนวนเงิน ${amountStr} บาท เรียบร้อยแล้ว ` +
-    `ขอบคุณที่ชำระเงินและใช้บริการกับเราครับ 🏍️`;
+    `ใบเสร็จรับเงิน/ใบกำกับภาษี${invoice ? `เลขที่ ${invoice.invoiceNumber}` : ""}: เรียนคุณ ${customer.name} ` +
+    `ร้านได้รับชำระเงินสำหรับ${reference} จำนวนเงิน ${baht(Number(payment.amount))} บาท ` +
+    `วันที่ ${formatThaiDate(payment.paymentDate)} เรียบร้อยแล้ว ขอบคุณที่ใช้บริการครับ 🏍️ — ${SHOP_NAME}`;
 
-  const channels = resolveChannels("line", customer); // Default LINE or SMS
-
-  for (const { channel, address } of channels) {
-    let success = false;
-    try {
-      if (channel === "line") {
-        success = await sendViaLine(address, message);
-      } else if (channel === "sms") {
-        success = await sendViaSms(address, message);
-      } else {
-        success = await sendViaEmail(address, message);
-      }
-    } catch {
-      success = false;
-    }
-
-    await prisma.notificationLog.create({
-      data: {
-        customerId: customer.id,
-        channel,
-        message,
-        status: success ? "sent" : "failed",
-        sentAt: success ? new Date() : null,
-      },
-    });
-  }
-}
-
-export async function sendInstallmentReminder(installmentId: string, preferredChannel?: "line" | "sms" | "email") {
-  const installment = await prisma.installment.findUnique({
-    where: { id: installmentId },
-    include: {
-      contract: { include: { customer: true } },
-      sale: { include: { customer: true } },
-    },
-  });
-
-  if (!installment) {
-    throw Object.assign(new Error("Installment not found"), { statusCode: 404 });
-  }
-
-  const customer = installment.contract?.customer || installment.sale?.customer;
-  if (!customer) {
-    throw Object.assign(new Error("Customer not found for this installment"), { statusCode: 404 });
-  }
-
-  const refNumber = installment.contract?.contractNumber || installment.sale?.id?.slice(0, 8);
-  const remaining = Number(installment.amountDue) - Number(installment.amountPaid);
-  const remainingStr = remaining.toLocaleString("th-TH", { minimumFractionDigits: 2 });
-
-  const message =
-    `แจ้งเตือนยอดชำระ: เรียนคุณ ${customer.name} มียอดค้างชำระสำหรับสัญญา/รายการ ` +
-    `เลขที่ ${refNumber} งวดที่ ${installment.installmentNumber} จำนวนเงิน ` +
-    `${remainingStr} บาท ครบกำหนดวันที่ ${installment.dueDate.toISOString().slice(0, 10)}`;
-
-  const channels = resolveChannels(preferredChannel, customer);
-  let sentCount = 0;
-  const sentChannels: Array<"line" | "sms" | "email"> = [];
-
-  for (const { channel, address } of channels) {
-    let success = false;
-    try {
-      if (channel === "line") {
-        success = await sendViaLine(address, message);
-      } else if (channel === "sms") {
-        success = await sendViaSms(address, message);
-      } else {
-        success = await sendViaEmail(address, message);
-      }
-    } catch {
-      success = false;
-    }
-
-    await prisma.notificationLog.create({
-      data: {
-        customerId: customer.id,
-        installmentId: installment.id,
-        channel,
-        message,
-        status: success ? "sent" : "failed",
-        sentAt: success ? new Date() : null,
-      },
-    });
-
-    if (success) {
-      sentCount++;
-      sentChannels.push(channel);
-    }
-  }
-
-  return {
-    success: sentCount > 0,
-    message: `Sent ${sentCount} reminders.`,
-    channels: sentChannels,
-    attemptedChannels: channels.map((c) => c.channel),
-  };
+  await deliver(customer, message, { preferred: "line" });
 }

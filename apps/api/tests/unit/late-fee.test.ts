@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyFeeCredit,
   computeLateFee,
   describeLateFee,
   type FeeInstallment,
@@ -85,6 +86,38 @@ describe("computeLateFee", () => {
 
   it("treats money without a dated payment as paid in time", () => {
     expect(computeLateFee(inst([], 2500), terms(), d("2026-06-01")).fee).toBe(0);
+  });
+});
+
+describe("applyFeeCredit", () => {
+  const line = (fee: number, paid = 0, waived = 0) => ({
+    fee,
+    paid,
+    waived,
+    outstanding: Math.max(0, fee - paid - waived),
+  });
+  const credit = (...args: Parameters<typeof applyFeeCredit>) => {
+    const { lines, overpaid } = applyFeeCredit(...args);
+    return { lines: lines.map((l) => [l.credit_applied, l.outstanding]), overpaid };
+  };
+
+  it("changes nothing when no fee is in excess", () => {
+    expect(credit([line(100, 40), line(50, 0, 50)])).toEqual({ lines: [[0, 60], [0, 0]], overpaid: 0 });
+    expect(credit([])).toEqual({ lines: [], overpaid: 0 });
+  });
+
+  it("covers the oldest open fee first and reports what is left", () => {
+    expect(credit([line(100, 160), line(50), line(30)])).toEqual({ lines: [[0, 0], [50, 0], [10, 20]], overpaid: 0 });
+    expect(credit([line(30), line(0, 50.1)])).toEqual({ lines: [[30, 0], [0, 0]], overpaid: 20.1 });
+  });
+
+  it("counts only money, not waivers", () => {
+    expect(credit([line(0, 0, 50), line(80)])).toEqual({ lines: [[0, 0], [0, 80]], overpaid: 0 });
+    expect(credit([line(60, 30, 50), line(80)])).toEqual({ lines: [[0, 0], [20, 60]], overpaid: 0 });
+  });
+
+  it("judges the excess by today's fee when looking at an earlier day", () => {
+    expect(credit([line(100, 150), line(50)], [line(150, 150), line(90)])).toEqual({ lines: [[0, 0], [0, 50]], overpaid: 0 });
   });
 });
 

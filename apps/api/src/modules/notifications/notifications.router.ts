@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { sendRemindersBodySchema, getLogsQuerySchema, sendGreetingBodySchema } from "./notifications.schemas.js";
 import { sendReminders, getNotificationLogs, sendGreetingMessage } from "./notifications.service.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import { sendError } from "../../lib/http-error.js";
 
 export const notificationsRouter: IRouter = Router();
 
@@ -41,8 +42,7 @@ notificationsRouter.post("/send-reminders", requireAuth, requirePermission("fina
     const result = await sendReminders(parsed.data);
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -58,8 +58,7 @@ notificationsRouter.get("/logs", requireAuth, requirePermission("settings", "vie
     const result = await getNotificationLogs(parsed.data);
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -75,7 +74,6 @@ notificationsRouter.post("/send-greeting", requireAuth, requirePermission("custo
     const result = await sendGreetingMessage(parsed.data);
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });

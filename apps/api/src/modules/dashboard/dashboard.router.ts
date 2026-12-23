@@ -1,6 +1,16 @@
 import { Router, type IRouter } from "express";
 import { prisma } from "../../lib/prisma.js";
+import { bangkokDayRange, bangkokMonthRange, todayInBangkok } from "../../lib/dates.js";
+import { sendError } from "../../lib/http-error.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import {
+  LIVE_INSTALLMENT,
+  OPEN_INSTALLMENT,
+  collectedIn,
+  overdueInstallment,
+  remainingOf,
+  sumRemaining,
+} from "../finance/money.js";
 
 export const dashboardRouter: IRouter = Router();
 
@@ -9,16 +19,12 @@ dashboardRouter.use(requireAuth);
 // The summary aggregates the whole database; it changes slowly and is hit by
 // every user on login, so serve it from a short-lived in-memory cache.
 const CACHE_TTL_MS = 60_000;
-let cache: { data: Awaited<ReturnType<typeof buildSummary>>; expiresAt: number } | null = null;
+// `day` keeps yesterday's "today" from being served after midnight in Thailand.
+let cache: { data: Awaited<ReturnType<typeof buildSummary>>; day: number; expiresAt: number } | null = null;
 
-async function buildSummary() {
-  const now = new Date();
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-  const endOfToday = new Date(now);
-  endOfToday.setHours(23, 59, 59, 999);
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+async function buildSummary(day: Date) {
+  const today = bangkokDayRange(day);
+  const month = bangkokMonthRange(day.getUTCFullYear(), day.getUTCMonth() + 1);
 
   const [
     motoByStatus,
@@ -27,8 +33,8 @@ async function buildSummary() {
     activeContractsCount,
     overdueInstallments,
     dueTodayInstallments,
-    todayPayments,
-    monthPayments,
+    todayMoney,
+    monthMoney,
     monthInstallmentAgg,
     recentPayments,
     upcomingInstallments,
@@ -38,37 +44,22 @@ async function buildSummary() {
     prisma.sale.count({ where: { status: "active" } }),
     prisma.contract.count({ where: { status: "active" } }),
     prisma.installment.findMany({
-      where: {
-        OR: [
-          { status: "overdue" },
-          { status: { in: ["pending", "partially_paid"] }, dueDate: { lt: startOfToday } },
-        ],
-      },
+      where: overdueInstallment(day),
       select: { amountDue: true, amountPaid: true },
     }),
     prisma.installment.findMany({
-      where: {
-        dueDate: { gte: startOfToday, lte: endOfToday },
-        status: { in: ["pending", "partially_paid", "overdue"] },
-      },
+      where: { ...OPEN_INSTALLMENT, dueDate: { gte: today.start, lt: today.end } },
       select: { amountDue: true, amountPaid: true },
     }),
-    prisma.payment.aggregate({
-      _sum: { amount: true },
-      _count: true,
-      where: { paymentDate: { gte: startOfToday, lte: endOfToday }, rejectedAt: null },
-    }),
-    prisma.payment.aggregate({
-      _sum: { amount: true },
-      where: { paymentDate: { gte: startOfMonth, lte: endOfMonth }, rejectedAt: null },
-    }),
+    collectedIn(today),
+    collectedIn(month),
     prisma.installment.aggregate({
-      _sum: { amountDue: true, amountPaid: true },
-      where: { dueDate: { gte: startOfMonth, lte: endOfMonth } },
+      _sum: { amountDue: true },
+      where: { ...LIVE_INSTALLMENT, dueDate: { gte: month.start, lt: month.end } },
     }),
     prisma.payment.findMany({
       take: 5,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       include: {
         contract: { select: { contractNumber: true, customer: { select: { name: true } } } },
         sale: { select: { customer: { select: { name: true } } } },
@@ -82,11 +73,8 @@ async function buildSummary() {
     }),
     prisma.installment.findMany({
       take: 5,
-      orderBy: { dueDate: "asc" },
-      where: {
-        dueDate: { gte: startOfToday },
-        status: { in: ["pending", "partially_paid"] },
-      },
+      orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+      where: { ...OPEN_INSTALLMENT, dueDate: { gte: today.start } },
       include: {
         contract: {
           select: { id: true, contractNumber: true, customer: { select: { name: true } } },
@@ -96,13 +84,11 @@ async function buildSummary() {
     }),
   ]);
 
-  const remainingOf = (rows: Array<{ amountDue: unknown; amountPaid: unknown }>) =>
-    rows.reduce((sum, i) => sum + Number(i.amountDue) - Number(i.amountPaid), 0);
   const motoCount = (status: string) =>
     motoByStatus.find((m) => m.status === status)?._count._all ?? 0;
 
   return {
-    generated_at: now.toISOString(),
+    generated_at: new Date().toISOString(),
     inventory: {
       total: motoByStatus.reduce((sum, m) => sum + m._count._all, 0),
       in_stock: motoCount("in_stock"),
@@ -114,12 +100,15 @@ async function buildSummary() {
       active_sales: activeSalesCount,
       active_contracts: activeContractsCount,
       overdue_count: overdueInstallments.length,
-      overdue_amount: remainingOf(overdueInstallments),
+      overdue_amount: sumRemaining(overdueInstallments),
       due_today_count: dueTodayInstallments.length,
-      due_today_amount: remainingOf(dueTodayInstallments),
-      collected_today: Number(todayPayments._sum.amount ?? 0),
-      payments_today_count: todayPayments._count,
-      collected_month: Number(monthPayments._sum.amount ?? 0),
+      due_today_amount: sumRemaining(dueTodayInstallments),
+      // Approved money only, late fees included; the same figures as on /finance
+      collected_today: todayMoney.collected,
+      payments_today_count: todayMoney.count,
+      pending_approval_today: todayMoney.pending,
+      collected_month: monthMoney.collected,
+      // Installments due this month, without late fees
       expected_month: Number(monthInstallmentAgg._sum.amountDue ?? 0),
     },
     recent_payments: recentPayments.map((p) => ({
@@ -127,6 +116,8 @@ async function buildSummary() {
       amount: Number(p.amount),
       channel: p.paymentChannel,
       verified: p.verified,
+      rejected_at: p.rejectedAt,
+      is_late_fee: p.isLateFee,
       payment_date: p.paymentDate,
       created_at: p.createdAt,
       customer_name:
@@ -141,7 +132,7 @@ async function buildSummary() {
       id: i.id,
       installment_number: i.installmentNumber,
       due_date: i.dueDate,
-      remaining: Number(i.amountDue) - Number(i.amountPaid),
+      remaining: remainingOf(i),
       customer_name: i.contract?.customer?.name ?? i.sale?.customer?.name ?? null,
       contract_id: i.contract?.id ?? null,
       contract_number: i.contract?.contractNumber ?? null,
@@ -153,15 +144,15 @@ async function buildSummary() {
 dashboardRouter.get("/summary", requirePermission("dashboard", "view"), async (req, res) => {
   const forceRefresh = req.query["refresh"] === "1";
   try {
-    if (!forceRefresh && cache && cache.expiresAt > Date.now()) {
+    const day = todayInBangkok();
+    if (!forceRefresh && cache && cache.day === day.getTime() && cache.expiresAt > Date.now()) {
       res.json({ data: cache.data, cached: true });
       return;
     }
-    const data = await buildSummary();
-    cache = { data, expiresAt: Date.now() + CACHE_TTL_MS };
+    const data = await buildSummary(day);
+    cache = { data, day: day.getTime(), expiresAt: Date.now() + CACHE_TTL_MS };
     res.json({ data, cached: false });
   } catch (err: unknown) {
-    const e = err as { message?: string };
-    res.status(500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });

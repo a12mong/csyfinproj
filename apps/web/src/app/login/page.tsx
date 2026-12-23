@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, FormEvent } from "react";
+import { useEffect, useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -18,10 +18,16 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Sent here because the session ended while a page was open
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    setExpired(new URLSearchParams(window.location.search).get("expired") === "1");
+  }, []);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setExpired(false);
     setIsSubmitting(true);
 
     try {
@@ -52,6 +58,12 @@ export default function LoginPage() {
 
         <div className="rounded-lg border border-gray-200 bg-white p-8 shadow-sm">
           <h2 className="mb-6 text-xl font-semibold text-gray-800">เข้าสู่ระบบ</h2>
+
+          {expired && !error && (
+            <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              เซสชันหมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบใหม่
+            </div>
+          )}
 
           {error && (
             <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

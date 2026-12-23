@@ -1,26 +1,45 @@
 import { prisma } from "../../lib/prisma.js";
+import { todayInBangkok } from "../../lib/dates.js";
 import { calculateVat } from "../../lib/vat.js";
 
-export async function generateTaxInvoiceNumber(tx: any = prisma): Promise<string> {
-  const today = new Date();
-  const dateStr = today.toISOString().slice(0, 10).replace(/-/g, ""); // YYYYMMDD
-  const prefix = `TXN-${dateStr}-`;
+// Not in SETTING_KEYS, so no screen lists it. Whoever holds this row is the only
+// one giving out invoice numbers.
+const LOCK_KEY = "lock.tax_invoice_number";
 
-  const lastInvoice = await tx.taxInvoice.findFirst({
-    where: { invoiceNumber: { startsWith: prefix } },
-    orderBy: { invoiceNumber: "desc" },
+let lockRowReady: Promise<unknown> | null = null;
+
+/**
+ * Make sure the lock row exists, once per process and outside any transaction.
+ * Also called when the server starts, so the first invoices don't wait for it.
+ */
+export function ensureInvoiceLockRow(): Promise<unknown> {
+  lockRowReady ??= prisma.$executeRaw`
+    INSERT IGNORE INTO system_settings (\`key\`, value, updated_at) VALUES (${LOCK_KEY}, '1', NOW(3))
+  `.catch((err) => {
+    lockRowReady = null;
+    throw err;
   });
+  return lockRowReady;
+}
 
-  let seq = 1;
-  if (lastInvoice) {
-    const lastSeqStr = lastInvoice.invoiceNumber.replace(prefix, "");
-    const lastSeq = parseInt(lastSeqStr, 10);
-    if (!isNaN(lastSeq)) {
-      seq = lastSeq + 1;
-    }
-  }
+/**
+ * Next number of the day (day in Thailand). It locks out every other invoice
+ * until the transaction ends, so call it as the transaction's last locking step.
+ */
+export async function generateTaxInvoiceNumber(tx: any = prisma): Promise<string> {
+  const prefix = `TXN-${todayInBangkok().toISOString().slice(0, 10).replace(/-/g, "")}-`;
 
-  return `${prefix}${String(seq).padStart(4, "0")}`;
+  await ensureInvoiceLockRow();
+  await tx.$queryRaw`SELECT \`key\` FROM system_settings WHERE \`key\` = ${LOCK_KEY} FOR UPDATE`;
+  // A plain read would miss numbers committed after this transaction's snapshot.
+  // By length first: -10000 comes after -9999.
+  const last: Array<{ invoice_number: string }> = await tx.$queryRaw`
+    SELECT invoice_number FROM tax_invoices
+    WHERE invoice_number LIKE ${`${prefix}%`}
+    ORDER BY CHAR_LENGTH(invoice_number) DESC, invoice_number DESC LIMIT 1 FOR UPDATE`;
+
+  const lastSeq = last[0] ? parseInt(last[0].invoice_number.slice(prefix.length), 10) : 0;
+  return `${prefix}${String((Number.isNaN(lastSeq) ? 0 : lastSeq) + 1).padStart(4, "0")}`;
 }
 
 export async function createTaxInvoice(

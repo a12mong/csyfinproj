@@ -1,6 +1,8 @@
 import { prisma } from "../../lib/prisma.js";
 import { sendInstallmentReminder } from "../notifications/notifications.service.js";
 import type { NotificationChannel } from "@prisma/client";
+import { httpError } from "../../lib/http-error.js";
+import { remainingOf } from "./money.js";
 
 /**
  * Create a notification batch from a list of installment ids.
@@ -22,7 +24,7 @@ export async function createNotificationBatch(input: {
   });
 
   if (installments.length === 0) {
-    throw Object.assign(new Error("No matching installments found"), { statusCode: 400 });
+    throw httpError(400, "ไม่พบงวดที่เลือก กรุณาโหลดหน้าใหม่");
   }
 
   const batch = await prisma.notificationBatch.create({
@@ -40,7 +42,7 @@ export async function createNotificationBatch(input: {
             customerId: customer?.id ?? null,
             customerName: customer?.name ?? null,
             contractNumber: inst.contract?.contractNumber ?? null,
-            amount: Number(inst.amountDue) - Number(inst.amountPaid),
+            amount: remainingOf(inst),
             status: "pending" as const,
           };
         }),
@@ -62,7 +64,7 @@ export async function processNotificationBatch(batchId: string) {
     include: { items: { where: { status: "pending" } } },
   });
   if (!batch) {
-    throw Object.assign(new Error("Batch not found"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบชุดการแจ้งเตือน");
   }
 
   await prisma.notificationBatch.update({
@@ -79,27 +81,25 @@ export async function processNotificationBatch(batchId: string) {
         item.installmentId,
         batch.channel ?? undefined
       );
-      const usedChannel = result.channels[0] ?? null;
       await prisma.notificationBatchItem.update({
         where: { id: item.id },
         data: {
           status: result.success ? "sent" : "failed",
-          channel: usedChannel,
-          error: result.success
-            ? null
-            : result.attemptedChannels.length === 0
-            ? "ไม่มีช่องทางติดต่อของลูกค้า (no contact channel)"
-            : `ส่งไม่สำเร็จ (${result.attemptedChannels.join(", ")})`,
+          channel: result.channels[0] ?? result.attemptedChannels[0] ?? null,
+          error: result.error,
           sentAt: result.success ? new Date() : null,
         },
       });
       if (result.success) sent++;
       else failed++;
     } catch (err: unknown) {
-      const e = err as { message?: string };
+      // Refused reminders (paid, cancelled) say why; anything else is not for the user
+      const e = err as { statusCode?: number; message?: string };
+      if (!e.statusCode) console.error("[Reminders] Unhandled error:", err);
+      const reason = (e.statusCode && e.message) || "เกิดข้อผิดพลาดในระบบ";
       await prisma.notificationBatchItem.update({
         where: { id: item.id },
-        data: { status: "failed", error: (e.message ?? "Unknown error").slice(0, 500) },
+        data: { status: "failed", error: reason.slice(0, 500) },
       });
       failed++;
     }
@@ -114,7 +114,7 @@ export async function processNotificationBatch(batchId: string) {
       completedAt: new Date(),
     },
     include: {
-      items: { orderBy: { createdAt: "asc" } },
+      items: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       createdBy: { select: { id: true, name: true } },
     },
   });
@@ -128,10 +128,10 @@ export async function listNotificationBatches(page = 1, limit = 10) {
     prisma.notificationBatch.findMany({
       skip,
       take: limit,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       include: {
         createdBy: { select: { id: true, name: true } },
-        items: { orderBy: { createdAt: "asc" } },
+        items: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       },
     }),
     prisma.notificationBatch.count(),

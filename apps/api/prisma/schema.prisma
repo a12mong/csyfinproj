@@ -141,9 +141,13 @@ model User {
 
   active        Boolean  @default(true)
   roleId        String?  @map("role_id") @db.VarChar(36)
+  // Raised to end every session opened before (password reset or change)
+  tokenVersion  Int      @default(0) @map("token_version")
 
   sales             Sale[]
   verifiedPayments  Payment[] @relation("VerifiedBy")
+  recordedPayments  Payment[] @relation("RecordedBy")
+  rejectedPayments  Payment[] @relation("RejectedBy")
   deliveryNotes         DeliveryNote[]      @relation("ReceivedBy")
   verifiedDeliveryNotes DeliveryNote[]      @relation("DeliveryNoteVerifiedBy")
   permissions       UserPermission[]
@@ -337,6 +341,13 @@ model Payment {
   rejectedAt       DateTime?      @map("rejected_at")
   // A late fee: never counted into the installment's amount_paid
   isLateFee        Boolean        @default(false) @map("is_late_fee")
+  recordedByUserId String?        @map("recorded_by_user_id") @db.VarChar(36)
+  rejectedByUserId String?        @map("rejected_by_user_id") @db.VarChar(36)
+  // What the money is for: installment, late_fee, down_payment, motorcycle,
+  // finance_payout, commission, addon. Null on older rows (see effectivePurpose)
+  purpose          String?        @db.VarChar(20)
+  // Rows made by one "receive payment", e.g. a slip that covers several installments
+  batchId          String?        @map("batch_id") @db.VarChar(36)
   createdAt        DateTime       @default(now()) @map("created_at")
 
   installment Installment? @relation(fields: [installmentId], references: [id])
@@ -344,12 +355,16 @@ model Payment {
   sale        Sale?        @relation(fields: [saleId], references: [id])
   addon       Addon?       @relation(fields: [addonId], references: [id])
   verifiedBy  User?        @relation("VerifiedBy", fields: [verifiedByUserId], references: [id])
+  recordedBy  User?        @relation("RecordedBy", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+  rejectedBy  User?        @relation("RejectedBy", fields: [rejectedByUserId], references: [id], onDelete: SetNull)
   taxInvoices TaxInvoice[]
 
   @@index([installmentId])
   @@index([contractId])
   @@index([saleId])
   @@index([addonId])
+  @@index([batchId])
+  @@index([lineMessageId])
   @@map("payments")
 }
 

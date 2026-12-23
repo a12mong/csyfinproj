@@ -55,7 +55,7 @@ export const uploadSlip = multer({
     if (ALLOWED_MIME_TYPES.has(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new UploadValidationError("Invalid file type. Only JPG, PNG, and PDF are allowed."));
+      cb(new UploadValidationError("รองรับเฉพาะไฟล์ JPG, PNG และ PDF"));
     }
   },
 });
@@ -158,7 +158,7 @@ export function verifyUploadedFiles(req: Request, res: Response, next: NextFunct
         return;
       }
       await Promise.all(files.map((f) => removeQuietly(f.path)));
-      res.status(400).json({ error: "Invalid file content. Only JPG, PNG, and PDF are allowed." });
+      res.status(400).json({ error: "ไฟล์เสียหายหรือไม่ใช่ JPG, PNG หรือ PDF" });
     })
     .catch(next);
 }

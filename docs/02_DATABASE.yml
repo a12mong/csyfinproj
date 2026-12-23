@@ -22,6 +22,10 @@ tables:
       - name: role
         type: enum(admin, staff, viewer)
         default: staff
+      - name: token_version
+        type: integer
+        default: 0
+        description: "Raised on a password change or reset; sessions opened before that end"
       - name: created_at
         type: timestamp
         default: now()
@@ -56,7 +60,7 @@ tables:
         type: timestamp
 
   motorcycles:
-    description: "Motorcycle inventory"
+    description: "Motorcycle inventory. Chassis and engine numbers are stored upper case without spaces"
     columns:
       - name: id
         type: uuid
@@ -78,8 +82,14 @@ tables:
         type: varchar(50)
       - name: cost_price
         type: decimal(12,2)
+        description: "Before VAT"
+      - name: cost_vat
+        type: decimal(12,2)
+        nullable: true
+        description: "VAT on top of cost_price; null = not recorded"
       - name: selling_price
         type: decimal(12,2)
+        description: "Including VAT. Goods receiving refuses a bike without one"
       - name: status
         type: enum(in_stock, reserved, sold)
         default: in_stock
@@ -168,8 +178,17 @@ tables:
       - name: installment_id
         type: uuid
         references: installments.id
+        nullable: true
       - name: amount
         type: decimal(12,2)
+      - name: purpose
+        type: varchar(20)
+        nullable: true
+        description: "installment | late_fee | down_payment | motorcycle | finance_payout | commission | addon; null on some old rows"
+      - name: batch_id
+        type: varchar(36)
+        nullable: true
+        description: "Same for all rows made by one receipt, e.g. a slip that covers several installments"
       - name: payment_date
         type: date
       - name: slip_image_url
@@ -179,6 +198,18 @@ tables:
         type: boolean
         default: false
       - name: verified_by_user_id
+        type: uuid
+        nullable: true
+        references: users.id
+      - name: recorded_by_user_id
+        type: uuid
+        nullable: true
+        references: users.id
+      - name: rejected_at
+        type: timestamp
+        nullable: true
+        description: "Set = rejected. verified = false without it = waiting for approval"
+      - name: rejected_by_user_id
         type: uuid
         nullable: true
         references: users.id
@@ -214,7 +245,7 @@ tables:
         type: timestamp
 
   addons:
-    description: "Add-on services catalog"
+    description: "Parts, accessories and services. SKUs are stored upper case without spaces"
     columns:
       - name: id
         type: uuid
@@ -226,6 +257,25 @@ tables:
         nullable: true
       - name: price
         type: decimal(12,2)
+        description: "Selling price including VAT. A new part received without one gets (cost_price + cost_vat) x 1.25"
+      - name: cost_price
+        type: decimal(12,2)
+        default: 0
+        description: "Before VAT"
+      - name: cost_vat
+        type: decimal(12,2)
+        nullable: true
+        description: "VAT on top of cost_price; null = not recorded"
+      - name: stock_qty
+        type: integer
+        default: 0
+      - name: type
+        type: enum(part, accessory, service)
+        default: service
+      - name: sku
+        type: varchar(100)
+        unique: true
+        nullable: true
       - name: active
         type: boolean
         default: true
@@ -256,6 +306,10 @@ indexes:
     columns: [status]
   - table: payments
     columns: [installment_id]
+  - table: payments
+    columns: [batch_id]
+  - table: payments
+    columns: [line_message_id]
   - table: sales
     columns: [customer_id]
   - table: motorcycles

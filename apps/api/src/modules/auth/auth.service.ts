@@ -1,7 +1,10 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { httpError } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
-import type { LoginInput, RegisterInput } from "./auth.schemas.js";
+import type { AuthPayload } from "../../middleware/auth.js";
+import { loginIdentifier } from "./auth.schemas.js";
+import type { ChangePasswordInput, LoginInput, RegisterInput } from "./auth.schemas.js";
 
 export interface UserDto {
   id: string;
@@ -37,28 +40,43 @@ function toUserDto(user: {
   };
 }
 
-export async function login(input: LoginInput): Promise<{ token: string; user: UserDto }> {
-  // Either field may hold a username or an email — match against both columns
-  const identifier = (input.username ?? input.email ?? "").trim();
-  const user = await prisma.user.findFirst({
+function signToken(user: { id: string; email: string; role: UserDto["role"]; tokenVersion: number }): string {
+  const payload: AuthPayload = { sub: user.id, email: user.email, role: user.role, tv: user.tokenVersion };
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+}
+
+export function findByIdentifier(identifier: string) {
+  return prisma.user.findFirst({
     where: { OR: [{ username: identifier }, { email: identifier }] },
   });
+}
+
+export async function login(input: LoginInput): Promise<{ token: string; user: UserDto }> {
+  const user = await findByIdentifier(loginIdentifier(input));
 
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
-    throw Object.assign(new Error("Invalid credentials"), { statusCode: 401 });
+    throw httpError(401, "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
   }
 
   if (!user.active) {
-    throw Object.assign(new Error("Account is inactive"), { statusCode: 403 });
+    throw httpError(403, "บัญชีนี้ถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ");
   }
 
-  const token = jwt.sign(
-    { sub: user.id, email: user.email, role: user.role },
-    JWT_SECRET,
-    { expiresIn: JWT_EXPIRES_IN }
-  );
+  return { token: signToken(user), user: toUserDto(user) };
+}
 
-  return { token, user: toUserDto(user) };
+/** Change one's own password. Ends every other session; the answer holds a token for this one. */
+export async function changePassword(userId: string, input: ChangePasswordInput): Promise<{ token: string }> {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw httpError(404, "ไม่พบผู้ใช้");
+  if (!(await bcrypt.compare(input.current_password, user.passwordHash))) {
+    throw httpError(400, "รหัสผ่านปัจจุบันไม่ถูกต้อง");
+  }
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash: await bcrypt.hash(input.new_password, 12), tokenVersion: { increment: 1 } },
+  });
+  return { token: signToken(updated) };
 }
 
 export async function register(
@@ -66,13 +84,13 @@ export async function register(
 ): Promise<{ user: UserDto }> {
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   if (existing) {
-    throw Object.assign(new Error("Email already in use"), { statusCode: 409 });
+    throw httpError(409, "อีเมลนี้ถูกใช้แล้ว");
   }
 
   if (input.username) {
     const usernameTaken = await prisma.user.findUnique({ where: { username: input.username } });
     if (usernameTaken) {
-      throw Object.assign(new Error("Username already in use"), { statusCode: 409 });
+      throw httpError(409, "ชื่อผู้ใช้นี้ถูกใช้แล้ว");
     }
   }
 

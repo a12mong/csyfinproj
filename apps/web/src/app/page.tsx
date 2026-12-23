@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
-import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { ApiError, apiFetch } from "@/lib/api";
 import { TH, formatPrice, formatDate, formatDateTime } from "@/lib/format";
+import { PAYMENT_STATE_LABELS, paymentState } from "@/lib/paymentStatus";
 
 interface DashboardSummary {
   generated_at: string;
@@ -19,6 +21,7 @@ interface DashboardSummary {
     due_today_amount: number;
     collected_today: number;
     payments_today_count: number;
+    pending_approval_today: number;
     collected_month: number;
     expected_month: number;
   };
@@ -27,6 +30,8 @@ interface DashboardSummary {
     amount: number;
     channel: string;
     verified: boolean;
+    rejected_at: string | null;
+    is_late_fee: boolean;
     payment_date: string;
     created_at: string;
     customer_name: string | null;
@@ -44,12 +49,13 @@ interface DashboardSummary {
 }
 
 // Client-side cache: paint instantly from sessionStorage, then revalidate.
-const CACHE_KEY = "dashboard-summary-v1";
+// The key holds the user: figures must not reach the next person on this computer.
+const cacheKey = (userId: string) => `dashboard-summary-v2:${userId}`;
 const CLIENT_CACHE_MS = 5 * 60 * 1000;
 
-function readCache(): DashboardSummary | null {
+function readCache(userId: string): DashboardSummary | null {
   try {
-    const raw = sessionStorage.getItem(CACHE_KEY);
+    const raw = sessionStorage.getItem(cacheKey(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { data: DashboardSummary; ts: number };
     if (Date.now() - parsed.ts > CLIENT_CACHE_MS) return null;
@@ -59,13 +65,27 @@ function readCache(): DashboardSummary | null {
   }
 }
 
-function writeCache(data: DashboardSummary) {
+function writeCache(userId: string, data: DashboardSummary) {
   try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() }));
+    sessionStorage.setItem(cacheKey(userId), JSON.stringify({ data, ts: Date.now() }));
   } catch {
     // storage full / unavailable — ignore
   }
 }
+
+function clearCache(userId: string) {
+  try {
+    sessionStorage.removeItem(cacheKey(userId));
+  } catch {
+    // storage unavailable — nothing was cached
+  }
+}
+
+const PAYMENT_STATE_STYLES = {
+  approved: "text-green-600",
+  pending: "text-amber-600",
+  rejected: "text-red-600",
+};
 
 interface StatCardProps {
   title: string;
@@ -85,37 +105,48 @@ function StatCard({ title, value, sub, accent = "text-gray-900" }: StatCardProps
 }
 
 export default function DashboardPage() {
+  const { user } = useAuth();
+  const userId = user?.id;
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchSummary = useCallback(async (force = false) => {
+    if (!userId) return;
     if (force) setRefreshing(true);
     try {
       const res = await apiFetch<{ data: DashboardSummary }>(
         `/dashboard/summary${force ? "?refresh=1" : ""}`
       );
       setSummary(res.data);
-      writeCache(res.data);
+      writeCache(userId, res.data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "โหลดข้อมูลสถิติไม่สำเร็จ");
+      if (err instanceof ApiError && err.status === 403) {
+        // The right was taken away: old figures must go too
+        clearCache(userId);
+        setSummary(null);
+        setError("ไม่มีสิทธิ์ดูแดชบอร์ด");
+      } else {
+        setError(err instanceof Error ? err.message : "โหลดข้อมูลสถิติไม่สำเร็จ");
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
-    const cached = readCache();
+    if (!userId) return;
+    const cached = readCache(userId);
     if (cached) {
       setSummary(cached);
       setLoading(false);
     }
     // Always revalidate in the background (server has its own 60s cache)
     fetchSummary();
-  }, [fetchSummary]);
+  }, [userId, fetchSummary]);
 
   const fin = summary?.finance;
 
@@ -160,7 +191,7 @@ export default function DashboardPage() {
               />
             ))}
           </div>
-        ) : (
+        ) : !summary ? null : (
           <div className="space-y-6">
             {/* Finance KPIs */}
             <div>
@@ -169,15 +200,15 @@ export default function DashboardPage() {
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 <StatCard
-                  title="เก็บเงินวันนี้"
+                  title="เก็บเงินวันนี้ (อนุมัติแล้ว)"
                   value={formatPrice(fin?.collected_today ?? 0)}
-                  sub={`${fin?.payments_today_count ?? 0} รายการชำระวันนี้`}
+                  sub={`${fin?.payments_today_count ?? 0} รายการ · รออนุมัติ ${formatPrice(fin?.pending_approval_today ?? 0)}`}
                   accent="text-green-600"
                 />
                 <StatCard
-                  title="เก็บเงินเดือนนี้"
+                  title="เก็บเงินเดือนนี้ (อนุมัติแล้ว)"
                   value={formatPrice(fin?.collected_month ?? 0)}
-                  sub={`เป้าหมายเดือนนี้ ${formatPrice(fin?.expected_month ?? 0)}`}
+                  sub={`เป้าค่างวด (ไม่รวมค่าปรับ) ${formatPrice(fin?.expected_month ?? 0)}`}
                   accent="text-primary-700"
                 />
                 <StatCard
@@ -219,7 +250,7 @@ export default function DashboardPage() {
                 />
                 <StatCard
                   title="สัญญากำลังผ่อน"
-                  value={(fin?.active_contracts ?? 0) + (fin?.active_sales ?? 0)}
+                  value={fin?.active_contracts ?? 0}
                   accent="text-primary-700"
                 />
                 <StatCard title="ลูกค้าทั้งหมด" value={summary?.customers.total ?? 0} />
@@ -293,15 +324,18 @@ export default function DashboardPage() {
                             <span className="font-mono">{p.contract_number ?? "—"}</span>
                             {" · "}
                             {TH.paymentChannel[p.channel] ?? p.channel}
-                            {p.verified ? (
-                              <span className="ml-1.5 text-green-600 font-medium">✓ ตรวจแล้ว</span>
-                            ) : (
-                              <span className="ml-1.5 text-amber-600 font-medium">รอตรวจ</span>
-                            )}
+                            {p.is_late_fee && " · ค่าปรับ"}
+                            <span className={`ml-1.5 font-medium ${PAYMENT_STATE_STYLES[paymentState(p)]}`}>
+                              {PAYMENT_STATE_LABELS[paymentState(p)]}
+                            </span>
                           </p>
                         </div>
                         <div className="text-right shrink-0">
-                          <p className="text-sm font-semibold text-green-700">
+                          <p
+                            className={`text-sm font-semibold ${
+                              paymentState(p) === "rejected" ? "text-gray-400 line-through" : "text-green-700"
+                            }`}
+                          >
                             +{formatPrice(p.amount)}
                           </p>
                           <p className="text-xs text-gray-500 mt-0.5">{formatDate(p.payment_date)}</p>

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { factories } from "../factories";
-import { generateToken, makeRequest, jsonResponse } from "../helpers";
+import { generateToken, makeRequest, jsonResponse, postPayment } from "../helpers";
 import { testPrisma as prisma } from "../setup";
 
 describe("Sales Integration Tests", () => {
@@ -40,11 +40,11 @@ describe("Sales Integration Tests", () => {
       }>(response);
       expect(data.data.paymentMethod).toBe("cash");
       expect(data.data.status).toBe("completed"); // Cash sales complete immediately
-      expect(data.data.financeAmount).toBe(0);
+      expect(Number(data.data.financeAmount)).toBe(0);
       expect(data.data.numInstallments).toBe(0);
     });
 
-    it("should create an IN-HOUSE INSTALLMENT sale with contract", async () => {
+    it("should create an IN-HOUSE INSTALLMENT sale that waits for its contract", async () => {
       const user = await factories.createAdmin();
       const customer = await factories.createCustomer();
       const motorcycle = await factories.createMotorcycle();
@@ -78,8 +78,9 @@ describe("Sales Integration Tests", () => {
       }>(response);
       expect(data.data.paymentMethod).toBe("installment");
       expect(data.data.status).toBe("active");
-      expect(data.data.financeAmount).toBe(20000);
-      expect(data.data.numInstallments).toBe(12);
+      expect(Number(data.data.financeAmount)).toBe(20000);
+      // Terms and schedule are set on the contract, not on the sale
+      expect(data.data.numInstallments).toBe(0);
     });
 
     it("should create a FINANCE COMPANY sale with company reference", async () => {
@@ -119,10 +120,11 @@ describe("Sales Integration Tests", () => {
       expect(data.data.paymentMethod).toBe("finance_company");
       expect(data.data.financeCompanyName).toBe("กรุงศรีออโต้");
       expect(data.data.financeReferenceNumber).toBe("FC-2026-0001");
-      expect(data.data.status).toBe("active");
+      // The finance company pays the shop in full, nothing is collected in installments
+      expect(data.data.status).toBe("completed");
     });
 
-    it("should create a new sale with installment generation", async () => {
+    it("should create a new installment sale", async () => {
       const user = await factories.createAdmin();
       const customer = await factories.createCustomer();
       const motorcycle = await factories.createMotorcycle();
@@ -154,12 +156,12 @@ describe("Sales Integration Tests", () => {
         };
       }>(response);
       expect(data.data.status).toBe("active");
-      expect(data.data.financeAmount).toBe(20000);
+      expect(Number(data.data.financeAmount)).toBe(20000);
       expect(data.data.installments).toBeDefined();
       expect(Array.isArray(data.data.installments)).toBe(true);
     });
 
-    it("should generate correct number of installments", async () => {
+    it("should not generate installments before there is a contract", async () => {
       const user = await factories.createAdmin();
       const customer = await factories.createCustomer();
       const motorcycle = await factories.createMotorcycle();
@@ -182,7 +184,7 @@ describe("Sales Integration Tests", () => {
 
       expect(response.status).toBe(201);
       const data = await jsonResponse<{ data: { id: string; installments: unknown[] } }>(response);
-      expect(data.data.installments.length).toBe(12);
+      expect(data.data.installments).toEqual([]);
     });
 
     it("should attach add-ons to sale", async () => {
@@ -347,7 +349,7 @@ describe("Sales Integration Tests", () => {
         };
       }>(contractResponse);
 
-      expect(contractData.data.contractNumber).toMatch(/^CT-\d{6}$/);
+      expect(contractData.data.contractNumber).toMatch(/^CTR-\d{6}-\d{3,}$/);
       expect(contractData.data.numInstallments).toBe(12);
       expect(contractData.data.installments.length).toBe(12);
 
@@ -405,24 +407,16 @@ describe("Sales Integration Tests", () => {
 
       // Pay first installment in full
       const firstInstallmentId = contractData.data.installments[0].id;
-      const paymentResponse = await makeRequest(
-        "POST",
-        `/api/v1/contracts/${contractData.data.id}/installments/${firstInstallmentId}/pay`,
-        token,
-        {
-          amount: 14000,
-          payment_date: new Date().toISOString().split("T")[0],
-          payment_channel: "bank_transfer",
-        }
-      );
+      const installment = () => prisma.installment.findUniqueOrThrow({ where: { id: firstInstallmentId } });
+      const due = Number((await installment()).amountDue);
 
-      expect(paymentResponse.status).toBe(201);
-      const paymentData = await jsonResponse<{
-        data: {
-          installment: { status: string; amountPaid: number };
-        };
-      }>(paymentResponse);
-      expect(paymentData.data.installment.status).toBe("paid");
+      const partial = await postPayment(token, { contract_id: contractData.data.id, amount: 4000 });
+      expect(partial.status).toBe(201);
+      expect((await installment()).status).toBe("partially_paid");
+
+      const rest = await postPayment(token, { contract_id: contractData.data.id, amount: due - 4000 });
+      expect(rest.status).toBe(201);
+      expect((await installment()).status).toBe("paid");
     });
   });
 
@@ -444,7 +438,8 @@ describe("Sales Integration Tests", () => {
       expect(response.status).toBe(201);
       const data = await jsonResponse<{ data: { invoiceCustomerId: string; buyerCustomerId: string | null } }>(response);
       expect(data.data.invoiceCustomerId).toBe(customer.id);
-      expect(data.data.buyerCustomerId).toBeNull();
+      // Nobody else named: the invoice customer is the buyer
+      expect(data.data.buyerCustomerId).toBe(customer.id);
     });
 
     it("should reject cash sale with finance invoice customer and no buyer_customer_id", async () => {
@@ -463,7 +458,7 @@ describe("Sales Integration Tests", () => {
 
       expect(response.status).toBe(400);
       const body = await jsonResponse<{ error: string }>(response);
-      expect(body.error).toContain("buyer_customer_id");
+      expect(body.error).toContain("กรุณาเลือกผู้ซื้อจริง");
     });
 
     it("should create a cash sale with finance invoice customer and personal buyer", async () => {
@@ -527,7 +522,7 @@ describe("Sales Integration Tests", () => {
 
       expect(response.status).toBe(400);
       const body = await jsonResponse<{ error: string }>(response);
-      expect(body.error).toContain("personal or individual");
+      expect(body.error).toContain("ต้องเป็นบุคคลทั่วไป");
     });
 
     it("should return invoiceCustomer and buyerCustomer with type in sale detail", async () => {
@@ -583,7 +578,8 @@ describe("Sales Integration Tests", () => {
       const motorcycle = await factories.createMotorcycle();
       const token = generateToken({ email: user.email, role: "admin" }, user.id);
 
-      const sale = await factories.createSale(customer.id, motorcycle.id, user.id);
+      // A down payment would have to be approved first
+      const sale = await factories.createSale(customer.id, motorcycle.id, user.id, { downPayment: 0 as never });
 
       const response = await makeRequest("PATCH", `/api/v1/sales/${sale.id}`, token, {
         status: "completed",
@@ -604,6 +600,7 @@ describe("Sales Integration Tests", () => {
 
       const response = await makeRequest("PATCH", `/api/v1/sales/${sale.id}`, token, {
         status: "cancelled",
+        cancel_reason: "ลูกค้าเปลี่ยนใจ",
       });
 
       expect(response.status).toBe(200);

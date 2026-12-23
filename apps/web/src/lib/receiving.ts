@@ -1,4 +1,4 @@
-import { discountedUnitCost, splitVat } from "./document-math";
+import { discountedUnitCost, splitVat, toBaht, toSatang } from "./document-math";
 import { todayLocalISO, toNum } from "./format";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
@@ -27,11 +27,14 @@ export interface DeliveryNoteHeaderApi {
   vat_rate: number | null;
   /** The item prices were typed including VAT */
   prices_include_vat: boolean;
-  subtotal: number | null;
-  vat_amount: number | null;
-  grand_total: number | null;
-  document_total: number | null;
+  // Prices are left out for users who neither type notes in nor may see costs
+  subtotal?: number | null;
+  vat_amount?: number | null;
+  grand_total?: number | null;
+  document_total?: number | null;
   stock_posted: boolean;
+  /** Sent back when verifying, so a note edited meanwhile is not received unseen */
+  updated_at: string;
   received_by?: { id: string; name: string; email: string };
 }
 
@@ -40,15 +43,15 @@ export interface DeliveryNoteItemApi {
   item_type: "motorcycle" | "part" | "accessory";
   description: string;
   quantity: number;
-  unit_cost: number;
+  unit_cost?: number;
   /** Whole line: before VAT, VAT, including VAT */
-  amount: number;
-  vat_amount: number | null;
-  total: number | null;
+  amount?: number;
+  vat_amount?: number | null;
+  total?: number | null;
   selling_price: number | null;
   part_number: string | null;
-  list_price: number | null;
-  discount_percent: number | null;
+  list_price?: number | null;
+  discount_percent?: number | null;
   addon_id: string | null;
   model_version: string | null;
   model_code: string | null;
@@ -89,6 +92,8 @@ export interface SupplierDefaultsApi {
 export interface KnownPart {
   part_number: string;
   in_stock: boolean;
+  /** false = switched off for sales; null = not in stock yet */
+  active: boolean | null;
   name: string | null;
   item_type: "part" | "accessory" | null;
   stock_qty: number | null;
@@ -108,10 +113,20 @@ export interface KnownBike {
   colors: Array<{ model_code: string; color: string }>;
 }
 
+/** Stock item that has the name asked for */
+export interface SameNameItem {
+  id: string;
+  name: string;
+  item_type: "part" | "accessory";
+  part_number: string | null;
+  selling_price: number;
+  stock_qty: number;
+}
+
 export interface LookupApi {
   parts: KnownPart[];
   bikes: KnownBike[];
-  unnumbered: Array<{ id: string; name: string; stock_qty: number }>;
+  same_name: SameNameItem[];
 }
 
 export interface ReadDocumentApi {
@@ -234,6 +249,10 @@ export const partPrice = (p: PartRow) =>
 /** Price before discount on the invoice, with VAT: the supplier's retail price. */
 export const retailPrice = (p: PartRow, vatRate: number, includesVat: boolean) =>
   splitVat(toNum(p.list_price), vatRate, includesVat).includingVat;
+
+/** Selling price (with VAT) of a new part when none is typed: cost including VAT + 25%. */
+export const markupPrice = (unitCost: number, unitVat: number) =>
+  toBaht(Math.round(((toSatang(unitCost) + toSatang(unitVat)) * 125) / 100));
 
 /** 1,234.50 */
 export const amountText = (n: number | null | undefined) =>

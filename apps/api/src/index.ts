@@ -28,6 +28,10 @@ import { pdpaResponseMask } from "./middleware/pdpa.js";
 import { financeRouter } from "./modules/finance/finance.router.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.router.js";
 import { requireAuth } from "./middleware/auth.js";
+import { hideDatabaseErrors } from "./middleware/errors.js";
+import { PRINT_SCRIPT } from "./lib/html.js";
+import { sendError } from "./lib/http-error.js";
+import { ensureInvoiceLockRow } from "./modules/payments/invoices.service.js";
 
 const app: Application = express();
 const PORT = process.env.PORT || 4000;
@@ -40,7 +44,13 @@ if (process.env.NODE_ENV === "production") {
 
 // Allow the web app (different origin in dev/deploy) to embed images we serve
 // (payment slips, customer documents) — auth is still enforced per-endpoint.
-app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+    // On a plain-http address this would fetch print.js over https, which fails
+    contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
+  })
+);
 
 const allowedOrigins = (process.env.CORS_ORIGIN ?? "http://localhost:3000").split(",");
 app.use(cors({
@@ -69,6 +79,8 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 app.use(cookieParser());
+
+app.use(hideDatabaseErrors);
 
 // Mount LINE webhook BEFORE express.json() so raw body is available for signature validation
 app.use("/api/v1/webhooks/line", lineWebhookRouter);
@@ -103,10 +115,16 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
+// The print pages' button; no sign-in needed, it holds no data
+app.get("/api/v1/static/print.js", (_req, res) => {
+  res.type("application/javascript").setHeader("Cache-Control", "public, max-age=3600");
+  res.send(PRINT_SCRIPT);
+});
+
 // API v1 routes
 app.use("/api/v1", auditTap);
-// PDPA policy: mask PII fields in every JSON response unless the requester
-// has customers.view_pii — applies to all routes automatically.
+// Response policy: masks ID numbers and leaves out cost prices for users without
+// the right, and never sends the LINE link code — applies to all routes.
 app.use("/api/v1", pdpaResponseMask);
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/motorcycles", motorcyclesRouter);
@@ -135,11 +153,11 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const e = (err ?? {}) as { status?: unknown; statusCode?: unknown; message?: unknown; code?: unknown };
 
   let status = 500;
-  let message = "Internal server error";
+  let message = "";
 
   if (err instanceof MulterError) {
     status = 400;
-    message = err.code === "LIMIT_FILE_SIZE" ? "File too large" : "Invalid file upload";
+    message = err.code === "LIMIT_FILE_SIZE" ? "ไฟล์มีขนาดใหญ่เกินกำหนด" : "อัปโหลดไฟล์ไม่สำเร็จ";
   } else {
     const candidate = Number(e.statusCode ?? e.status);
     if (Number.isInteger(candidate) && candidate >= 400 && candidate < 500) {
@@ -149,12 +167,13 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     }
   }
 
-  if (status >= 500) {
-    console.error("[API] Unhandled error:", err);
-  }
-
   if (res.headersSent) {
+    if (status >= 500) console.error("[API] Unhandled error:", err);
     _next(err); // let Express close the connection
+    return;
+  }
+  if (status >= 500) {
+    sendError(res, err);
     return;
   }
   res.status(status).json({ error: message });
@@ -167,6 +186,7 @@ process.on("unhandledRejection", (reason) => {
 });
 
 startAuditRetentionJob();
+ensureInvoiceLockRow().catch((err) => console.error("[API] invoice lock row:", err));
 
 app.listen(PORT, () => {
   console.log(`API server running on http://localhost:${PORT}`);

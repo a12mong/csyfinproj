@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Fragment, useEffect, useState, useCallback } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
 import { apiFetch } from "@/lib/api";
@@ -27,7 +27,11 @@ const ENTITY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "customers", label: "ลูกค้า" },
   { value: "contracts", label: "สัญญา" },
   { value: "motorcycles", label: "รถจักรยานยนต์" },
+  { value: "addons", label: "สินค้า/บริการเสริม" },
   { value: "delivery-notes", label: "ใบรับสินค้า" },
+  { value: "contract-imports", label: "นำเข้าสัญญาจาก Excel" },
+  { value: "late-fees", label: "ค่าปรับ" },
+  { value: "notifications", label: "การแจ้งเตือน" },
   { value: "finance", label: "การเงิน" },
   { value: "users", label: "ผู้ใช้งาน" },
   { value: "roles", label: "role และสิทธิ์" },
@@ -43,10 +47,12 @@ export default function AuditLogsPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const params = new URLSearchParams({ page: String(page) });
       if (entity) params.set("entity", entity);
@@ -58,8 +64,10 @@ export default function AuditLogsPage() {
       );
       setLogs(res.data);
       setTotal(res.total);
-    } catch {
+    } catch (err) {
       setLogs([]);
+      setTotal(0);
+      setError(err instanceof Error ? err.message : "โหลดประวัติไม่สำเร็จ");
     } finally {
       setLoading(false);
     }
@@ -171,13 +179,13 @@ export default function AuditLogsPage() {
                   ) : logs.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-10 text-center text-sm text-gray-400">
-                        ไม่พบประวัติตามเงื่อนไข
+                        {error ? <span className="text-red-600">{error}</span> : "ไม่พบประวัติตามเงื่อนไข"}
                       </td>
                     </tr>
                   ) : (
                     logs.map((log) => (
-                      <>
-                        <tr key={log.id} className="hover:bg-gray-50/50">
+                      <Fragment key={log.id}>
+                        <tr className="hover:bg-gray-50/50">
                           <td className="px-4 py-2.5 text-gray-600 whitespace-nowrap">
                             {new Date(log.createdAt).toLocaleString("th-TH", {
                               dateStyle: "short",
@@ -187,7 +195,14 @@ export default function AuditLogsPage() {
                           <td className="px-4 py-2.5 text-gray-700">
                             {log.userName ?? <span className="text-gray-400">ระบบ</span>}
                           </td>
-                          <td className="px-4 py-2.5 text-gray-800">{log.summary}</td>
+                          <td className="px-4 py-2.5 text-gray-800">
+                            {log.summary}
+                            {log.entityId && (
+                              <span className="block font-mono text-[11px] text-gray-400 break-all">
+                                รหัสรายการ: {log.entityId}
+                              </span>
+                            )}
+                          </td>
                           <td className="px-4 py-2.5 text-center">
                             {log.statusCode == null ? (
                               <span className="text-gray-400">—</span>
@@ -213,7 +228,7 @@ export default function AuditLogsPage() {
                           </td>
                         </tr>
                         {expandedId === log.id && (
-                          <tr key={`${log.id}-detail`}>
+                          <tr>
                             <td colSpan={5} className="px-6 py-3 bg-gray-50/70">
                               <pre className="text-[11px] text-gray-600 whitespace-pre-wrap break-all max-h-48 overflow-y-auto">
                                 {JSON.stringify(log.changes, null, 2)}
@@ -224,7 +239,7 @@ export default function AuditLogsPage() {
                             </td>
                           </tr>
                         )}
-                      </>
+                      </Fragment>
                     ))
                   )}
                 </tbody>

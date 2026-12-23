@@ -9,14 +9,15 @@
 // _prisma_migrations history. The first time this script meets such a
 // database it switches it over, once:
 //   1. `prisma db push` (the old way) brings it up to the current schema
-//   2. every migration folder is marked as applied (`prisma migrate resolve`)
+//   2. every migration folder is marked as applied (`prisma migrate resolve`),
+//      the baseline last: an interrupted switch can simply be run again
 // From then on it only runs `prisma migrate deploy`.
 //
 // --accept-data-loss is passed to that one-time db push only (dev).
 // An empty database skips the switch and is built from the migrations.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
@@ -63,6 +64,21 @@ async function readState(db) {
   return { appTables, applied };
 }
 
+/** Run the UPDATE statements of the given migrations, in order. */
+async function runBackfills(names) {
+  const db = new PrismaClient();
+  try {
+    for (const name of names) {
+      const sql = readFileSync(join(migrationsDir, name, "migration.sql"), "utf8").replace(/^\s*--.*$/gm, "");
+      const updates = sql.split(/;\s*(?:\n|$)/).map((s) => s.trim()).filter((s) => /^UPDATE\s/i.test(s));
+      for (const statement of updates) await db.$executeRawUnsafe(statement);
+      if (updates.length > 0) console.log(`Back-filled data of ${name} (${updates.length} statements).`);
+    }
+  } finally {
+    await db.$disconnect();
+  }
+}
+
 async function main() {
   const migrations = localMigrations();
   if (migrations.length === 0) throw new Error(`No migrations found in ${migrationsDir}`);
@@ -90,7 +106,12 @@ async function main() {
       `Database has ${state.appTables} tables but no migration baseline: switching it from db push to migrations (one time).`,
     );
     prisma(["db", "push", "--skip-generate", ...(acceptDataLoss ? ["--accept-data-loss"] : [])]);
-    for (const name of missing) {
+    // db push only creates structure. The data back-fills in the migrations
+    // (UPDATE statements that touch only rows not filled yet) still have to run.
+    await runBackfills(missing);
+    // The baseline goes last: it marks the switch as done, so a run that was
+    // interrupted before it starts over in full.
+    for (const name of [...missing.filter((m) => m !== baseline), baseline]) {
       prisma(["migrate", "resolve", "--applied", name]);
     }
   } else if (state.appTables === 0) {

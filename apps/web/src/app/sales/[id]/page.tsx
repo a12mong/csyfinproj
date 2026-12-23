@@ -1,45 +1,76 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
-import { apiFetch } from "@/lib/api";
-import { formatPrice, formatDate, TH, interestRateLabel, installmentStatusLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
-import type { SaleWithInstallments, Installment, Payment } from "@csyfinproj/shared";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1";
+import { useAuth } from "@/contexts/AuthContext";
+import { API_BASE_URL, apiFetch } from "@/lib/api";
+import { formatPrice, formatDate, TH, interestRateLabel, installmentLabel, sumMoney, toNum, round2, outstanding } from "@/lib/format";
+import { paymentState, PAYMENT_STATE_LABELS, type PaymentState } from "@/lib/paymentStatus";
+import type { Installment } from "@csyfinproj/shared";
+import CancelSale from "./CancelSale";
+import SaleMoneyCard from "./SaleMoneyCard";
+import type { SaleDetail } from "./types";
 
 // ─── installment status badge ─────────────────────────────────────────────────
 
-const INSTALLMENT_STATUS_STYLES: Record<Installment["status"], string> = {
-  pending: "bg-yellow-50 text-yellow-700",
-  paid: "bg-green-50 text-green-700",
-  overdue: "bg-red-50 text-red-700",
-  partially_paid: "bg-orange-50 text-orange-700",
-};
+// "Overdue" is worked out from the due date; the stored status never says it
+const isInstallmentOverdue = (i: Installment) => installmentLabel(i) === TH.installmentStatus.overdue;
 
-function InstallmentBadge({
-  status,
-  dueDate,
-}: {
-  status: Installment["status"];
-  dueDate?: string;
-}) {
-  const advance = isAdvancePartial(status, dueDate);
+type InstallmentRow = SaleDetail["installments"][number];
+
+/** What was paid on an installment itself, late fees left out. */
+const paidOn = (i: InstallmentRow, state: PaymentState) =>
+  sumMoney((i.payments ?? []).filter((p) => !p.isLateFee && paymentState(p) === state), (p) => p.amount);
+
+const hasWaitingPayment = (i: InstallmentRow) =>
+  (i.payments ?? []).some((p) => !p.isLateFee && paymentState(p) === "pending");
+
+/** An installment is marked paid when the money is recorded; it counts once that is approved. */
+const isPaid = (i: InstallmentRow) => i.status === "paid" && !hasWaitingPayment(i);
+
+function InstallmentBadge({ installment }: { installment: InstallmentRow }) {
+  if (installment.status === "paid" && !isPaid(installment)) {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-50 text-yellow-700">
+        จ่ายครบ รออนุมัติ
+      </span>
+    );
+  }
+  const style = isInstallmentOverdue(installment)
+    ? "bg-red-50 text-red-700"
+    : installment.status === "paid"
+      ? "bg-green-50 text-green-700"
+      : installment.status === "partially_paid"
+        ? "bg-orange-50 text-orange-700"
+        : "bg-yellow-50 text-yellow-700";
   return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-        advance
-          ? "bg-sky-50 text-sky-700"
-          : INSTALLMENT_STATUS_STYLES[status] ?? "bg-gray-100 text-gray-500"
-      }`}
-    >
-      {installmentStatusLabel(status, dueDate)}
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${style}`}>
+      {installmentLabel(installment)}
     </span>
   );
 }
+
+const PAYMENT_STATE_STYLES: Record<PaymentState, string> = {
+  approved: "text-green-600",
+  pending: "text-amber-500",
+  rejected: "text-red-600",
+};
+
+const INVOICE_TYPE_LABELS: Record<string, string> = {
+  motorcycle: "ค่ารถ",
+  down_payment: "เงินดาวน์",
+  commission: "ค่าคอมมิชชัน",
+  installment: "ค่างวด",
+  addon: "สินค้า/บริการเสริม",
+};
+
+const ADDON_TYPE_LABELS: Record<string, string> = {
+  service: "บริการ",
+  part: "อะไหล่",
+  accessory: "อุปกรณ์เสริม",
+};
 
 // ─── sale status badge ────────────────────────────────────────────────────────
 
@@ -54,27 +85,27 @@ const SALE_STATUS_STYLES: Record<string, string> = {
 
 export default function SaleDetailPage() {
   const params = useParams<{ id: string }>();
-  const [sale, setSale] = useState<SaleWithInstallments | null>(null);
+  const { hasAction } = useAuth();
+  const [sale, setSale] = useState<SaleDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function fetchSale() {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await apiFetch<{ data: SaleWithInstallments }>(
-          `/sales/${params.id}`
-        );
-        setSale(res.data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลรายการขายได้");
-      } finally {
-        setLoading(false);
-      }
+  const fetchSale = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ data: SaleDetail }>(`/sales/${params.id}`);
+      setSale(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลรายการขายได้");
+    } finally {
+      setLoading(false);
     }
-    fetchSale();
   }, [params.id]);
+
+  useEffect(() => {
+    fetchSale();
+  }, [fetchSale]);
 
   if (loading) {
     return (
@@ -112,15 +143,20 @@ export default function SaleDetailPage() {
   const isInstallment = sale.paymentMethod === "installment";
   const isFinanceCompany = sale.paymentMethod === "finance_company";
   const isCash = sale.paymentMethod === "cash";
+  const isCancelled = sale.status === "cancelled";
+  const showCost = hasAction("inventory", "view_cost_price");
+  const discount = toNum(sale.discountAmount);
 
-  const paidCount = (sale.installments ?? []).filter((i) => i.status === "paid").length;
-  const overdueCount = (sale.installments ?? []).filter(
-    (i) => i.status === "overdue"
-  ).length;
-  const totalPaid = sumMoney(sale.installments ?? [], (i) => i.amountPaid);
+  const installments: InstallmentRow[] = sale.installments ?? [];
+  const paidCount = installments.filter(isPaid).length;
+  const waitingCount = installments.filter((i) => i.status === "paid" && !isPaid(i)).length;
+  const overdueCount = installments.filter(isInstallmentOverdue).length;
+  const totalPaid = sumMoney(installments, (i) => paidOn(i, "approved"));
+  const totalWaiting = sumMoney(installments, (i) => paidOn(i, "pending"));
   // What is left to pay includes the interest once there is a contract
   const linkedContract = sale.linkedContract;
   const remaining = round2(toNum(linkedContract?.totalAmount ?? sale.financeAmount) - totalPaid);
+  const toReturn = isCancelled ? [] : sale.cancelledContracts.filter((c) => c.approvedAmount > 0);
 
   return (
     <DashboardLayout>
@@ -156,10 +192,28 @@ export default function SaleDetailPage() {
               </span>
             </div>
           </div>
+          <CancelSale sale={sale} onCancelled={fetchSale} />
         </div>
 
+        {isCancelled && (
+          <div
+            className={`mb-6 rounded-lg border px-4 py-3 text-sm ${
+              sale.approvedAmount > 0
+                ? "bg-red-50 border-red-300 text-red-700"
+                : "bg-gray-50 border-gray-200 text-gray-600"
+            }`}
+          >
+            <p className="font-semibold">รายการขายนี้ถูกยกเลิกแล้ว</p>
+            {sale.approvedAmount > 0 && (
+              <p className="mt-1">
+                มีเงินรับแล้ว {formatPrice(sale.approvedAmount)} ต้องคืนเงิน/ออกใบลดหนี้นอกระบบ
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Cash completed notice */}
-        {isCash && (
+        {isCash && !isCancelled && (
           <div className="mb-6 flex items-center gap-2 rounded-lg bg-green-50 border border-green-200 px-4 py-3">
             <span className="text-green-600">✓</span>
             <p className="text-sm text-green-700">
@@ -178,17 +232,42 @@ export default function SaleDetailPage() {
         )}
 
         {/* Linked contract notice */}
-        {(sale as any).linkedContract && (
+        {linkedContract && (
           <div className="mb-6 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between shadow-sm">
             <p className="text-sm text-emerald-800">
-              รายการขายนี้เชื่อมโยงกับสัญญาเช่าซื้อเลขที่: <strong>{(sale as any).linkedContract.contractNumber}</strong> (สถานะ: <span className="font-semibold">{TH.contractStatus[(sale as any).linkedContract.status] ?? (sale as any).linkedContract.status}</span>)
+              รายการขายนี้เชื่อมโยงกับสัญญาเช่าซื้อเลขที่: <strong>{linkedContract.contractNumber}</strong> (สถานะ: <span className="font-semibold">{TH.contractStatus[linkedContract.status] ?? linkedContract.status}</span>)
             </p>
             <Link
-              href={`/contracts/${(sale as any).linkedContract.id}`}
+              href={`/contracts/${linkedContract.id}`}
               className="text-xs font-semibold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-3 py-1.5 rounded-lg transition-colors border border-emerald-200"
             >
               ไปหน้าสัญญา →
             </Link>
+          </div>
+        )}
+
+        {sale.cancelledContracts.length > 0 && (
+          <p className="mb-6 text-xs text-gray-500">
+            สัญญาที่ยกเลิกแล้ว:{" "}
+            {sale.cancelledContracts.map((c, i) => (
+              <span key={c.id}>
+                {i > 0 && ", "}
+                <Link href={`/contracts/${c.id}`} className="text-primary-600 hover:underline">
+                  {c.contractNumber}
+                </Link>
+              </span>
+            ))}
+          </p>
+        )}
+
+        {toReturn.length > 0 && (
+          <div role="alert" className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            {toReturn.map((c) => (
+              <p key={c.id}>
+                สัญญา {c.contractNumber} ที่ยกเลิกแล้วรับเงินไว้ {formatPrice(c.approvedAmount)}{" "}
+                ต้องคืนเงินหรือหักกับสัญญาใหม่นอกระบบ
+              </p>
+            ))}
           </div>
         )}
 
@@ -199,14 +278,14 @@ export default function SaleDetailPage() {
             <p className="text-lg font-bold text-gray-900">
               {formatPrice(sale.totalPrice)}
             </p>
-            {Number((sale as unknown as { discountAmount?: number }).discountAmount) > 0 && (
+            {discount > 0 && (
               <p className="text-xs text-green-700 mt-0.5">
-                ส่วนลด -{formatPrice(Number((sale as unknown as { discountAmount?: number }).discountAmount))}
+                ส่วนลด -{formatPrice(discount)}
               </p>
             )}
           </div>
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            <p className="text-xs text-gray-500 mb-1">เงินดาวน์</p>
+            <p className="text-xs text-gray-500 mb-1">{isCash ? "ราคาสุทธิ" : "เงินดาวน์"}</p>
             <p className="text-lg font-bold text-gray-900">
               {formatPrice(sale.downPayment)}
             </p>
@@ -219,7 +298,7 @@ export default function SaleDetailPage() {
                   {formatPrice(sale.financeAmount)}
                 </p>
               </div>
-              {isInstallment && (
+              {isInstallment && !isCancelled && (
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
                   <p className="text-xs text-gray-500 mb-1">คงเหลือ</p>
                   <p
@@ -229,6 +308,9 @@ export default function SaleDetailPage() {
                   >
                     {formatPrice(Math.max(0, remaining))}
                   </p>
+                  {totalWaiting > 0 && (
+                    <p className="text-xs text-amber-600 mt-0.5">รออนุมัติ {formatPrice(totalWaiting)}</p>
+                  )}
                 </div>
               )}
             </>
@@ -275,6 +357,8 @@ export default function SaleDetailPage() {
           </div>
         </div>
 
+        <SaleMoneyCard sale={sale} />
+
         {/* Sale details */}
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100 mb-6">
           {[
@@ -295,6 +379,12 @@ export default function SaleDetailPage() {
             ...(!isCash
               ? [{ label: "ยอดจัดไฟแนนซ์", value: formatPrice(sale.financeAmount) }]
               : []),
+            ...(isFinanceCompany && toNum(sale.commissionAmount) > 0
+              ? [{ label: "ค่าคอมมิชชัน", value: formatPrice(sale.commissionAmount) }]
+              : []),
+            ...(sale.invoiceCustomer
+              ? [{ label: "ผู้รับใบกำกับ", value: sale.invoiceCustomer.name }]
+              : []),
             ...(isInstallment
               ? [
                   // Terms are agreed on the contract, not on the sale
@@ -307,19 +397,26 @@ export default function SaleDetailPage() {
                         },
                       ]
                     : []),
-                  {
-                    label: "ความคืบหน้า",
-                    value: (
-                      <span>
-                        ชำระแล้ว {paidCount} / {sale.installments.length} งวด
-                        {overdueCount > 0 && (
-                          <span className="ml-2 text-red-600">
-                            (เกินกำหนด {overdueCount} งวด)
-                          </span>
-                        )}
-                      </span>
-                    ),
-                  },
+                  ...(sale.installments.length > 0
+                    ? [
+                        {
+                          label: "ความคืบหน้า",
+                          value: (
+                            <span>
+                              ชำระแล้ว {paidCount} / {installments.length} งวด
+                              {waitingCount > 0 && (
+                                <span className="ml-2 text-amber-600">(รออนุมัติ {waitingCount} งวด)</span>
+                              )}
+                              {overdueCount > 0 && (
+                                <span className="ml-2 text-red-600">
+                                  (เกินกำหนด {overdueCount} งวด)
+                                </span>
+                              )}
+                            </span>
+                          ),
+                        },
+                      ]
+                    : []),
                 ]
               : []),
             ...(sale.addons.length > 0
@@ -330,14 +427,17 @@ export default function SaleDetailPage() {
                   },
                 ]
               : []),
-            ...(sale.notes ? [{ label: "หมายเหตุ", value: sale.notes }] : []),
+            ...(sale.soldBy ? [{ label: "ผู้ขาย", value: sale.soldBy.name }] : []),
+            ...(sale.notes
+              ? [{ label: "หมายเหตุ", value: <span className="whitespace-pre-line">{sale.notes}</span> }]
+              : []),
           ].map(({ label, value }) => (
             <div
               key={label}
-              className="flex items-center justify-between px-6 py-4"
+              className="flex items-center justify-between gap-6 px-6 py-4"
             >
-              <span className="text-sm text-gray-500">{label}</span>
-              <span className="text-sm text-gray-900">{value}</span>
+              <span className="text-sm text-gray-500 shrink-0">{label}</span>
+              <span className="text-sm text-gray-900 text-right">{value}</span>
             </div>
           ))}
         </div>
@@ -374,15 +474,15 @@ export default function SaleDetailPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {sale.installments.map((installment) => {
+                    {installments.map((installment) => {
                       const linkedPayments = (installment as any).payments || [];
                       return (
                         <tr
                           key={installment.id}
                           className={`border-b border-gray-50 ${
-                            installment.status === "overdue"
+                            isInstallmentOverdue(installment)
                               ? "bg-red-50/30"
-                              : installment.status === "paid"
+                              : isPaid(installment)
                               ? "bg-green-50/20"
                               : ""
                           }`}
@@ -421,8 +521,8 @@ export default function SaleDetailPage() {
                                     </div>
                                     <div className="flex justify-between text-[10px] text-gray-400">
                                       <span>{formatDate(p.paymentDate)}</span>
-                                      <span className={p.verified ? "text-green-600 font-semibold" : "text-amber-500 font-semibold"}>
-                                        {p.verified ? "ตรวจสอบแล้ว" : "รอตรวจสอบ"}
+                                      <span className={`${PAYMENT_STATE_STYLES[paymentState(p)]} font-semibold`}>
+                                        {PAYMENT_STATE_LABELS[paymentState(p)]}
                                       </span>
                                     </div>
                                     {/* Tax Invoices linked to this payment */}
@@ -451,7 +551,7 @@ export default function SaleDetailPage() {
                           </td>
                           <td className="px-5 py-3">
                             <div className="flex flex-col items-center">
-                              <InstallmentBadge status={installment.status} dueDate={installment.dueDate} />
+                              <InstallmentBadge installment={installment} />
                               {installment.status === "partially_paid" && (
                                 <span className="text-[10px] text-orange-600 mt-1 font-semibold">
                                   ค้างจ่าย: {formatPrice(outstanding(installment.amountDue, installment.amountPaid))}
@@ -469,7 +569,7 @@ export default function SaleDetailPage() {
           </div>
         )}
 
-        {isInstallment && sale.installments.length === 0 && !(sale as any).linkedContract && (
+        {isInstallment && sale.status === "active" && sale.installments.length === 0 && !linkedContract && toNum(sale.financeAmount) > 0 && (
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-5 mb-6">
             <h3 className="text-sm font-semibold text-yellow-800 mb-1">
               สัญญายังไม่ถูกสร้าง
@@ -477,12 +577,14 @@ export default function SaleDetailPage() {
             <p className="text-sm text-yellow-700 mb-3">
               รายการขายนี้เป็นการขายแบบผ่อนกับร้าน (เช่าซื้อ) จำเป็นต้องสร้างสัญญาเช่าซื้อเพื่อกำหนดจำนวนงวด ดอกเบี้ย และคำนวณตารางผ่อนชำระ
             </p>
-            <Link
-              href={`/contracts?open=new&customer_id=${sale.customerId}&sale_id=${sale.id}`}
-              className="inline-flex items-center justify-center px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white text-sm font-medium rounded-lg transition-colors shadow-sm"
-            >
-              สร้างสัญญาเช่าซื้อ
-            </Link>
+            {hasAction("contracts", "edit") && (
+              <Link
+                href={`/contracts?open=new&customer_id=${sale.customerId}&sale_id=${sale.id}`}
+                className="inline-flex items-center justify-center px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white text-sm font-medium rounded-lg transition-colors shadow-sm"
+              >
+                สร้างสัญญาเช่าซื้อ
+              </Link>
+            )}
           </div>
         )}
 
@@ -500,7 +602,9 @@ export default function SaleDetailPage() {
                       <th className="text-left px-5 py-3 font-medium text-gray-500">ชื่อ</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">ประเภท</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">รูปแบบการจ่ายเงิน</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">ทุนก่อน VAT</th>
+                      {showCost && (
+                        <th className="text-right px-5 py-3 font-medium text-gray-500">ทุนก่อน VAT</th>
+                      )}
                       <th className="text-right px-5 py-3 font-medium text-gray-500">ราคาขายรวม VAT</th>
                     </tr>
                   </thead>
@@ -508,7 +612,7 @@ export default function SaleDetailPage() {
                     {sale.addons.map((a: any) => (
                       <tr key={a.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
                         <td className="px-5 py-3 font-semibold text-gray-900">{a.name}</td>
-                        <td className="px-5 py-3 text-gray-600 capitalize">{a.type}</td>
+                        <td className="px-5 py-3 text-gray-600">{ADDON_TYPE_LABELS[a.type] ?? a.type}</td>
                         <td className="px-5 py-3 text-gray-600">
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
                             a.billingOption === "free_gift"
@@ -524,9 +628,11 @@ export default function SaleDetailPage() {
                               : "จ่ายแยก"}
                           </span>
                         </td>
-                        <td className="px-5 py-3 text-right text-gray-500">
-                          {formatPrice(Number(a.costPrice))}
-                        </td>
+                        {showCost && (
+                          <td className="px-5 py-3 text-right text-gray-500">
+                            {formatPrice(a.costPrice)}
+                          </td>
+                        )}
                         <td className="px-5 py-3 text-right text-gray-900 font-semibold">
                           {formatPrice(Number(a.priceAtSale ?? a.price))}
                         </td>
@@ -552,7 +658,7 @@ export default function SaleDetailPage() {
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm font-semibold text-gray-900">📄 {inv.invoiceNumber}</span>
                       <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-600`}>
-                        {inv.type.replace("_", " ")}
+                        {INVOICE_TYPE_LABELS[inv.type] ?? inv.type}
                       </span>
                     </div>
                     <p className="text-xs text-gray-500 mt-1">

@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import {
   createContractSchema,
   updateContractSchema,
@@ -17,7 +17,11 @@ import {
 } from "./contracts.service.js";
 import { previewScheduleEdit, editSchedule } from "./schedule-edit.service.js";
 import { generateCoverPageHtml, generateFullAgreementHtml } from "./contracts-print.js";
-import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import { parsePaging, sendError } from "../../lib/http-error.js";
+import { esc } from "../../lib/html.js";
+import { prisma } from "../../lib/prisma.js";
+import { saleReceivables } from "../../lib/sale-receivables.js";
+import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
 
 export const contractsRouter: IRouter = Router();
 
@@ -39,8 +43,7 @@ contractsRouter.post("/", requireAuth, requirePermission("contracts", "edit"), (
     const result = await createContract(parsed.data, userId);
     res.status(201).json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -53,11 +56,10 @@ contractsRouter.get("/", requireAuth, requirePermission("contracts", "view"), as
   }
 
   try {
-    const result = await listContracts(parsed.data);
+    const result = await listContracts(parsed.data, parsePaging(req.query));
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -72,8 +74,7 @@ contractsRouter.get("/schedule-preview", requireAuth, requirePermission("contrac
   try {
     res.json(previewSchedule(parsed.data));
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -88,8 +89,7 @@ contractsRouter.get("/:id/schedule/preview", requireAuth, requirePermission("con
   try {
     res.json(await previewScheduleEdit(req.params["id"] as string, parsed.data));
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -105,8 +105,7 @@ contractsRouter.put("/:id/schedule", requireAuth, requirePermission("contracts",
     const user = { id: req.user!.sub, name: req.user!.email ?? null };
     res.json(await editSchedule(req.params["id"] as string, parsed.data, user));
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -116,36 +115,34 @@ contractsRouter.get("/:id", requireAuth, requirePermission("contracts", "view"),
     const result = await getContractDetail(req.params["id"] as string);
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
+
+/** Answer a printable page of the contract. */
+function print(render: typeof generateCoverPageHtml) {
+  return async (req: Request, res: Response) => {
+    res.type("html");
+    try {
+      const { data } = await getContractDetail(req.params["id"] as string);
+      // Whoever makes contracts needs the number on the paper; people who only look don't
+      const fullId = (await userCan(req, "customers.view_pii")) || (await userCan(req, "contracts.edit"));
+      const receivables = await Promise.all(data.contractSales.map((cs) => saleReceivables(prisma, cs.saleId)));
+      const downPaid = receivables.flat().reduce((sum, r) => sum + (r.purpose === "down_payment" ? r.approved : 0), 0);
+      res.send(render(data, { maskId: !fullId, downPaid }));
+    } catch (err: unknown) {
+      const { statusCode, message } = err as { statusCode?: number; message?: string };
+      if (!statusCode) console.error("[contracts] print:", err);
+      res.status(statusCode ?? 500).send(esc(statusCode ? message : "เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่"));
+    }
+  };
+}
 
 // GET /api/v1/contracts/:id/print/cover
-contractsRouter.get("/:id/print/cover", requireAuth, requirePermission("contracts", "view"), async (req, res) => {
-  try {
-    const result = await getContractDetail(req.params["id"] as string);
-    const html = generateCoverPageHtml(result.data);
-    res.setHeader("Content-Type", "text/html");
-    res.send(html);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(500).send(`Error: ${e.message ?? "Internal server error"}`);
-  }
-});
+contractsRouter.get("/:id/print/cover", requireAuth, requirePermission("contracts", "view"), print(generateCoverPageHtml));
 
 // GET /api/v1/contracts/:id/print/full
-contractsRouter.get("/:id/print/full", requireAuth, requirePermission("contracts", "view"), async (req, res) => {
-  try {
-    const result = await getContractDetail(req.params["id"] as string);
-    const html = generateFullAgreementHtml(result.data);
-    res.setHeader("Content-Type", "text/html");
-    res.send(html);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(500).send(`Error: ${e.message ?? "Internal server error"}`);
-  }
-});
+contractsRouter.get("/:id/print/full", requireAuth, requirePermission("contracts", "view"), print(generateFullAgreementHtml));
 
 // PATCH /api/v1/contracts/:id
 contractsRouter.patch("/:id", requireAuth, requirePermission("contracts", "edit"), async (req, res) => {
@@ -156,11 +153,12 @@ contractsRouter.patch("/:id", requireAuth, requirePermission("contracts", "edit"
   }
 
   try {
-    const result = await updateContract(req.params["id"] as string, parsed.data);
+    const result = await updateContract(req.params["id"] as string, parsed.data, {
+      isAdmin: req.user!.role === "admin",
+    });
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -170,7 +168,6 @@ contractsRouter.post("/:id/generate-installments", requireAuth, requirePermissio
     const result = await generateContractInstallments(req.params["id"] as string);
     res.status(201).json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });

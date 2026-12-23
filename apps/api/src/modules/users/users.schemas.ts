@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { usernameSchema } from "../auth/auth.schemas.js";
+import { emailSchema, nameSchema, newPasswordSchema, usernameSchema } from "../auth/auth.schemas.js";
 
 export const listUsersQuerySchema = z.object({
   role: z.enum(["admin", "staff", "viewer"]).optional(),
+  role_id: z.string().uuid().optional(),
   search: z.string().optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
@@ -11,27 +12,27 @@ export const listUsersQuerySchema = z.object({
 
 export const createUserSchema = z.object({
   username: usernameSchema.optional(),
-  email: z.string().email(),
-  password: z.string().min(8),
-  name: z.string().min(1),
+  email: emailSchema,
+  password: newPasswordSchema,
+  name: nameSchema,
   role: z.enum(["admin", "staff", "viewer"]).default("staff"),
   role_id: z.string().uuid().optional(),
 });
 
 export const updateUserSchema = z
   .object({
-    name: z.string().min(1).optional(),
+    name: nameSchema.optional(),
     username: usernameSchema.nullable().optional(),
-    email: z.string().email().optional(),
+    email: emailSchema.optional(),
     role: z.enum(["admin", "staff", "viewer"]).optional(),
     role_id: z.string().uuid().nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
-    message: "At least one field must be provided",
+    message: "ไม่มีข้อมูลที่แก้ไข",
   });
 
 export const resetPasswordSchema = z.object({
-  newPassword: z.string().min(8),
+  newPassword: newPasswordSchema,
 });
 
 export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;

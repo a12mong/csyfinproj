@@ -1,52 +1,85 @@
+import { maskIdCard } from "../../lib/audit.js";
+import { formatThaiDate, formatThaiDateTime } from "../../lib/dates.js";
+import { esc } from "../../lib/html.js";
+import { effectivePurpose } from "../../lib/sale-receivables.js";
+
 function formatCurrency(val: number) {
   return new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2 }).format(val);
 }
 
-function formatDate(date: Date) {
-  return date.toLocaleDateString("th-TH", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
+const CHANNELS: Record<string, string> = {
+  cash: "เงินสด",
+  bank_transfer: "โอนธนาคาร",
+  line: "โอนเงิน (ส่งสลิปทาง LINE)",
+};
+
+/** What was paid for. Plain text: escape it where it is printed. */
+function describe(invoice: any, bikeName: string): string {
+  const { sale, payment } = invoice;
+  const company =
+    sale?.financeCompanyName || sale?.financialInstitution?.name || invoice.customer?.name || "สถาบันการเงิน";
+
+  switch (invoice.type) {
+    case "motorcycle":
+      return payment && effectivePurpose(payment, sale) === "finance_payout"
+        ? `ยอดจัดไฟแนนซ์จาก ${company} ค่ารถจักรยานยนต์ ${bikeName}`
+        : `ชำระค่าซื้อรถจักรยานยนต์ ${bikeName}${sale?.paymentMethod === "cash" ? " (เงินสดเต็มจำนวน)" : ""}`;
+    case "down_payment":
+      return `ชำระเงินดาวน์รถจักรยานยนต์ ${bikeName}`;
+    case "installment": {
+      const number = payment?.installment?.installmentNumber;
+      const contract = payment?.contract?.contractNumber;
+      return `ชำระค่างวด${number ? `ที่ ${number}` : ""}${contract ? ` สัญญาเลขที่ ${contract}` : ""}`;
+    }
+    case "commission":
+      return `ค่าแนะนำการขาย/ค่าคอมมิชชั่น (Commission) - ${company}`;
+    case "addon":
+      return `สินค้า/บริการเสริม: ${payment?.addon?.name ?? "อุปกรณ์ตกแต่ง"}`;
+    default:
+      return "ชำระค่าบริการ / สินค้า";
+  }
 }
 
-export function generateInvoiceHtml(invoice: any): string {
+export function generateInvoiceHtml(invoice: any, options: { maskId: boolean }): string {
   const customer = invoice.customer;
   const sale = invoice.sale;
-  const motorcycle = sale?.motorcycle;
   const payment = invoice.payment;
-  const contract = payment?.contract;
 
-  let description = "";
-  if (invoice.type === "motorcycle") {
-    description = `ชำระค่าซื้อรถจักรยานยนต์ ${motorcycle?.brand || ""} ${motorcycle?.model || ""} (เงินสดเต็มจำนวน)`;
-  } else if (invoice.type === "down_payment") {
-    description = `ชำระเงินดาวน์รถจักรยานยนต์ ${motorcycle?.brand || ""} ${motorcycle?.model || ""}`;
-  } else if (invoice.type === "installment") {
-    description = `ชำระค่างวดรถจักรยานยนต์ สัญญาเลขที่ ${contract?.contractNumber || "—"}`;
-    if (payment?.installmentId) {
-      description += ` (งวดที่ผ่อนชำระ)`;
-    }
-  } else if (invoice.type === "commission") {
-    description = `ค่าแนะนำการขาย/ค่าคอมมิชชั่น (Commission) - ${sale?.financeCompanyName || "สถาบันการเงิน"}`;
-  } else if (invoice.type === "addon") {
-    description = `ค่าบริการเสริม / อุปกรณ์ตกแต่ง (Add-on)`;
-  } else {
-    description = `ชำระค่าบริการ / สินค้า`;
-  }
+  // Finance companies added while selling carry a made-up number starting FI-
+  const idCard = (value: string | null | undefined) =>
+    !value || value.startsWith("FI-") ? "—" : esc(options.maskId ? maskIdCard(value) : value);
 
-  if (motorcycle) {
-    description += `<br/><span style="font-size: 11px; color: #555;">เลขตัวถัง: ${motorcycle.chassisNumber} | เลขเครื่องยนต์: ${motorcycle.engineNumber}</span>`;
-  }
+  // A contract can cover several motorcycles; everything else is about the sale's own
+  const contractBikes = (payment?.contract?.contractSales ?? []).flatMap((cs: any) => cs.sale?.motorcycle ?? []);
+  const bikes: any[] = contractBikes.length > 0 ? contractBikes : sale?.motorcycle ? [sale.motorcycle] : [];
+  const nameOf = (bike: any) => [bike.brand, bike.model].filter(Boolean).join(" ");
+
+  const small = (text: string) => `<br/><span style="font-size: 11px; color: #555;">${text}</span>`;
+  const description =
+    esc(describe(invoice, bikes.map(nameOf).join(", ")).trim()) +
+    bikes
+      .map((b) =>
+        small(`${esc(nameOf(b))} | เลขตัวถัง: ${esc(b.chassisNumber)} | เลขเครื่องยนต์: ${esc(b.engineNumber)}`)
+      )
+      .join("") +
+    (payment
+      ? small(
+          `ชำระวันที่ ${formatThaiDate(payment.paymentDate)} | ช่องทาง: ${esc(CHANNELS[payment.paymentChannel] ?? payment.paymentChannel)}`
+        )
+      : "");
+
+  const contract = payment?.contract ?? payment?.installment?.contract;
+  const cancelled = [
+    sale?.status === "cancelled" && "รายการขายนี้ถูกยกเลิกแล้ว",
+    contract?.status === "cancelled" && "สัญญาของใบกำกับนี้ถูกยกเลิกแล้ว",
+  ].filter(Boolean);
 
   return `
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8">
-      <title>ใบกำกับภาษี / ใบเสร็จรับเงิน เลขที่ ${invoice.invoiceNumber}</title>
+      <title>ใบกำกับภาษี / ใบเสร็จรับเงิน เลขที่ ${esc(invoice.invoiceNumber)}</title>
       <style>
         body { font-family: 'Sarabun', Arial, sans-serif; line-height: 1.5; color: #333; padding: 20px; max-width: 800px; margin: auto; font-size: 14px; }
         .header-table { width: 100%; border: none; margin-bottom: 20px; }
@@ -76,8 +109,14 @@ export function generateInvoiceHtml(invoice: any): string {
     </head>
     <body>
       <div class="no-print" style="margin-bottom: 20px; text-align: right;">
-        <button onclick="window.print()" style="padding: 10px 20px; background: #0284c7; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">พิมพ์เอกสาร (Print)</button>
+        <button type="button" data-print style="padding: 10px 20px; background: #0284c7; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">พิมพ์เอกสาร (Print)</button>
       </div>
+${cancelled
+  .map(
+    (text) =>
+      `      <div style="border: 2px solid #dc2626; color: #dc2626; padding: 8px 12px; margin-bottom: 15px; text-align: center; font-weight: bold;">${text}</div>`
+  )
+  .join("\n")}
 
       <table class="header-table">
         <tr>
@@ -93,8 +132,8 @@ export function generateInvoiceHtml(invoice: any): string {
             <div class="title">ใบกำกับภาษี / ใบเสร็จรับเงิน</div>
             <div style="font-size: 12px; font-weight: bold; color: #555; margin-bottom: 8px;">TAX INVOICE / RECEIPT</div>
             <div class="invoice-details">
-              <strong>เลขที่เอกสาร:</strong> ${invoice.invoiceNumber}<br/>
-              <strong>วันที่ออกเอกสาร:</strong> ${formatDate(new Date(invoice.issuedAt))}
+              <strong>เลขที่เอกสาร:</strong> ${esc(invoice.invoiceNumber)}<br/>
+              <strong>วันที่ออกเอกสาร:</strong> ${formatThaiDateTime(invoice.issuedAt)}
             </div>
           </td>
         </tr>
@@ -102,20 +141,20 @@ export function generateInvoiceHtml(invoice: any): string {
 
       <div class="section-title">ข้อมูลลูกค้า (Customer Information)</div>
       <div class="info-grid">
-        <div><span class="label">ชื่อลูกค้า:</span> ${customer.name}</div>
-        <div><span class="label">เลขบัตรประชาชน / เลขผู้เสียภาษี:</span> ${customer.idCardNumber || "—"}</div>
-        <div style="grid-column: span 2;"><span class="label">ที่อยู่:</span> ${customer.address || "—"}</div>
-        <div><span class="label">เบอร์โทรศัพท์:</span> ${customer.phone}</div>
+        <div><span class="label">ชื่อลูกค้า:</span> ${esc(customer.name)}</div>
+        <div><span class="label">เลขบัตรประชาชน / เลขผู้เสียภาษี:</span> ${idCard(customer.idCardNumber)}</div>
+        <div style="grid-column: span 2;"><span class="label">ที่อยู่:</span> ${esc(customer.address || "—")}</div>
+        <div><span class="label">เบอร์โทรศัพท์:</span> ${esc(customer.phone)}</div>
         <div><span class="label">ประเภทลูกค้า:</span> ${customer.type === "finance" ? "บริษัทการเงิน (Finance Company)" : "ลูกค้าทั่วไป (Personal)"}</div>
       </div>
 
       ${sale?.buyerCustomer && sale.buyerCustomer.id !== customer.id ? `
       <div class="section-title" style="margin-top: 10px;">ข้อมูลผู้เช่าซื้อ / ผู้ใช้รถ (End-Customer / Buyer)</div>
       <div class="info-grid">
-        <div><span class="label">ชื่อลูกค้าจริง:</span> ${sale.buyerCustomer.name}</div>
-        <div><span class="label">เลขบัตรประชาชน:</span> ${sale.buyerCustomer.idCardNumber || "—"}</div>
-        <div style="grid-column: span 2;"><span class="label">ที่อยู่:</span> ${sale.buyerCustomer.address || "—"}</div>
-        <div><span class="label">เบอร์โทรศัพท์:</span> ${sale.buyerCustomer.phone}</div>
+        <div><span class="label">ชื่อลูกค้าจริง:</span> ${esc(sale.buyerCustomer.name)}</div>
+        <div><span class="label">เลขบัตรประชาชน:</span> ${idCard(sale.buyerCustomer.idCardNumber)}</div>
+        <div style="grid-column: span 2;"><span class="label">ที่อยู่:</span> ${esc(sale.buyerCustomer.address || "—")}</div>
+        <div><span class="label">เบอร์โทรศัพท์:</span> ${esc(sale.buyerCustomer.phone)}</div>
       </div>
       ` : ""}
 
@@ -159,7 +198,7 @@ export function generateInvoiceHtml(invoice: any): string {
         <div class="signature-col">
           <div class="sig-line"></div>
           <p>ลงชื่อ..........................................................ผู้จ่ายเงิน</p>
-          <p>( ${customer.name} )</p>
+          <p>( ${esc(customer.name)} )</p>
         </div>
         <div class="signature-col">
           <div class="sig-line"></div>
@@ -167,6 +206,7 @@ export function generateInvoiceHtml(invoice: any): string {
           <p>( ผู้มีอำนาจลงนาม หจก. ประเสริฐยนต์มหาราช )</p>
         </div>
       </div>
+      <script src="/api/v1/static/print.js"></script>
     </body>
     </html>
   `;

@@ -14,7 +14,9 @@ import {
   reactivateUser,
   resetPassword,
 } from "./users.service.js";
+import { passwordFormError } from "../auth/auth.schemas.js";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { sendError } from "../../lib/http-error.js";
 
 export const usersRouter: IRouter = Router();
 
@@ -32,9 +34,8 @@ usersRouter.get("/", async (req, res) => {
   try {
     const result = await listUsers(parsed.data);
     res.json(result);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -43,9 +44,8 @@ usersRouter.get("/:id", async (req, res) => {
   try {
     const result = await getUserById(req.params["id"] as string);
     res.json(result);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -60,9 +60,8 @@ usersRouter.post("/", async (req, res) => {
   try {
     const result = await createUser(parsed.data);
     res.status(201).json(result);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -81,9 +80,8 @@ usersRouter.patch("/:id", async (req, res) => {
       req.user!.sub
     );
     res.json(result);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -95,9 +93,8 @@ usersRouter.delete("/:id", async (req, res) => {
       req.user!.sub
     );
     res.json(result);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -106,9 +103,8 @@ usersRouter.patch("/:id/reactivate", async (req, res) => {
   try {
     const result = await reactivateUser(req.params["id"] as string);
     res.json(result);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -116,15 +112,14 @@ usersRouter.patch("/:id/reactivate", async (req, res) => {
 usersRouter.patch("/:id/reset-password", async (req, res) => {
   const parsed = resetPasswordSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
+    res.status(400).json({ error: passwordFormError(parsed.error), details: parsed.error.flatten() });
     return;
   }
 
   try {
     const result = await resetPassword(req.params["id"] as string, parsed.data);
     res.json(result);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });

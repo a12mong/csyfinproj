@@ -4,6 +4,8 @@ import { PrismaClient } from "@prisma/client";
 // Use a test-specific database URL
 const DATABASE_URL = process.env.TEST_DATABASE_URL ||
   "mysql://test:test@localhost:3306/csyfinproj_test";
+// Services imported straight into a test must use the test database too
+process.env.DATABASE_URL = DATABASE_URL;
 
 export const testPrisma = new PrismaClient({
   datasources: {
@@ -30,11 +32,13 @@ afterEach(async () => {
   // Clean up test data after each test
   await testPrisma.taxInvoice.deleteMany({});
   await testPrisma.notificationLog.deleteMany({});
-  await testPrisma.taxInvoice.deleteMany({});
+  await testPrisma.notificationBatch.deleteMany({});
   await testPrisma.saleAddon.deleteMany({});
   await testPrisma.payment.deleteMany({});
+  await testPrisma.lateFeeWaiver.deleteMany({});
   await testPrisma.installment.deleteMany({});
   await testPrisma.contractSale.deleteMany({});
+  await testPrisma.contractParty.deleteMany({});
   await testPrisma.contract.deleteMany({});
   await testPrisma.sale.deleteMany({});
   await testPrisma.motorcycle.deleteMany({});
@@ -43,6 +47,7 @@ afterEach(async () => {
   await testPrisma.addon.deleteMany({});
   await testPrisma.customer.deleteMany({});
   await testPrisma.user.deleteMany({});
+  await testPrisma.role.deleteMany({});
 });
 
 afterAll(async () => {

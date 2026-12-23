@@ -1,9 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { getVatRate } from "../../lib/vat.js";
+import { httpError } from "../../lib/http-error.js";
 import {
   discountedUnitCost,
-  gregorianDate,
   normalizeCode,
   priceDocument,
   shareVat,
@@ -15,6 +15,7 @@ import { parseDocumentText } from "./document-parser.js";
 import { readDocumentPhoto } from "./document-reader.js";
 import type {
   CreateDeliveryNoteInput,
+  ReplaceDeliveryNoteInput,
   DeliveryNoteItemInput,
   ListDeliveryNotesInput,
   UpdateDeliveryNoteInput,
@@ -27,12 +28,9 @@ interface Unit {
   engine_number: string;
 }
 
-const httpError = (statusCode: number, message: string) =>
-  Object.assign(new Error(message), { statusCode });
-
 const num = (v: Prisma.Decimal | null | undefined) => (v == null ? null : v.toNumber());
 
-/** New parts are priced at cost + 25% unless a selling price is given. */
+/** New parts are priced at cost including VAT + 25% (selling prices include VAT) unless a price is given. */
 const NEW_PART_MARKUP = 1.25;
 
 // ─── Output format ────────────────────────────────────────────────────────────
@@ -175,6 +173,9 @@ function priceNote(input: CreateDeliveryNoteInput, vatRate: number): PricedDocum
     );
   }
   if (totals.subtotal < 0) throw httpError(400, "ยอด VAT มากกว่ายอดรวม");
+  if (totals.vat < 0) {
+    throw httpError(400, "ยอดรวม VAT น้อยกว่าราคาก่อน VAT (VAT ติดลบ) กรุณาตรวจยอดจากเอกสาร");
+  }
   if (priced.differs && !input.accept_total_mismatch) {
     throw httpError(
       409,
@@ -374,16 +375,12 @@ async function assertUnitsNotInStock(tx: Tx, units: Unit[]) {
 /**
  * Stock item a received part belongs to, or null when it is new. Part numbers
  * decide; names are only used for items without one, because different parts
- * often share a name.
+ * often share a name. A part and an accessory of the same name are the same item:
+ * the type on a note is easily left at its default.
  */
 async function findStockItem(
   tx: Tx,
-  item: {
-    addonId?: string | null;
-    partNumber?: string | null;
-    description: string;
-    itemType: "motorcycle" | "part" | "accessory";
-  }
+  item: { addonId?: string | null; partNumber?: string | null; description: string }
 ) {
   if (item.addonId) {
     const chosen = await tx.addon.findUnique({ where: { id: item.addonId } });
@@ -415,59 +412,59 @@ async function findStockItem(
   }
 
   const byName = await tx.addon.findMany({
-    where: { name: item.description, type: item.itemType === "accessory" ? "accessory" : "part" },
+    where: { name: item.description, type: { not: "service" } },
   });
   const withoutCode = byName.filter((a) => !a.sku);
   const candidates = withoutCode.length > 0 ? withoutCode : byName;
   if (candidates.length > 1) {
     throw httpError(
       409,
-      `มีสินค้าชื่อ "${item.description}" มากกว่าหนึ่งรายการในสต็อก กรุณาระบุรหัสอะไหล่`
+      `มีสินค้าชื่อ "${item.description}" มากกว่าหนึ่งรายการในสต็อก กรุณาเลือกรายการที่จะรวม หรือระบุรหัสอะไหล่`
     );
   }
   return candidates[0] ?? null;
 }
 
-/** Put the goods of a note into stock: create the motorcycles, add up the parts. */
+/** Put the goods of a note into stock: add up the parts, create the motorcycles. */
 async function postStock(tx: Tx, note: { vatAmount: Prisma.Decimal | null }, items: ItemRow[]) {
   const figures = lineFigures(note, items);
+  const lines = items.map((item, i) => {
+    const lineVat = figures[i]!.vat;
+    return { item, costVat: lineVat === null ? null : toBaht(Math.round(toSatang(lineVat) / item.quantity)) };
+  });
+  const bikes = lines.filter(({ item }) => item.itemType === "motorcycle");
+  const parts = lines.filter(({ item }) => item.itemType !== "motorcycle");
+
+  if (bikes.some(({ item }) => !item.sellingPrice)) {
+    throw httpError(409, "กรุณาใส่ราคาขายของรถทุกคันก่อนตรวจรับ");
+  }
   const units = items.flatMap(unitsOf);
   if (units.length > 0) await assertUnitsNotInStock(tx, units);
 
-  for (const [i, item] of items.entries()) {
-    const lineVat = figures[i]!.vat;
-    const costVat = lineVat === null ? null : toBaht(Math.round(toSatang(lineVat) / item.quantity));
+  // Stock items are locked in id order, as sales do, so the two never wait for each other
+  const known = await Promise.all(parts.map(({ item }) => findStockItem(tx, item)));
+  const ids = [...new Set(known.flatMap((a) => a?.id ?? []))].sort();
+  if (ids.length > 0) {
+    await tx.$queryRaw`SELECT id FROM addons WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+  }
 
-    if (item.itemType === "motorcycle") {
-      await tx.motorcycle.createMany({
-        data: unitsOf(item).map((u) => ({
-          brand: "Yamaha",
-          model: item.description,
-          year: item.year ?? new Date().getFullYear(),
-          chassisNumber: u.chassis_number,
-          engineNumber: u.engine_number,
-          color: item.color ?? "TBD",
-          modelVersion: item.modelVersion,
-          modelCode: item.modelCode,
-          costPrice: item.unitCost,
-          costVat,
-          // Selling prices include VAT, so the stand-in does too
-          sellingPrice: item.sellingPrice ?? item.unitCost.add(costVat ?? 0),
-          status: "in_stock" as const,
-          deliveryNoteItemId: item.id,
-        })),
-      });
-      continue;
-    }
-
+  // Free goods last: when the same new part is also bought on this note, its
+  // price comes from the line that has one
+  parts.sort((a, b) => Number(a.item.unitCost.isZero()) - Number(b.item.unitCost.isZero()));
+  for (const { item, costVat } of parts) {
+    const isFree = item.unitCost.isZero();
+    // Looked up again: an earlier line may have created it
     const existing = await findStockItem(tx, item);
+    if (!existing && isFree && !item.sellingPrice) {
+      throw httpError(409, `กรุณาใส่ราคาขายของ "${item.description}" (ของแถมไม่มีราคาทุนให้คิดราคาขาย)`);
+    }
     const stockItem = existing
       ? await tx.addon.update({
           where: { id: existing.id },
           data: {
             stockQty: { increment: item.quantity },
-            costPrice: item.unitCost,
-            costVat,
+            // Free pieces don't make the ones already bought free
+            ...(!isFree && { costPrice: item.unitCost, costVat }),
             ...(item.sellingPrice && { price: item.sellingPrice }),
             ...(!existing.sku && item.partNumber && { sku: item.partNumber }),
           },
@@ -475,11 +472,13 @@ async function postStock(tx: Tx, note: { vatAmount: Prisma.Decimal | null }, ite
       : await tx.addon.create({
           data: {
             name: item.description.slice(0, 255),
-            type: item.itemType,
+            type: item.itemType === "accessory" ? "accessory" : "part",
             sku: item.partNumber,
             costPrice: item.unitCost,
             costVat,
-            price: item.sellingPrice ?? item.unitCost.mul(NEW_PART_MARKUP).toDecimalPlaces(2),
+            price:
+              item.sellingPrice ??
+              item.unitCost.add(costVat ?? 0).mul(NEW_PART_MARKUP).toDecimalPlaces(2),
             stockQty: item.quantity,
           },
         });
@@ -488,20 +487,74 @@ async function postStock(tx: Tx, note: { vatAmount: Prisma.Decimal | null }, ite
       data: { addonId: stockItem.id },
     });
   }
+
+  for (const { item, costVat } of bikes) {
+    await tx.motorcycle.createMany({
+      data: unitsOf(item).map((u) => ({
+        brand: "Yamaha",
+        model: item.description,
+        year: item.year ?? new Date().getFullYear(),
+        chassisNumber: u.chassis_number,
+        engineNumber: u.engine_number,
+        color: item.color ?? "ไม่ระบุ",
+        modelVersion: item.modelVersion,
+        modelCode: item.modelCode,
+        costPrice: item.unitCost,
+        costVat,
+        sellingPrice: item.sellingPrice!,
+        status: "in_stock" as const,
+        deliveryNoteItemId: item.id,
+      })),
+    });
+  }
 }
 
-/** Verify a pending note. Only one of two simultaneous requests can succeed. */
-async function verifyNote(tx: Tx, id: string, userId: string, notes?: string) {
+/**
+ * Move a pending note on. Only one of two simultaneous requests can succeed, and
+ * with `expectedUpdatedAt` only while the note is still as the user saw it.
+ */
+async function claimPendingNote(
+  tx: Tx,
+  id: string,
+  data: Prisma.DeliveryNoteUncheckedUpdateManyInput,
+  expectedUpdatedAt?: string
+) {
   const claimed = await tx.deliveryNote.updateMany({
-    where: { id, status: "pending" },
-    data: {
+    where: {
+      id,
+      status: "pending",
+      ...(expectedUpdatedAt && { updatedAt: new Date(expectedUpdatedAt) }),
+    },
+    data,
+  });
+  if (claimed.count === 1) return;
+  const note = await tx.deliveryNote.findUnique({ where: { id }, select: { status: true } });
+  throw httpError(
+    409,
+    note?.status === "pending"
+      ? "ใบรับสินค้านี้ถูกแก้ไขหลังจากที่คุณเปิด กรุณาตรวจรายการใหม่"
+      : "ใบรับนี้ไม่ได้อยู่ในสถานะรอตรวจรับแล้ว"
+  );
+}
+
+/** Verify a pending note and put its goods into stock. */
+async function verifyNote(
+  tx: Tx,
+  id: string,
+  userId: string,
+  { notes, expected_updated_at }: Partial<UpdateDeliveryNoteInput> = {}
+) {
+  await claimPendingNote(
+    tx,
+    id,
+    {
       status: "verified",
       verifiedByUserId: userId,
       verifiedAt: new Date(),
       ...(notes !== undefined && { notes }),
     },
-  });
-  if (claimed.count !== 1) throw httpError(409, "ใบรับนี้ไม่ได้อยู่ในสถานะรอตรวจรับแล้ว");
+    expected_updated_at
+  );
 
   const note = await tx.deliveryNote.findUniqueOrThrow({
     where: { id },
@@ -576,19 +629,34 @@ export async function createDeliveryNote(input: CreateDeliveryNoteInput, userId:
 }
 
 /** Replace the contents of a note that has not been verified yet. */
-export async function replaceDeliveryNote(id: string, input: CreateDeliveryNoteInput, userId: string) {
+export async function replaceDeliveryNote(id: string, input: ReplaceDeliveryNoteInput, userId: string) {
   const { items, header } = prepareNote(input);
 
   await prisma.$transaction(async (tx) => {
     // Updating first takes the row lock, so a verify at the same time waits
     const claimed = await tx.deliveryNote.updateMany({
-      where: { id, status: "pending", stockPosted: false },
-      data: { ...header, ...(input.note_number && { noteNumber: input.note_number }) },
+      where: {
+        id,
+        status: "pending",
+        stockPosted: false,
+        ...(input.expected_updated_at && { updatedAt: new Date(input.expected_updated_at) }),
+      },
+      data: {
+        ...header,
+        ...(input.note_number && { noteNumber: input.note_number }),
+        // Also when only the items change: a verify checks it
+        updatedAt: new Date(),
+      },
     });
     if (claimed.count !== 1) {
       const note = await tx.deliveryNote.findUnique({ where: { id } });
       if (!note) throw httpError(404, "ไม่พบใบรับสินค้า");
-      throw httpError(409, "แก้ไขได้เฉพาะใบรับที่ยังไม่ได้รับของเข้าสต็อก");
+      throw httpError(
+        409,
+        note.status === "pending" && !note.stockPosted
+          ? "ใบรับสินค้านี้ถูกแก้ไขหลังจากที่คุณเปิด กรุณาเปิดใหม่แล้วตรวจอีกครั้ง"
+          : "แก้ไขได้เฉพาะใบรับที่ยังไม่ได้รับของเข้าสต็อก"
+      );
     }
 
     await assertNotReceivedBefore(tx, input, items, id);
@@ -631,8 +699,8 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
   }
   if (date_from || date_to) {
     where.receivedDate = {
-      ...(date_from && { gte: new Date(gregorianDate(date_from)) }),
-      ...(date_to && { lte: new Date(gregorianDate(date_to)) }),
+      ...(date_from && { gte: new Date(date_from) }),
+      ...(date_to && { lte: new Date(date_to) }),
     };
   }
 
@@ -641,7 +709,7 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
       where,
       skip,
       take: limit,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       include: {
         receivedBy: { select: { id: true, name: true, email: true } },
         _count: { select: { items: true } },
@@ -686,7 +754,7 @@ export async function getDeliveryNote(id: string) {
 export async function listSuppliers() {
   const notes = await prisma.deliveryNote.findMany({
     where: { status: { not: "cancelled" } },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     take: 300,
     select: {
       supplierName: true,
@@ -730,21 +798,22 @@ export async function lookupItems(query: {
   const partNumbers = [...new Set(query.part_numbers.map(normalizeCode))];
   const versions = [...new Set(query.model_versions.map(normalizeCode))];
 
-  const [stockItems, unnumbered, lastPurchases, bikes] = await Promise.all([
+  const [stockItems, sameName, lastPurchases, bikes] = await Promise.all([
     prisma.addon.findMany({ where: { sku: { in: partNumbers }, type: { not: "service" } } }),
     prisma.addon.findMany({
-      where: { name: { in: query.part_names }, sku: null, type: { not: "service" } },
-      select: { id: true, name: true, stockQty: true },
+      where: { name: { in: query.part_names }, type: { not: "service" } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, name: true, type: true, sku: true, price: true, stockQty: true },
     }),
     prisma.deliveryNoteItem.findMany({
       where: { partNumber: { in: partNumbers }, deliveryNote: { status: { not: "cancelled" } } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 1000,
       select: { partNumber: true, description: true, listPrice: true, discountPercent: true, deliveryNote: { select: { pricesIncludeVat: true } } },
     }),
     prisma.motorcycle.findMany({
       where: { modelVersion: { in: versions } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 1000,
       select: {
         modelVersion: true,
@@ -768,15 +837,23 @@ export async function lookupItems(query: {
         name: stock?.name ?? last?.description ?? null,
         item_type: stock?.type ?? null,
         stock_qty: stock?.stockQty ?? null,
+        active: stock?.active ?? null,
         selling_price: stock ? stock.price.toNumber() : null,
         last_list_price: num(last?.listPrice),
         last_price_includes_vat: last?.deliveryNote.pricesIncludeVat ?? false,
         last_discount_percent: num(last?.discountPercent),
       };
     }),
-    // Stock received before part numbers were recorded. Staff decide whether a
-    // numbered part with the same name is the same item.
-    unnumbered: unnumbered.map((a) => ({ id: a.id, name: a.name, stock_qty: a.stockQty })),
+    // Stock with the same name. Without a part number the goods go to one of
+    // these; with one, staff may put them on an item that has no number yet.
+    same_name: sameName.map((a) => ({
+      id: a.id,
+      name: a.name,
+      item_type: a.type,
+      part_number: a.sku,
+      selling_price: a.price.toNumber(),
+      stock_qty: a.stockQty,
+    })),
     bikes: versions.flatMap((version) => {
       const same = bikes.filter((b) => b.modelVersion === version);
       if (same.length === 0) return [];
@@ -881,27 +958,22 @@ export async function updateDeliveryNote(
   if (note.status !== "pending") {
     throw httpError(
       422,
-      `Cannot update a delivery note with status "${note.status}". Only pending notes can be updated.`
+      note.status === "verified" ? "ใบรับสินค้านี้ตรวจรับไปแล้ว" : "ใบรับสินค้านี้ถูกยกเลิกไปแล้ว"
     );
   }
 
   if (input.status === "verified") {
-    await prisma.$transaction((tx) => verifyNote(tx, id, userId, input.notes), TX_OPTIONS);
+    await prisma.$transaction((tx) => verifyNote(tx, id, userId, input), TX_OPTIONS);
     return getDeliveryNote(id);
   }
 
   await prisma.$transaction(async (tx) => {
-    // Claim the note so a concurrent verify/cancel can't both go through
-    const claimed = await tx.deliveryNote.updateMany({
-      where: { id, status: "pending" },
-      data: {
-        status: "cancelled",
-        ...(input.notes !== undefined && { notes: input.notes }),
-      },
-    });
-    if (claimed.count !== 1) {
-      throw httpError(409, "This delivery note is no longer pending");
-    }
+    await claimPendingNote(
+      tx,
+      id,
+      { status: "cancelled", ...(input.notes !== undefined && { notes: input.notes }) },
+      input.expected_updated_at
+    );
     if (note.stockPosted) await takeBackStock(tx, note.items);
   }, TX_OPTIONS);
 
@@ -918,7 +990,7 @@ async function takeBackStock(tx: Tx, items: ItemRow[]) {
       if (m.status !== "in_stock") {
         throw httpError(
           409,
-          `Motorcycle ${m.chassisNumber} from this note is already ${m.status}; cancel its sale or reservation first`
+          `รถเลขตัวถัง ${m.chassisNumber} จากใบนี้ขายหรือจองไปแล้ว ต้องยกเลิกการขายหรือการจองก่อน`
         );
       }
       const sales = await tx.sale.count({ where: { motorcycleId: m.id } });
@@ -926,7 +998,7 @@ async function takeBackStock(tx: Tx, items: ItemRow[]) {
         // A cancelled sale still references the bike, so it can't be deleted
         throw httpError(
           409,
-          `Motorcycle ${m.chassisNumber} from this note has sales history and can't be removed automatically`
+          `รถเลขตัวถัง ${m.chassisNumber} จากใบนี้มีประวัติการขาย นำออกจากสต็อกอัตโนมัติไม่ได้`
         );
       }
       await tx.motorcycle.delete({ where: { id: m.id } });
@@ -944,7 +1016,7 @@ async function takeBackStock(tx: Tx, items: ItemRow[]) {
         if (taken.count !== 1) {
           throw httpError(
             409,
-            `Only ${addon.stockQty} of "${item.description}" left in stock; some from this note were already used`
+            `"${item.description}" เหลือในสต็อก ${addon.stockQty} ชิ้น บางส่วนจากใบนี้ถูกใช้ไปแล้ว`
           );
         }
       }
