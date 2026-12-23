@@ -80,7 +80,7 @@ financeRouter.get("/overview", requirePermission("finance", "view"), async (_req
       prisma.contract.count({ where: { status: { in: LIVE_CONTRACT_STATUSES } } }),
       prisma.installment.aggregate({
         _sum: { amountDue: true, amountPaid: true },
-        where: LIVE_INSTALLMENT,
+        where: OPEN_INSTALLMENT,
       }),
       prisma.installment.findMany({
         where: overdueInstallment(),
@@ -196,12 +196,14 @@ financeRouter.get("/daily-summary", requirePermission("finance", "view"), async 
       }),
     ]);
 
+    const totalExpected = sumOf(dueInstallments, (i) => i.amountDue);
     res.json({
       data: {
         date: range.start.toISOString().slice(0, 10),
         // Installments due that day
-        total_expected: sumOf(dueInstallments, (i) => i.amountDue),
-        remaining_outstanding: sumRemaining(dueInstallments),
+        total_expected: totalExpected,
+        // A late fee doesn't pay for any of the installments expected that day
+        remaining_outstanding: Math.max(0, sumOf([totalExpected, money.lateFees, -money.collected], (n) => n)),
         // Approved money dated that day, whatever it was for
         total_collected: money.collected,
         late_fees_collected: money.lateFees,

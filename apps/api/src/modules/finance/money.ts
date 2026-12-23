@@ -44,7 +44,9 @@ export function sumOf<T>(rows: readonly T[], pick: (row: T) => unknown): number 
   return rows.reduce((sum, row) => sum + satang(pick(row)), 0) / 100;
 }
 
-export const remainingOf = (inst: Owed): number => (satang(inst.amountDue) - satang(inst.amountPaid)) / 100;
+/** Never below 0: too much paid on one installment is not a discount on somebody else's */
+export const remainingOf = (inst: Owed): number =>
+  Math.max(0, satang(inst.amountDue) - satang(inst.amountPaid)) / 100;
 
 export const sumRemaining = (rows: readonly Owed[]): number => sumOf(rows, remainingOf);
 
