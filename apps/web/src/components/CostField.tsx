@@ -1,0 +1,152 @@
+"use client";
+
+import { splitVat } from "@/lib/document-math";
+import { amountText } from "@/lib/receiving";
+
+/** VAT rate for goods typed in by hand; receiving takes it from the supplier's document. */
+const VAT_RATE = 7;
+
+const INPUT =
+  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white";
+
+export interface CostInput {
+  price: string;
+  includesVat: boolean;
+  /** Empty = calculated */
+  vat: string;
+}
+
+export const EMPTY_COST: CostInput = { price: "", includesVat: false, vat: "" };
+
+/** A stored cost as typed input: before VAT, with its VAT where known. */
+export function costInput(costPrice: number | string, costVat?: number | string | null): CostInput {
+  return {
+    price: String(costPrice),
+    includesVat: false,
+    vat: costVat == null ? "" : String(costVat),
+  };
+}
+
+function split(cost: CostInput) {
+  const price = parseFloat(cost.price) || 0;
+  return splitVat(price, VAT_RATE, cost.includesVat, cost.vat.trim() ? parseFloat(cost.vat) || 0 : null);
+}
+
+/** What the API stores: cost before VAT and its VAT. */
+export function costPayload(cost: CostInput) {
+  const { beforeVat, vat } = split(cost);
+  return { cost_price: beforeVat, cost_vat: cost.price.trim() ? vat : null };
+}
+
+/** Error text for a cost that can't be saved, or undefined. */
+export function costError(cost: CostInput, required = false): string | undefined {
+  if (!cost.price.trim() && !required) return undefined;
+  const price = parseFloat(cost.price);
+  if (isNaN(price) || price < 0 || (required && price === 0)) return "กรุณากรอกราคาทุนที่ถูกต้อง";
+  const { beforeVat, vat } = split(cost);
+  if (vat < 0 || beforeVat < 0) return "ยอด VAT ไม่ถูกต้อง";
+  return undefined;
+}
+
+/** Cost price with a tick for "includes VAT" and a VAT amount that can be corrected. */
+export default function CostField({
+  value,
+  onChange,
+  error,
+  required,
+  note,
+}: {
+  value: CostInput;
+  onChange: (value: CostInput) => void;
+  error?: string;
+  required?: boolean;
+  note?: string;
+}) {
+  const { beforeVat, vat, includingVat } = split(value);
+  return (
+    <fieldset className="rounded-lg border border-gray-200 p-4">
+      <legend className="px-1 text-sm font-medium text-gray-700">
+        ราคาทุน (บาท) {required && <span className="text-red-500">*</span>}
+      </legend>
+      <label className="flex items-center gap-2 text-sm text-gray-700 mb-3">
+        <input
+          type="checkbox"
+          checked={value.includesVat}
+          onChange={(e) => onChange({ ...value, includesVat: e.target.checked, vat: "" })}
+        />
+        ราคาที่กรอกรวม VAT แล้ว
+      </label>
+      <div className="grid grid-cols-2 gap-4">
+        <label className="block text-xs text-gray-500">
+          ราคาทุน ({value.includesVat ? "รวม VAT" : "ก่อน VAT"})
+          <input
+            type="number"
+            min={0}
+            step={0.01}
+            value={value.price}
+            // A VAT amount typed for the old price does not belong to the new one
+            onChange={(e) => onChange({ ...value, price: e.target.value, vat: "" })}
+            className={`${INPUT} mt-1`}
+          />
+        </label>
+        <label className="block text-xs text-gray-500">
+          ยอด VAT (แก้ได้)
+          <input
+            type="number"
+            min={0}
+            step={0.01}
+            value={value.vat}
+            placeholder={vat.toFixed(2)}
+            onChange={(e) => onChange({ ...value, vat: e.target.value })}
+            className={`${INPUT} mt-1`}
+          />
+        </label>
+      </div>
+      <p className="mt-2 text-xs text-gray-600 tabular-nums">
+        ก่อน VAT {amountText(beforeVat)} · VAT {amountText(vat)} · รวม VAT {amountText(includingVat)}
+      </p>
+      {note && <p className="mt-1 text-xs text-amber-700">{note}</p>}
+      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+    </fieldset>
+  );
+}
+
+/** Three table cells: cost before VAT, its VAT, cost including VAT. */
+export function CostCells({
+  costPrice,
+  costVat,
+}: {
+  costPrice?: number | string | null;
+  costVat?: number | string | null;
+}) {
+  const cell = "px-5 py-3 text-right tabular-nums";
+  const before = costPrice == null ? null : Number(costPrice);
+  const vat = before === null || costVat == null ? null : Number(costVat);
+  return (
+    <>
+      <td className={`${cell} text-gray-900`}>{amountText(before)}</td>
+      <td className={`${cell} text-gray-600`}>
+        {before !== null && vat === null ? (
+          <span className="text-xs text-gray-400">ไม่ได้ระบุ</span>
+        ) : (
+          amountText(vat)
+        )}
+      </td>
+      <td className={`${cell} text-gray-900`}>
+        {amountText(before === null || vat === null ? null : before + vat)}
+      </td>
+    </>
+  );
+}
+
+export function CostHeaders() {
+  return (
+    <>
+      {["ทุนก่อน VAT", "ยอด VAT", "ทุนรวม VAT"].map((label) => (
+        <th key={label} className="text-right px-5 py-3 font-medium text-gray-500 whitespace-nowrap">
+          {label}
+        </th>
+      ))}
+    </>
+  );
+}

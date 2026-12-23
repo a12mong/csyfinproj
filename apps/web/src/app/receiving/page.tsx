@@ -185,9 +185,11 @@ export default function ReceivingPage() {
                   <th className="text-center px-5 py-3 font-medium text-gray-500">
                     จำนวนรายการ
                   </th>
-                  <th className="text-right px-5 py-3 font-medium text-gray-500">
-                    ยอดรวม VAT
-                  </th>
+                  {["ราคาก่อน VAT", "ยอด VAT", "ราคารวม VAT"].map((label) => (
+                    <th key={label} className="text-right px-5 py-3 font-medium text-gray-500">
+                      {label}
+                    </th>
+                  ))}
                   <th className="text-left px-5 py-3 font-medium text-gray-500">
                     ครบกำหนดชำระ
                   </th>
@@ -201,7 +203,7 @@ export default function ReceivingPage() {
                 {loading ? (
                   Array.from({ length: 6 }).map((_, i) => (
                     <tr key={i} className="border-b border-gray-50">
-                      {Array.from({ length: 9 }).map((__, j) => (
+                      {Array.from({ length: 11 }).map((__, j) => (
                         <td key={j} className="px-5 py-3">
                           <div className="h-4 bg-gray-100 rounded animate-pulse" />
                         </td>
@@ -211,7 +213,7 @@ export default function ReceivingPage() {
                 ) : notes.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={9}
+                      colSpan={11}
                       className="px-5 py-12 text-center text-sm text-gray-400"
                     >
                       ไม่พบใบรับสินค้า{" "}
@@ -241,7 +243,13 @@ export default function ReceivingPage() {
                       <td className="px-5 py-3 text-center text-gray-600">
                         {note.item_count}
                       </td>
-                      <td className="px-5 py-3 text-right text-gray-900 tabular-nums">
+                      <td className="px-5 py-3 text-right text-gray-600 tabular-nums">
+                        {formatPrice(note.subtotal)}
+                      </td>
+                      <td className="px-5 py-3 text-right text-gray-600 tabular-nums">
+                        {formatPrice(note.vat_amount)}
+                      </td>
+                      <td className="px-5 py-3 text-right text-gray-900 font-medium tabular-nums">
                         {formatPrice(note.grand_total)}
                       </td>
                       <td className="px-5 py-3 text-gray-600">

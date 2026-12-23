@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import { costUpdate } from "../../lib/cost-vat.js";
 import type { CreateAddonInput, UpdateAddonInput } from "./addons.schemas.js";
 
 export async function createAddon(input: CreateAddonInput) {
@@ -8,6 +9,7 @@ export async function createAddon(input: CreateAddonInput) {
       description: input.description,
       price: input.price,
       costPrice: input.cost_price ?? 0,
+      costVat: input.cost_vat ?? null,
       stockQty: input.stock_qty ?? 0,
       type: input.type ?? "service",
       sku: input.sku ?? null,
@@ -58,7 +60,7 @@ export async function updateAddon(id: string, input: UpdateAddonInput) {
       ...(input.name !== undefined && { name: input.name }),
       ...(input.description !== undefined && { description: input.description }),
       ...(input.price !== undefined && { price: input.price }),
-      ...(input.cost_price !== undefined && { costPrice: input.cost_price }),
+      ...costUpdate(input),
       ...(input.stock_qty !== undefined && { stockQty: input.stock_qty }),
       ...(input.type !== undefined && { type: input.type }),
       ...(input.sku !== undefined && { sku: input.sku || null }),

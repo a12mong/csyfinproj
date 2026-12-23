@@ -55,7 +55,7 @@ endpoints:
       description: "Add motorcycle to inventory"
       auth: required
       request:
-        body: { model: string, year: number, chassis_number: string, engine_number: string, color: string, cost_price: number, selling_price: number }
+        body: { model: string, year: number, chassis_number: string, engine_number: string, color: string, cost_price: number, cost_vat: number|null, selling_price: number }
       response:
         201: { data: Motorcycle }
 
@@ -541,7 +541,7 @@ types:
   User: { id: uuid, email: string, name: string, role: string }
   Customer: { id: uuid, name: string, phone: string, email?: string, line_id?: string, id_card_number: string, address?: string }
   CustomerWithDebtSummary: { ...Customer, total_debt: number, paid_amount: number, overdue_count: number }
-  Motorcycle: { id: uuid, brand: string, model: string, year: number, chassis_number: string, engine_number: string, color: string, cost_price: number, selling_price: number, status: MotorcycleStatus }
+  Motorcycle: { id: uuid, brand: string, model: string, year: number, chassis_number: string, engine_number: string, color: string, cost_price: number, cost_vat: number|null, selling_price: number, status: MotorcycleStatus }
 
   # Sale types
   Sale:

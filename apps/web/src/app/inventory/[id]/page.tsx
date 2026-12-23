@@ -210,7 +210,7 @@ export default function MotorcycleDetailPage() {
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                ราคาขาย (บาท)
+                ราคาขายรวม VAT (บาท)
               </label>
               <input
                 type="number"
@@ -287,12 +287,27 @@ export default function MotorcycleDetailPage() {
               { label: "เลขตัวถัง", value: moto.chassisNumber },
               { label: "เลขเครื่องยนต์", value: moto.engineNumber },
               {
-                label: "ราคาทุน",
+                label: "ราคาทุนก่อน VAT",
                 value:
                   moto.costPrice != null ? formatPrice(moto.costPrice) : "ไม่มีสิทธิ์ดู",
               },
+              ...(moto.costPrice != null
+                ? [
+                    {
+                      label: "ยอด VAT",
+                      value: moto.costVat != null ? formatPrice(moto.costVat) : "ไม่ได้ระบุ",
+                    },
+                    {
+                      label: "ราคาทุนรวม VAT",
+                      value:
+                        moto.costVat != null
+                          ? formatPrice(Number(moto.costPrice) + Number(moto.costVat))
+                          : "—",
+                    },
+                  ]
+                : []),
               {
-                label: "ราคาขาย",
+                label: "ราคาขายรวม VAT",
                 value: (
                   <span className="font-semibold text-gray-900">
                     {formatPrice(moto.sellingPrice)}

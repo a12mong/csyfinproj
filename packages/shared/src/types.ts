@@ -34,7 +34,10 @@ export interface Motorcycle {
   chassisNumber: string;
   engineNumber: string;
   color: string;
+  /** Before VAT */
   costPrice: number;
+  /** null = not recorded */
+  costVat?: number | null;
   sellingPrice: number;
   status: "in_stock" | "reserved" | "sold";
   deliveryNoteItemId?: string;
@@ -152,7 +155,10 @@ export interface Addon {
   name: string;
   description?: string;
   price: number;
+  /** Before VAT */
   costPrice: number;
+  /** null = not recorded */
+  costVat?: number | null;
   stockQty: number;
   type: "part" | "accessory" | "service";
   sku?: string | null;

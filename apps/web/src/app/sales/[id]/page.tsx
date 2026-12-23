@@ -500,8 +500,8 @@ export default function SaleDetailPage() {
                       <th className="text-left px-5 py-3 font-medium text-gray-500">ชื่อ</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">ประเภท</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">รูปแบบการจ่ายเงิน</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">ราคาทุน</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">ราคาขาย</th>
+                      <th className="text-right px-5 py-3 font-medium text-gray-500">ทุนก่อน VAT</th>
+                      <th className="text-right px-5 py-3 font-medium text-gray-500">ราคาขายรวม VAT</th>
                     </tr>
                   </thead>
                   <tbody>
