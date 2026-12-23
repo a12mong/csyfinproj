@@ -1,17 +1,28 @@
 import { Router, type IRouter } from "express";
-import { createCustomerSchema, updateCustomerSchema } from "./customers.schemas.js";
-import { createCustomer, listCustomers, getCustomerDetail, updateCustomer, linkCustomerLine, unlinkCustomerLine, generateLineLinkCode, findCustomerByLinkCode } from "./customers.service.js";
-import { requireAuth, requirePermission, requireRole, resolveUserPermissions } from "../../middleware/auth.js";
+import { z } from "zod";
+import { createCustomerSchema, customerTypeSchema, updateCustomerSchema } from "./customers.schemas.js";
+import {
+  anonymizeCustomer,
+  blurredName,
+  createCustomer,
+  findCustomerByLinkCode,
+  getCustomerDetail,
+  getLineLinkCode,
+  linkCustomerLine,
+  listCustomers,
+  removeDocumentFiles,
+  replaceDocuments,
+  unlinkCustomerLine,
+  updateCustomer,
+} from "./customers.service.js";
+import { requireAuth, requirePermission, requireRole, userCan } from "../../middleware/auth.js";
 import { getSetting } from "../settings/settings.service.js";
-import { maskIdCard } from "../../lib/audit.js";
+import { httpError, parsePaging, sendError } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
 import { uploadCustomerDocs, SECURE_UPLOAD_DIR, verifyUploadedFiles } from "../../lib/upload.js";
 import sharp from "sharp";
 import path from "path";
 import fs from "fs";
-import { anonymizeCustomer } from "./customers.service.js";
-import type { Request } from "express";
-
 
 export const customersRouter: IRouter = Router();
 
@@ -26,9 +37,7 @@ customersRouter.get("/:id/link-status", async (req, res) => {
       linePictureUrl: customer.linePictureUrl,
     });
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    const status = e.statusCode ?? 500;
-    res.status(status).json({ error: status < 500 ? e.message : "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -39,7 +48,7 @@ customersRouter.post("/:id/link-line", async (req, res) => {
     const str = (v: unknown) => (typeof v === "string" ? v : undefined);
     const lineId = str(body["lineId"])?.trim();
     if (!lineId || !/^U[0-9a-f]{32}$/i.test(lineId)) {
-      res.status(400).json({ error: "A valid LINE user ID is required" });
+      res.status(400).json({ error: "LINE user ID ไม่ถูกต้อง" });
       return;
     }
     const pictureUrl = str(body["linePictureUrl"]);
@@ -51,17 +60,18 @@ customersRouter.post("/:id/link-line", async (req, res) => {
     });
     res.json({ success: true });
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    const status = e.statusCode ?? 500;
-    res.status(status).json({ error: status < 500 ? e.message : "Internal server error" });
+    sendError(res, err);
   }
 });
 
 // POST /api/v1/customers/:id/line-link-code (requires auth)
-// Staff-triggered: issue a short-lived code the customer sends to the LINE OA
+// The short-lived code the customer sends to the LINE OA: the current one while
+// it still works, a new one with { renew: true }
 customersRouter.post("/:id/line-link-code", requireAuth, requirePermission("customers", "edit"), async (req, res) => {
   try {
-    const result = await generateLineLinkCode(req.params["id"] as string);
+    const result = await getLineLinkCode(req.params["id"] as string, {
+      renew: (req.body as Record<string, unknown> | undefined)?.["renew"] === true,
+    });
     const oaBasicId = await getSetting("line_oa_basic_id");
     res.json({
       data: {
@@ -70,8 +80,7 @@ customersRouter.post("/:id/line-link-code", requireAuth, requirePermission("cust
       },
     });
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -81,8 +90,7 @@ customersRouter.post("/:id/unlink-line", requireAuth, requirePermission("custome
     const result = await unlinkCustomerLine(req.params["id"] as string);
     res.json({ success: true, data: result.data });
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -98,24 +106,25 @@ customersRouter.post("/", requireAuth, requirePermission("customers", "edit"), a
     const result = await createCustomer(parsed.data);
     res.status(201).json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
 // GET /api/v1/customers
 customersRouter.get("/", requireAuth, requirePermission("customers", "view"), async (req, res) => {
   try {
-    const search = req.query.search as string | undefined;
-    const type = req.query.type as string | undefined;
-    const page = req.query.page ? parseInt(req.query.page as string) : 1;
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 10;
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
+    const types = z
+      .array(customerTypeSchema)
+      .safeParse(String(req.query.type ?? "").split(",").map((t) => t.trim()).filter(Boolean));
+    if (!types.success) throw httpError(400, "ประเภทลูกค้าไม่ถูกต้อง");
+    const { page, limit } = parsePaging(req.query, 10);
 
-    const result = await listCustomers({ search, type, page, limit });
+    const canViewPii = await userCan(req, "customers.view_pii");
+    const result = await listCustomers({ search, types: types.data, page, limit, canViewPii });
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -125,8 +134,7 @@ customersRouter.get("/:id", requireAuth, requirePermission("customers", "view"),
     const result = await getCustomerDetail(req.params["id"] as string);
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -140,8 +148,13 @@ const DOC_FIELDS = {
 /** Pre-render a heavily blurred copy at upload time for non-PII viewers. */
 async function createBlurredCopy(filename: string): Promise<void> {
   const src = path.join(SECURE_UPLOAD_DIR, filename);
-  const dest = path.join(SECURE_UPLOAD_DIR, `blur-${filename}.jpg`);
-  await sharp(src).resize(600).blur(18).jpeg({ quality: 60 }).toFile(dest);
+  const dest = path.join(SECURE_UPLOAD_DIR, blurredName(filename));
+  try {
+    await sharp(src).resize(600).blur(18).jpeg({ quality: 60 }).toFile(dest);
+  } catch (err) {
+    console.error("[Customers] Unreadable document picture:", err);
+    throw httpError(400, "เปิดไฟล์รูปไม่ได้ ไฟล์อาจเสีย กรุณาเลือกรูปใหม่");
+  }
 }
 
 // POST /api/v1/customers/:id/documents — upload id card / selfie images
@@ -155,30 +168,22 @@ customersRouter.post(
   ]),
   verifyUploadedFiles,
   async (req, res) => {
+    const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+    const idCard = files?.["id_card_image"]?.[0]?.filename;
+    const selfie = files?.["id_card_selfie"]?.[0]?.filename;
     try {
-      const files = req.files as Record<string, Express.Multer.File[]> | undefined;
-      const idCard = files?.["id_card_image"]?.[0];
-      const selfie = files?.["id_card_selfie"]?.[0];
-      if (!idCard && !selfie) {
-        res.status(400).json({ error: "กรุณาแนบรูปอย่างน้อย 1 รูป" });
-        return;
-      }
-
-      const data: Record<string, string> = {};
-      if (idCard) {
-        await createBlurredCopy(idCard.filename);
-        data["idCardImagePath"] = idCard.filename;
-      }
-      if (selfie) {
-        await createBlurredCopy(selfie.filename);
-        data["idCardSelfiePath"] = selfie.filename;
-      }
-
-      await prisma.customer.update({ where: { id: req.params["id"] as string }, data });
+      if (!idCard && !selfie) throw httpError(400, "กรุณาแนบรูปอย่างน้อย 1 รูป");
+      if (idCard) await createBlurredCopy(idCard);
+      if (selfie) await createBlurredCopy(selfie);
+      await replaceDocuments(req.params["id"] as string, {
+        idCardImagePath: idCard,
+        idCardSelfiePath: selfie,
+      });
       res.json({ success: true });
     } catch (err: unknown) {
-      const e = err as { statusCode?: number; message?: string };
-      res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+      // Nothing points at the new files, so they would stay on disk for ever
+      removeDocumentFiles([idCard, selfie]);
+      sendError(res, err);
     }
   }
 );
@@ -206,9 +211,8 @@ customersRouter.get(
         return;
       }
 
-      const perms = await resolveUserPermissions(req.user!.sub, req.user!.role);
-      const canViewPii = !!perms["customers.view_pii"];
-      const fileToServe = canViewPii ? filename : `blur-${filename}.jpg`;
+      const canViewPii = await userCan(req, "customers.view_pii");
+      const fileToServe = canViewPii ? filename : blurredName(filename);
       const filePath = path.join(SECURE_UPLOAD_DIR, path.basename(fileToServe));
       if (!fs.existsSync(filePath)) {
         res.status(404).json({ error: "ไม่พบไฟล์รูป" });
@@ -234,8 +238,7 @@ customersRouter.get(
       res.setHeader("Cache-Control", "private, max-age=60");
       res.sendFile(path.resolve(filePath));
     } catch (err: unknown) {
-      const e = err as { statusCode?: number; message?: string };
-      res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+      sendError(res, err);
     }
   }
 );
@@ -249,8 +252,7 @@ customersRouter.post("/:id/anonymize", requireAuth, requireRole("admin"), async 
     const result = await anonymizeCustomer(req.params["id"] as string, lockYears);
     res.json({ success: true, data: result.data });
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -263,10 +265,13 @@ customersRouter.patch("/:id", requireAuth, requirePermission("customers", "edit"
   }
 
   try {
-    const result = await updateCustomer(req.params["id"] as string, parsed.data);
+    const result = await updateCustomer(
+      req.params["id"] as string,
+      parsed.data,
+      await userCan(req, "customers.view_pii")
+    );
     res.json(result);
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
