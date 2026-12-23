@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, confirm } from "@/lib/swal";
-import { formatPrice, formatDate, TH, installmentStatusLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
+import { useAuth } from "@/contexts/AuthContext";
+import FormModal from "@/components/FormModal";
+import EditScheduleForm from "@/components/EditScheduleForm";
+import { formatPrice, formatDate, TH, interestRateLabel, installmentStatusLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
 import type { ContractDetail, ContractInstallment, ContractParty } from "@csyfinproj/shared";
 
 // ─── Status configs ────────────────────────────────────────────────────────────
@@ -145,27 +148,30 @@ export default function ContractDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showActions, setShowActions] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState(false);
+  const { hasAction } = useAuth();
 
   const handlePrint = (type: "full" | "cover") => {
     const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1";
     window.open(`${apiBaseUrl}/contracts/${params.id}/print/${type}`, "_blank");
   };
 
-  useEffect(() => {
-    async function fetchContract() {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await apiFetch<{ data: ContractDetail }>(`/contracts/${params.id}`);
-        setContract(res.data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลสัญญาได้");
-      } finally {
-        setLoading(false);
-      }
+  const fetchContract = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ data: ContractDetail }>(`/contracts/${params.id}`);
+      setContract(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลสัญญาได้");
+    } finally {
+      setLoading(false);
     }
-    fetchContract();
   }, [params.id]);
+
+  useEffect(() => {
+    fetchContract();
+  }, [fetchContract]);
 
   if (loading) {
     return (
@@ -209,6 +215,10 @@ export default function ContractDetailPage() {
   const hasAmortizationData = contract.installments.some(
     (i) => i.principalPortion != null || i.interestPortion != null
   );
+
+  // On the shop's card the hire-purchase price includes the down payment
+  const isFlat = contract.interestMethod === "flat_monthly";
+  const downPayment = sumMoney(contract.contractSales, (cs) => cs.sale.downPayment);
 
   // Contract parties from the response (may be undefined for older contracts)
   const contractParties: ContractParty[] = contract.contractParties ?? [];
@@ -275,11 +285,17 @@ export default function ContractDetailPage() {
                 <h2 className="text-sm font-semibold text-gray-900">สรุปสัญญา</h2>
               </div>
               <div className="px-5 py-4 divide-y divide-gray-50">
-                <InfoRow label="เงินต้น" value={formatPrice(contract.totalPrincipal)} />
-                <InfoRow label="อัตราดอกเบี้ย" value={`${contract.interestRate}% ต่อปี`} />
+                {downPayment > 0 && (
+                  <>
+                    <InfoRow label="ราคาเช่าซื้อ (รวมดาวน์)" value={formatPrice(round2(totalAmount + downPayment))} />
+                    <InfoRow label="เงินดาวน์" value={formatPrice(downPayment)} />
+                  </>
+                )}
+                <InfoRow label="ยอดจัด" value={formatPrice(contract.totalPrincipal)} />
+                <InfoRow label="อัตราดอกเบี้ย" value={interestRateLabel(contract.interestMethod, contract.interestRate)} />
                 <InfoRow label="ดอกเบี้ยรวม" value={formatPrice(contract.totalInterest)} />
                 <InfoRow
-                  label="ยอดรวมทั้งหมด"
+                  label="ยอดผ่อนรวม"
                   value={
                     <span className="font-semibold text-gray-900">
                       {formatPrice(contract.totalAmount)}
@@ -392,9 +408,23 @@ export default function ContractDetailPage() {
                 <h2 className="text-sm font-semibold text-gray-900">
                   ตารางผ่อนชำระ
                 </h2>
-                <span className="text-xs text-gray-500">
-                  ชำระแล้ว {paidInstallments} / {contract.installments.length} งวด
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-gray-500">
+                    ชำระแล้ว {paidInstallments} / {contract.installments.length} งวด
+                  </span>
+                  {hasAction("contracts", "edit_schedule") &&
+                    (contract.scheduleLockReason ? (
+                      <span className="text-xs text-gray-400">แก้ตารางไม่ได้: {contract.scheduleLockReason}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setEditingSchedule(true)}
+                        className="px-3 py-1.5 text-xs font-medium text-primary-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                      >
+                        แก้ตารางค่างวด
+                      </button>
+                    ))}
+                </div>
               </div>
               {contract.installments.length === 0 ? (
                 <div className="px-5 py-8 text-center text-sm text-gray-400">
@@ -415,7 +445,9 @@ export default function ContractDetailPage() {
                         )}
                         <th className="text-right px-4 py-3 font-medium text-gray-500">ยอดที่ต้องชำระ</th>
                         {hasAmortizationData && (
-                          <th className="text-right px-4 py-3 font-medium text-gray-500">คงเหลือ</th>
+                          <th className="text-right px-4 py-3 font-medium text-gray-500">
+                            {isFlat ? "คงเหลือ" : "เงินต้นคงเหลือ"}
+                          </th>
                         )}
                         <th className="text-right px-4 py-3 font-medium text-gray-500">ชำระแล้ว</th>
                         <th className="text-left px-4 py-3 font-medium text-gray-500">การชำระเงินและใบกำกับ</th>
@@ -423,6 +455,19 @@ export default function ContractDetailPage() {
                       </tr>
                     </thead>
                     <tbody>
+                      {isFlat && downPayment > 0 && (
+                        <tr className="border-b border-gray-50">
+                          <td className="px-4 py-3 text-center text-gray-500">ดาวน์</td>
+                          <td className="px-4 py-3 text-gray-600">{formatDate(contract.startDate)}</td>
+                          <td className="px-4 py-3 text-right text-gray-500">—</td>
+                          <td className="px-4 py-3 text-right text-gray-500">—</td>
+                          <td className="px-4 py-3 text-right text-gray-900">{formatPrice(downPayment)}</td>
+                          <td className="px-4 py-3 text-right text-gray-500">{formatPrice(totalAmount)}</td>
+                          <td colSpan={3} className="px-4 py-3 text-xs text-gray-400">
+                            ดูการรับเงินดาวน์ที่รายการขาย
+                          </td>
+                        </tr>
+                      )}
                       {contract.installments.map((inst) => {
                         const linkedPayments = (inst as any).payments || [];
                         return (
@@ -659,6 +704,21 @@ export default function ContractDetailPage() {
           </div>
         </div>
       </div>
+      <FormModal
+        open={editingSchedule}
+        onClose={() => setEditingSchedule(false)}
+        title={`แก้ตารางค่างวด ${contract.contractNumber}`}
+        maxWidth="max-w-xl"
+      >
+        <EditScheduleForm
+          contract={contract}
+          onCancel={() => setEditingSchedule(false)}
+          onSaved={() => {
+            setEditingSchedule(false);
+            fetchContract();
+          }}
+        />
+      </FormModal>
     </DashboardLayout>
   );
 }

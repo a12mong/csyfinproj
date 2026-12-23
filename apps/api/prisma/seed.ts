@@ -25,6 +25,11 @@ import {
 } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { fakerTH, fakerEN } from "@faker-js/faker";
+import {
+  buildSchedule,
+  DEFAULT_ROUNDING,
+  type InterestMethod,
+} from "../src/modules/contracts/installment-schedule.js";
 
 const prisma = new PrismaClient(); // also loads apps/api/.env into process.env (no DB connection yet)
 
@@ -153,6 +158,7 @@ async function main() {
   staffPerms["inventory.view_cost_price"] = false;
   staffPerms["inventory.view_selling_price"] = true;
   staffPerms["customers.view_pii"] = false;
+  staffPerms["contracts.edit_schedule"] = false;
   staffPerms["finance.send_reminder"] = true;
   staffPerms["payments.approve_payment"] = true;
 
@@ -164,14 +170,16 @@ async function main() {
   viewerPerms["inventory.view_cost_price"] = false;
   viewerPerms["inventory.view_selling_price"] = true;
   viewerPerms["customers.view_pii"] = false;
+  viewerPerms["contracts.edit_schedule"] = false;
   viewerPerms["finance.send_reminder"] = false;
   viewerPerms["payments.approve_payment"] = false;
 
-  // Manager สืบทอดจาก Staff แต่เห็นราคาทุน + ข้อมูลส่วนบุคคลเต็มได้
+  // Manager สืบทอดจาก Staff แต่เห็นราคาทุน + ข้อมูลส่วนบุคคลเต็ม และแก้ตารางค่างวดได้
   const managerPerms: Record<string, boolean> = {
     ...staffPerms,
     "inventory.view_cost_price": true,
     "customers.view_pii": true,
+    "contracts.edit_schedule": true,
   };
 
   await setRolePermissions(staffRole.id, staffPerms);
@@ -353,6 +361,7 @@ async function main() {
     let downPayment: number;
     let numInstallments: number;
     let interestRate: number;
+    const interestMethod: InterestMethod = s === 6 ? "declining_balance" : "flat_monthly";
 
     if (paymentGroup === 0) {
       paymentMethod = PaymentMethod.cash;
@@ -363,7 +372,11 @@ async function main() {
       paymentMethod = PaymentMethod.installment;
       downPayment = faker.number.int({ min: 5000, max: 20000 });
       numInstallments = faker.helpers.arrayElement([12, 18, 24, 36]);
-      interestRate = faker.number.float({ min: 1.5, max: 2.5, fractionDigits: 2 });
+      // คงที่: % ต่อเดือน / ลดต้นลดดอก: % ต่อปี
+      interestRate =
+        interestMethod === "flat_monthly"
+          ? faker.number.float({ min: 1, max: 1.25, fractionDigits: 2 })
+          : faker.number.float({ min: 15, max: 23, fractionDigits: 2 });
     } else {
       paymentMethod = PaymentMethod.finance_company;
       downPayment = faker.number.int({ min: 5000, max: 20000 });
@@ -508,32 +521,29 @@ async function main() {
         },
       });
     } else {
-      // ผ่อนกับร้าน (เช่าซื้อ): สัญญา + คู่สัญญา + ตารางงวดแบบลดต้นลดดอก (EMI)
-      const P = financeAmount;
-      const r = interestRate / 12 / 100;
-      const factor = Math.pow(1 + r, numInstallments);
-      const emi = round2((P * r * factor) / (factor - 1));
-
-      // คำนวณดอกเบี้ยรวมจากตารางจริง (สอดคล้อง computeEmiTotals ฝั่ง API)
-      let totalInterest = 0;
-      let remaining = P;
-      for (let i = 1; i <= numInstallments; i++) {
-        const interest = round2(remaining * r);
-        const principalPart = i === numInstallments ? round2(remaining) : round2(emi - interest);
-        totalInterest = round2(totalInterest + interest);
-        remaining = round2(remaining - principalPart);
-      }
-      const totalAmount = round2(P + totalInterest);
+      // ผ่อนกับร้าน (เช่าซื้อ): สัญญา + คู่สัญญา + ตารางงวด
+      // ส่วนใหญ่เป็นดอกเบี้ยคงที่ตามกระดาษของร้าน มีหนึ่งสัญญาเป็นลดต้นลดดอกไว้เทียบ
+      const terms = {
+        method: interestMethod,
+        principal: financeAmount,
+        rate: interestRate,
+        numInstallments,
+        roundTo: DEFAULT_ROUNDING[interestMethod],
+      };
+      const saleDay = new Date(sale.saleDate.toISOString().slice(0, 10));
+      const schedule = buildSchedule({ ...terms, startDate: saleDay });
 
       const contract = await prisma.contract.create({
         data: {
           contractNumber: `CT-${faker.string.numeric(6)}`,
           customerId: customer.id,
-          totalPrincipal: P,
-          totalInterest,
-          totalAmount,
+          totalPrincipal: financeAmount,
+          totalInterest: schedule.totalInterest,
+          totalAmount: schedule.totalAmount,
           numInstallments,
+          interestMethod,
           interestRate,
+          installmentRounding: terms.roundTo,
           startDate: sale.saleDate,
           // ปิดสัญญา = ผ่อนครบ — สถานะสัญญาต้องสอดคล้องกับสถานะรายการขาย
           status: paidOff ? ContractStatus.completed : ContractStatus.active,
@@ -555,27 +565,14 @@ async function main() {
         installmentContracts.push({ contractId: contract.id, customerId: customer.id });
       }
 
-      remaining = P;
-      for (let i = 1; i <= numInstallments; i++) {
-        const dueDate = new Date(sale.saleDate);
-        dueDate.setMonth(dueDate.getMonth() + i);
-
-        const interest = round2(remaining * r);
-        const principalPart = i === numInstallments ? round2(remaining) : round2(emi - interest);
-        const amountDue = i === numInstallments ? round2(principalPart + interest) : emi;
-        remaining = round2(remaining - principalPart);
-
+      for (const row of schedule.rows) {
+        const { installmentNumber: i, dueDate, amountDue } = row;
         const isPaid = paidOff || i <= 2;
         const inst = await prisma.installment.create({
           data: {
             saleId: sale.id,
             contractId: contract.id,
-            installmentNumber: i,
-            dueDate,
-            amountDue,
-            principalPortion: principalPart,
-            interestPortion: interest,
-            remainingBalance: remaining,
+            ...row,
             amountPaid: isPaid ? amountDue : 0,
             status: isPaid ? InstallmentStatus.paid : InstallmentStatus.pending,
             // เคสปิดสัญญาเป็นการโปะก่อนกำหนด — วันชำระงวดอนาคตต้องไม่เกินวันนี้
