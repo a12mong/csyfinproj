@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { sendError } from "../../lib/http-error.js";
 import { isSettingKey, listSettings, updateSetting } from "./settings.service.js";
 
 export const settingsRouter: IRouter = Router();
@@ -9,9 +10,8 @@ settingsRouter.get("/", requireAuth, async (_req, res) => {
   try {
     const data = await listSettings();
     res.json({ data });
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -19,20 +19,19 @@ settingsRouter.get("/", requireAuth, async (_req, res) => {
 settingsRouter.put("/:key", requireAuth, requireRole("admin"), async (req, res) => {
   const key = req.params["key"] as string;
   if (!isSettingKey(key)) {
-    res.status(404).json({ error: `Unknown setting: ${key}` });
+    res.status(404).json({ error: "ไม่พบการตั้งค่านี้" });
     return;
   }
   const value = req.body?.value;
   if (typeof value !== "string" || value.length > 500) {
-    res.status(400).json({ error: "value must be a string (max 500 chars)" });
+    res.status(400).json({ error: "ค่าไม่ถูกต้อง: ต้องเป็นข้อความไม่เกิน 500 ตัวอักษร" });
     return;
   }
 
   try {
     const data = await updateSetting(key, value);
     res.json({ data });
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });

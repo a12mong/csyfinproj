@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { sendError } from "../../lib/http-error.js";
 import {
   listRoles,
   createRole,
@@ -31,13 +32,15 @@ const pageEnum = z.enum([
   "settings",
 ]);
 
+const roleName = z.string().trim().min(1, "กรุณาระบุชื่อ role").max(100, "ชื่อ role ยาวเกิน 100 ตัวอักษร");
+
 const createRoleSchema = z.object({
-  name: z.string().min(1).max(100),
+  name: roleName,
   parent_id: z.string().uuid().nullable().optional(),
 });
 
 const updateRoleSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
+  name: roleName.optional(),
 });
 
 const setPermissionsSchema = z.object({
@@ -57,9 +60,8 @@ rolesRouter.get("/", async (_req, res) => {
   try {
     const data = await listRoles();
     res.json({ data });
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -77,9 +79,8 @@ rolesRouter.get("/:id/permissions", requireRole("admin"), async (req, res) => {
   try {
     const perms = await getEffectivePermissions(req.params["id"] as string);
     res.json({ data: perms });
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -93,9 +94,8 @@ rolesRouter.post("/", requireRole("admin"), async (req, res) => {
   try {
     const role = await createRole(parsed.data);
     res.status(201).json({ data: role });
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -109,9 +109,8 @@ rolesRouter.patch("/:id", requireRole("admin"), async (req, res) => {
   try {
     const role = await updateRole(req.params["id"] as string, parsed.data);
     res.json({ data: role });
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -120,9 +119,8 @@ rolesRouter.delete("/:id", requireRole("admin"), async (req, res) => {
   try {
     const result = await deleteRole(req.params["id"] as string);
     res.json(result);
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -136,8 +134,7 @@ rolesRouter.put("/:id/permissions", requireRole("admin"), async (req, res) => {
   try {
     const perms = await setRolePermissions(req.params["id"] as string, parsed.data.entries);
     res.json({ data: perms });
-  } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  } catch (err) {
+    sendError(res, err);
   }
 });
