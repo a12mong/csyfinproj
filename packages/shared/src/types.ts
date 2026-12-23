@@ -79,6 +79,12 @@ export interface SaleWithInstallments extends Sale {
   installments: (Installment & { payments?: (Payment & { taxInvoices?: any[] })[] })[];
   addons: (Addon & { priceAtSale?: number; billingOption?: string })[];
   taxInvoices?: any[];
+  linkedContract?:
+    | (Pick<
+        Contract,
+        "id" | "contractNumber" | "status" | "interestMethod" | "interestRate" | "numInstallments" | "totalAmount"
+      >)
+    | null;
 }
 
 export interface Installment {

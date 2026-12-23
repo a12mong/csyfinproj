@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
-import { formatPrice, formatDate, TH, installmentStatusLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
+import { formatPrice, formatDate, TH, interestRateLabel, installmentStatusLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
 import type { SaleWithInstallments, Installment, Payment } from "@csyfinproj/shared";
 
 const API_BASE_URL =
@@ -118,7 +118,9 @@ export default function SaleDetailPage() {
     (i) => i.status === "overdue"
   ).length;
   const totalPaid = sumMoney(sale.installments ?? [], (i) => i.amountPaid);
-  const remaining = round2(toNum(sale.financeAmount) - totalPaid);
+  // What is left to pay includes the interest once there is a contract
+  const linkedContract = sale.linkedContract;
+  const remaining = round2(toNum(linkedContract?.totalAmount ?? sale.financeAmount) - totalPaid);
 
   return (
     <DashboardLayout>
@@ -295,8 +297,16 @@ export default function SaleDetailPage() {
               : []),
             ...(isInstallment
               ? [
-                  { label: "จำนวนงวด", value: `${sale.numInstallments} งวด` },
-                  { label: "อัตราดอกเบี้ย", value: `${sale.interestRate}% ต่อปี` },
+                  // Terms are agreed on the contract, not on the sale
+                  ...(linkedContract
+                    ? [
+                        { label: "จำนวนงวด", value: `${linkedContract.numInstallments} งวด` },
+                        {
+                          label: "อัตราดอกเบี้ย",
+                          value: interestRateLabel(linkedContract.interestMethod, linkedContract.interestRate),
+                        },
+                      ]
+                    : []),
                   {
                     label: "ความคืบหน้า",
                     value: (

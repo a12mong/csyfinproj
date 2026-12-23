@@ -1,17 +1,20 @@
 "use client";
 
-import { useEffect, useState, useCallback, FormEvent, Suspense } from "react";
+import { useEffect, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, confirm } from "@/lib/swal";
-import { formatPrice, formatDate, TH, sumMoney } from "@/lib/format";
+import { usePreview } from "@/lib/usePreview";
+import { useSummaryShown } from "@/lib/useSummaryShown";
+import { formatPrice, formatDate, TH, sumMoney, interestRateLabel, todayLocalISO } from "@/lib/format";
 import type {
   Customer,
   Sale,
   ContractListItem,
+  InterestMethod,
   PaginatedResponse,
 } from "@csyfinproj/shared";
 
@@ -51,64 +54,63 @@ const STATUS_OPTIONS = [
 
 const PAGE_SIZE = 20;
 
-// ─── Amortization helpers ──────────────────────────────────────────────────────
+// ─── Schedule terms ───────────────────────────────────────────────────────────
 
-interface AmortizationRow {
-  num: number;
-  dueDate: Date;
-  principal: number;
-  interest: number;
-  balance: number;
-  amountDue: number;
-}
+const METHODS: Array<{
+  value: InterestMethod;
+  label: string;
+  hint: string;
+  rateUnit: string;
+  ratePlaceholder: string;
+  maxRate: number;
+  rounding: string;
+}> = [
+  {
+    value: "flat_monthly",
+    label: "ดอกเบี้ยคงที่ (ตามกระดาษของร้าน)",
+    hint: "คิดดอกเบี้ยจากยอดจัดเต็มทุกเดือน ค่างวดเท่ากันทุกงวด",
+    rateUnit: "% ต่อเดือน",
+    ratePlaceholder: "เช่น 1.25",
+    maxRate: 5,
+    rounding: "10",
+  },
+  {
+    value: "declining_balance",
+    label: "ลดต้นลดดอก",
+    hint: "คิดดอกเบี้ยจากเงินต้นที่เหลือในแต่ละเดือน",
+    rateUnit: "% ต่อปี",
+    ratePlaceholder: "เช่น 15",
+    maxRate: 100,
+    rounding: "0",
+  },
+];
 
+const methodOf = (value: InterestMethod) => METHODS.find((m) => m.value === value)!;
 
-/** Same as the API: same day each month, clamped to the end of shorter months (UTC, date-only). */
-function dueDateFor(startDate: Date, n: number): Date {
-  const y = startDate.getUTCFullYear();
-  const m = startDate.getUTCMonth() + n;
-  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(y, m, Math.min(startDate.getUTCDate(), lastDay)));
-}
+const ROUNDING_OPTIONS = [
+  { value: "0", label: "ไม่ปัด (มีสตางค์)" },
+  { value: "1", label: "ปัดขึ้นเป็นบาทเต็ม" },
+  { value: "5", label: "ปัดขึ้นทีละ 5 บาท" },
+  { value: "10", label: "ปัดขึ้นทีละ 10 บาท" },
+];
 
-function computeAmortizationSchedule(
-  principal: number,
-  annualRate: number,
-  numInstallments: number,
-  startDate: Date
-): AmortizationRow[] {
-  if (numInstallments <= 0 || principal <= 0) return [];
-  const round2 = (n: number) => Math.round(n * 100) / 100;
-
-  const rows: AmortizationRow[] = [];
-
-  if (annualRate === 0) {
-    const base = round2(principal / numInstallments);
-    let remaining = principal;
-    for (let i = 1; i <= numInstallments; i++) {
-      const p = i === numInstallments ? round2(remaining) : base;
-      remaining = round2(remaining - p);
-      const due = dueDateFor(startDate, i);
-      rows.push({ num: i, dueDate: due, principal: p, interest: 0, balance: remaining, amountDue: p });
-    }
-    return rows;
-  }
-
-  const r = annualRate / 12 / 100;
-  const factor = Math.pow(1 + r, numInstallments);
-  const emi = round2((principal * r * factor) / (factor - 1));
-
-  let remaining = principal;
-  for (let i = 1; i <= numInstallments; i++) {
-    const interest = round2(remaining * r);
-    let principalPart = i === numInstallments ? round2(remaining) : round2(emi - interest);
-    remaining = round2(remaining - principalPart);
-    const amountDue = i === numInstallments ? round2(principalPart + interest) : emi;
-    const due = dueDateFor(startDate, i);
-    rows.push({ num: i, dueDate: due, principal: principalPart, interest, balance: remaining, amountDue });
-  }
-
-  return rows;
+/** Preview path for the current terms, or null while they are incomplete. */
+function previewPath(form: TermsForm): string | null {
+  const principal = parseFloat(form.total_principal);
+  const rate = parseFloat(form.interest_rate);
+  const n = Number(form.num_installments);
+  if (!(principal > 0) || !(rate >= 0) || !Number.isInteger(n) || n < 1 || n > 120) return null;
+  if (rate > methodOf(form.interest_method).maxRate) return null;
+  const params = new URLSearchParams({
+    total_principal: String(principal),
+    interest_method: form.interest_method,
+    interest_rate: String(rate),
+    installment_rounding: form.installment_rounding,
+    num_installments: String(n),
+    // The amounts don't depend on the date, so any date will do until one is picked
+    start_date: form.start_date || todayLocalISO(),
+  });
+  return `/contracts/schedule-preview?${params}`;
 }
 
 // ─── Step indicator ───────────────────────────────────────────────────────────
@@ -322,6 +324,8 @@ function StepSales({
 
 interface TermsForm {
   total_principal: string;
+  interest_method: InterestMethod;
+  installment_rounding: string;
   interest_rate: string;
   num_installments: string;
   start_date: string;
@@ -342,29 +346,9 @@ function StepTerms({
   const set = (field: keyof TermsForm, value: string) =>
     onChange({ ...form, [field]: value });
 
-  const principal = parseFloat(form.total_principal) || 0;
-  const rate = parseFloat(form.interest_rate) || 0;
-  const n = parseInt(form.num_installments) || 0;
-
-  // Compute preview totals using EMI formula (matches backend logic)
-  let totalInterest = 0;
-  let totalAmount = principal;
-  let monthlyPayment = 0;
-  if (n > 0 && principal > 0) {
-    if (rate === 0) {
-      totalInterest = 0;
-      totalAmount = principal;
-      monthlyPayment = Math.round((principal / n) * 100) / 100;
-    } else {
-      const r = rate / 12 / 100;
-      const factor = Math.pow(1 + r, n);
-      monthlyPayment = Math.round(((principal * r * factor) / (factor - 1)) * 100) / 100;
-      totalAmount = Math.round(monthlyPayment * (n - 1) * 100) / 100;
-      // Approximate; exact total computed server-side
-      totalInterest = Math.round((totalAmount - principal) * 100) / 100;
-      totalAmount = principal + totalInterest;
-    }
-  }
+  const method = methodOf(form.interest_method);
+  const { data: schedule, error: previewError, loading } = usePreview(previewPath(form));
+  const last = schedule?.rows[schedule.rows.length - 1];
 
   return (
     <div className="space-y-4">
@@ -386,10 +370,47 @@ function StepTerms({
         </div>
       )}
 
+      <fieldset>
+        <legend className="block text-sm font-medium text-gray-700 mb-1">วิธีคิดค่างวด</legend>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {METHODS.map((m) => (
+            <label
+              key={m.value}
+              className={`flex gap-2.5 rounded-lg border px-3 py-2.5 cursor-pointer transition-colors ${
+                form.interest_method === m.value
+                  ? "border-primary-500 bg-primary-50"
+                  : "border-gray-200 hover:border-gray-300"
+              }`}
+            >
+              <input
+                type="radio"
+                name="interest_method"
+                value={m.value}
+                checked={form.interest_method === m.value}
+                // The rate's unit changes with the method, so an already typed rate is cleared
+                onChange={() =>
+                  onChange({
+                    ...form,
+                    interest_method: m.value,
+                    interest_rate: "",
+                    installment_rounding: m.rounding,
+                  })
+                }
+                className="mt-0.5"
+              />
+              <span>
+                <span className="block text-sm font-medium text-gray-900">{m.label}</span>
+                <span className="block text-xs text-gray-500">{m.hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
-            เงินต้น (บาท) <span className="text-red-500">*</span>
+            ยอดจัด หลังหักเงินดาวน์ (บาท) <span className="text-red-500">*</span>
           </label>
           <input
             type="number"
@@ -405,7 +426,7 @@ function StepTerms({
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
-            อัตราดอกเบี้ย (% ต่อปี)
+            อัตราดอกเบี้ย ({method.rateUnit}) <span className="text-red-500">*</span>
           </label>
           <input
             type="number"
@@ -413,9 +434,12 @@ function StepTerms({
             step={0.01}
             value={form.interest_rate}
             onChange={(e) => set("interest_rate", e.target.value)}
-            placeholder="0"
+            placeholder={method.ratePlaceholder}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
           />
+          {errors.interest_rate && (
+            <p className="mt-1 text-xs text-red-600">{errors.interest_rate}</p>
+          )}
         </div>
       </div>
 
@@ -447,31 +471,54 @@ function StepTerms({
             onChange={(e) => set("start_date", e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
           />
-          {errors.start_date && (
+          {errors.start_date ? (
             <p className="mt-1 text-xs text-red-600">{errors.start_date}</p>
+          ) : (
+            <p className="mt-1 text-xs text-gray-500">ใช้วันวางดาวน์ งวดแรกครบกำหนดวันเดียวกันของเดือนถัดไป</p>
           )}
         </div>
       </div>
 
-      {principal > 0 && n > 0 && (
-        <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm space-y-1">
-          <div className="flex justify-between text-gray-600">
-            <span>เงินต้น</span>
-            <span>{formatPrice(principal)}</span>
+      <div>
+        <label htmlFor="installment-rounding" className="block text-sm font-medium text-gray-700 mb-1">
+          การปัดค่างวด
+        </label>
+        <select
+          id="installment-rounding"
+          value={form.installment_rounding}
+          onChange={(e) => set("installment_rounding", e.target.value)}
+          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+        >
+          {ROUNDING_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
+        </select>
+      </div>
+
+      {previewError && <p className="text-sm text-red-600">{previewError}</p>}
+      {schedule && last && (
+        <div
+          className={`rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm space-y-1 transition-opacity ${
+            loading ? "opacity-50" : ""
+          }`}
+        >
+          <div className="flex justify-between font-semibold text-gray-900">
+            <span>ค่างวดต่อเดือน</span>
+            <span>{formatPrice(schedule.monthlyAmount)}</span>
           </div>
-          {totalInterest > 0 && (
+          {last.amountDue !== schedule.monthlyAmount && (
             <div className="flex justify-between text-gray-600">
-              <span>ดอกเบี้ยรวม</span>
-              <span>{formatPrice(totalInterest)}</span>
+              <span>งวดสุดท้าย</span>
+              <span>{formatPrice(last.amountDue)}</span>
             </div>
           )}
-          <div className="flex justify-between font-semibold text-gray-900 pt-1 border-t border-gray-200">
-            <span>ยอดรวมทั้งหมด</span>
-            <span>{formatPrice(totalAmount)}</span>
+          <div className="flex justify-between text-gray-600">
+            <span>ดอกเบี้ยรวม</span>
+            <span>{formatPrice(schedule.totalInterest)}</span>
           </div>
           <div className="flex justify-between text-gray-600">
-            <span>ค่างวดต่อเดือน (โดยประมาณ)</span>
-            <span>{formatPrice(monthlyPayment)}</span>
+            <span>ยอดผ่อนรวม</span>
+            <span>{formatPrice(schedule.totalAmount)}</span>
           </div>
         </div>
       )}
@@ -496,26 +543,21 @@ function StepPreview({
   customer,
   form,
   saleCount,
+  downPayment,
 }: {
   customer: Customer;
   form: TermsForm;
   saleCount: number;
+  /** Down payment over the linked sales */
+  downPayment: number;
 }) {
   const principal = parseFloat(form.total_principal) || 0;
-  const rate = parseFloat(form.interest_rate) || 0;
   const n = parseInt(form.num_installments) || 0;
-  const startDate = form.start_date ? new Date(form.start_date) : null;
+  const { data: schedule, error: previewError } = usePreview(previewPath(form));
+  const isFlat = form.interest_method === "flat_monthly";
 
-  const schedule = startDate && n > 0 && principal > 0
-    ? computeAmortizationSchedule(principal, rate, n, startDate)
-    : [];
-
-  // Summary totals
-  const totalInterest = schedule.reduce((s, r) => s + r.interest, 0);
-  const totalAmount = principal + totalInterest;
-
-  const previewRows = schedule.slice(0, 6);
-  const hasMore = schedule.length > 6;
+  const previewRows = schedule?.rows.slice(0, 6) ?? [];
+  const hasMore = (schedule?.rows.length ?? 0) > 6;
 
   return (
     <div>
@@ -531,23 +573,35 @@ function StepPreview({
         </div>
         <div className="px-4 py-3 space-y-1 text-sm">
           <div className="flex justify-between">
-            <span className="text-gray-500">เงินต้น</span>
+            <span className="text-gray-500">ยอดจัด</span>
             <span className="font-medium">{formatPrice(principal)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-gray-500">อัตราดอกเบี้ย</span>
-            <span className="font-medium">{form.interest_rate || 0}% ต่อปี</span>
+            <span className="font-medium">{interestRateLabel(form.interest_method, form.interest_rate)}</span>
           </div>
-          {totalInterest > 0 && (
-            <div className="flex justify-between">
-              <span className="text-gray-500">ดอกเบี้ยรวม</span>
-              <span className="font-medium">{formatPrice(totalInterest)}</span>
-            </div>
+          {schedule && (
+            <>
+              <div className="flex justify-between">
+                <span className="text-gray-500">ดอกเบี้ยรวม</span>
+                <span className="font-medium">{formatPrice(schedule.totalInterest)}</span>
+              </div>
+              <div className="flex justify-between font-semibold text-gray-900">
+                <span>ค่างวดต่อเดือน</span>
+                <span>{formatPrice(schedule.monthlyAmount)}</span>
+              </div>
+              <div className="flex justify-between font-semibold text-gray-900">
+                <span>ยอดผ่อนรวม</span>
+                <span>{formatPrice(schedule.totalAmount)}</span>
+              </div>
+              {downPayment > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-gray-500">ราคาเช่าซื้อ (รวมดาวน์ {formatPrice(downPayment)})</span>
+                  <span className="font-medium">{formatPrice(schedule.totalAmount + downPayment)}</span>
+                </div>
+              )}
+            </>
           )}
-          <div className="flex justify-between font-semibold text-gray-900">
-            <span>ยอดรวมทั้งหมด</span>
-            <span>{formatPrice(totalAmount)}</span>
-          </div>
           <div className="flex justify-between">
             <span className="text-gray-500">จำนวนงวด</span>
             <span className="font-medium">{n} งวด</span>
@@ -567,6 +621,7 @@ function StepPreview({
         </div>
       </div>
 
+      {previewError && <p className="text-sm text-red-600 mb-3">{previewError}</p>}
       {previewRows.length > 0 && (
         <div>
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
@@ -582,27 +637,29 @@ function StepPreview({
                     <th className="px-3 py-2 text-right font-medium text-gray-500">เงินต้น</th>
                     <th className="px-3 py-2 text-right font-medium text-gray-500">ดอกเบี้ย</th>
                     <th className="px-3 py-2 text-right font-medium text-gray-500">รวม</th>
-                    <th className="px-3 py-2 text-right font-medium text-gray-500">คงเหลือ</th>
+                    <th className="px-3 py-2 text-right font-medium text-gray-500">
+                      {isFlat ? "คงเหลือ" : "เงินต้นคงเหลือ"}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {previewRows.map((row) => (
-                    <tr key={row.num} className="border-b border-gray-50">
-                      <td className="px-3 py-1.5 text-gray-600">{row.num}</td>
+                    <tr key={row.installmentNumber} className="border-b border-gray-50">
+                      <td className="px-3 py-1.5 text-gray-600">{row.installmentNumber}</td>
                       <td className="px-3 py-1.5 text-gray-600">
-                        {formatDate(row.dueDate.toISOString())}
+                        {formatDate(row.dueDate)}
                       </td>
                       <td className="px-3 py-1.5 text-right text-gray-700">
-                        {formatPrice(row.principal)}
+                        {formatPrice(row.principalPortion)}
                       </td>
                       <td className="px-3 py-1.5 text-right text-gray-500">
-                        {row.interest > 0 ? formatPrice(row.interest) : "—"}
+                        {row.interestPortion > 0 ? formatPrice(row.interestPortion) : "—"}
                       </td>
                       <td className="px-3 py-1.5 text-right font-medium text-gray-900">
                         {formatPrice(row.amountDue)}
                       </td>
                       <td className="px-3 py-1.5 text-right text-gray-500">
-                        {formatPrice(row.balance)}
+                        {formatPrice(row.remainingBalance)}
                       </td>
                     </tr>
                   ))}
@@ -627,7 +684,9 @@ function StepPreview({
 
 const INITIAL_TERMS: TermsForm = {
   total_principal: "",
-  interest_rate: "0",
+  interest_method: "flat_monthly",
+  installment_rounding: "10",
+  interest_rate: "",
   num_installments: "12",
   start_date: "",
   notes: "",
@@ -654,6 +713,7 @@ function NewContractForm({
   const [termsErrors, setTermsErrors] = useState<Partial<Record<keyof TermsForm, string>>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const summaryShown = useSummaryShown(step === 4);
 
   // Load prefilled customer and sale if provided in query params
   useEffect(() => {
@@ -670,11 +730,10 @@ function NewContractForm({
 
           setSelectedSales([sale]);
           setTerms({
+            ...INITIAL_TERMS,
             total_principal: sale.financeAmount != null ? String(sale.financeAmount) : "",
-            interest_rate: String(sale.interestRate ?? 0),
-            num_installments: String(sale.numInstallments ?? 12),
+            num_installments: String(sale.numInstallments || 12),
             start_date: sale.saleDate ? new Date(sale.saleDate).toISOString().split("T")[0] : "",
-            notes: "",
           });
           setStep(3);
         } else {
@@ -704,6 +763,15 @@ function NewContractForm({
     if (!terms.total_principal || parseFloat(terms.total_principal) <= 0) {
       errors.total_principal = "กรุณากรอกเงินต้นที่ถูกต้อง";
     }
+    const { maxRate, rateUnit } = methodOf(terms.interest_method);
+    const rate = Number(terms.interest_rate);
+    if (terms.interest_rate.trim() === "" || !(rate >= 0)) {
+      errors.interest_rate = "กรุณากรอกอัตราดอกเบี้ย (ใส่ 0 ถ้าไม่คิดดอกเบี้ย)";
+    } else if (rate > maxRate) {
+      errors.interest_rate = `อัตราต้องไม่เกิน ${maxRate}${rateUnit}`;
+    } else if (!/^\d*\.?\d{0,2}$/.test(terms.interest_rate.trim())) {
+      errors.interest_rate = "ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง";
+    }
     if (!terms.num_installments || parseInt(terms.num_installments) < 1) {
       errors.num_installments = "กรุณากรอกจำนวนงวดที่ถูกต้อง";
     }
@@ -719,9 +787,9 @@ function NewContractForm({
     setStep((s) => s + 1);
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!customer) return;
+  async function handleSubmit() {
+    // Only the confirm button under the summary may create the contract
+    if (step !== 4 || !summaryShown || submitting || !customer) return;
     const ok = await confirm({
       title: "สร้างสัญญา?",
       text: "ระบบจะสร้างตารางผ่อนชำระ ดำเนินการต่อหรือไม่?",
@@ -735,7 +803,9 @@ function NewContractForm({
       const body: Record<string, unknown> = {
         customer_id: customer.id,
         total_principal: parseFloat(terms.total_principal),
-        interest_rate: parseFloat(terms.interest_rate) || 0,
+        interest_method: terms.interest_method,
+        interest_rate: parseFloat(terms.interest_rate),
+        installment_rounding: Number(terms.installment_rounding),
         num_installments: parseInt(terms.num_installments),
         start_date: terms.start_date,
         generate_installments: true,
@@ -763,7 +833,8 @@ function NewContractForm({
     step === 3;
 
   return (
-    <form onSubmit={handleSubmit}>
+    // Buttons do the work: Enter in a field must not skip ahead or submit
+    <form onSubmit={(e) => e.preventDefault()}>
       <StepIndicator current={step} />
 
       {step === 1 && <StepCustomer selected={customer} onSelect={setCustomer} />}
@@ -783,7 +854,12 @@ function NewContractForm({
         />
       )}
       {step === 4 && customer && (
-        <StepPreview customer={customer} form={terms} saleCount={saleIds.length} />
+        <StepPreview
+          customer={customer}
+          form={terms}
+          saleCount={saleIds.length}
+          downPayment={sumMoney(selectedSales, (s) => s.downPayment)}
+        />
       )}
 
       {submitError && (
@@ -813,6 +889,7 @@ function NewContractForm({
 
         {step < 4 ? (
           <button
+            key="continue"
             type="button"
             onClick={handleNext}
             disabled={!canAdvance}
@@ -822,8 +899,10 @@ function NewContractForm({
           </button>
         ) : (
           <button
-            type="submit"
-            disabled={submitting}
+            key="confirm"
+            type="button"
+            onClick={handleSubmit}
+            disabled={submitting || !summaryShown}
             className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
           >
             {submitting ? "กำลังสร้าง…" : "ยืนยันสร้างสัญญา"}

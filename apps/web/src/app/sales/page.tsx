@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
 import { apiFetch } from "@/lib/api";
+import { useSummaryShown } from "@/lib/useSummaryShown";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
 import { formatPrice, formatDate, TH, sumMoney, toNum, round2 } from "@/lib/format";
 import type {
@@ -1072,6 +1073,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [createdSale, setCreatedSale] = useState<SaleWithInstallments | null>(null);
+  const summaryShown = useSummaryShown(step === 5);
 
   useEffect(() => {
     setAddonsLoading(true);
@@ -1185,7 +1187,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
   async function handleSubmit(e?: FormEvent) {
     e?.preventDefault();
     // Only the explicit confirm button on the final step may create the sale
-    if (step !== 5 || submitting) return;
+    if (step !== 5 || !summaryShown || submitting) return;
     if (!customer || !motorcycle) return;
 
     const methodLabel = TH.paymentMethod[pricing.payment_method] ?? pricing.payment_method;
@@ -1427,7 +1429,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
             key="confirm"
             type="button"
             onClick={() => handleSubmit()}
-            disabled={submitting}
+            disabled={submitting || !summaryShown}
             className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
           >
             {submitting ? "กำลังสร้างรายการขาย…" : "ยืนยันสร้างรายการขาย"}

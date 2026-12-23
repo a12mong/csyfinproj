@@ -143,6 +143,13 @@ export const TH = {
   } as Record<string, string>,
 } as const;
 
+/** Rate with its unit: the same number means very different things per month and per year. */
+export function interestRateLabel(method: string | null | undefined, rate: unknown): string {
+  return method === "flat_monthly"
+    ? `${toNum(rate)}% ต่อเดือน (คงที่)`
+    : `${toNum(rate)}% ต่อปี (ลดต้นลดดอก)`;
+}
+
 // ─── Number / date helpers ────────────────────────────────────────────────────
 
 /**
