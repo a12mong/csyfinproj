@@ -124,6 +124,35 @@ export function computeLateFee(inst: FeeInstallment, terms: LateFeeTerms, asOf: 
   return { daysLate, fee: terms.roundDown ? Math.floor(fee + 1e-6) : round2(fee), capped };
 }
 
+interface FeeBalance {
+  fee: number;
+  /** Fee money received */
+  paid: number;
+  waived: number;
+  outstanding: number;
+}
+
+/**
+ * Set fee money taken in excess on one installment against what the others still
+ * owe, oldest first. Excess happens when the fee shrinks after it was paid, e.g.
+ * the installment is recorded later with an earlier payment date.
+ * `latest` = the same lines as of today, when `lines` are as of an earlier day:
+ * money is only in excess if it is more than the fee has grown to by now.
+ * `overpaid` is what no installment can use. A waiver is not money, so it never
+ * counts as something to give back.
+ */
+export function applyFeeCredit<T extends FeeBalance>(lines: T[], latest: FeeBalance[] = lines) {
+  let credit = round2(
+    latest.reduce((sum, l) => sum + Math.max(0, Math.min(l.paid, round2(l.paid + l.waived - l.fee))), 0)
+  );
+  const credited = lines.map((line) => {
+    const credit_applied = Math.min(credit, line.outstanding);
+    credit = round2(credit - credit_applied);
+    return { ...line, credit_applied, outstanding: round2(line.outstanding - credit_applied) };
+  });
+  return { lines: credited, overpaid: credit };
+}
+
 const baht = (n: number) => new Intl.NumberFormat("th-TH", { maximumFractionDigits: 2 }).format(n);
 
 /** The terms in words, for screens and the printed contract. */

@@ -1,7 +1,11 @@
 import { z } from "zod";
+import { businessDate } from "../../lib/dates.js";
 import { LATE_FEE_PERIODS, LATE_FEE_TYPES, PERIODS_OF, type LateFeeTerms } from "./late-fee.js";
 
 const twoDecimals = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+
+// First due date that is charged, or the day a fee is worked out for
+const feeDate = businessDate({ maxFutureDays: 3660 });
 
 /** Highest percentage each period accepts. Catches a yearly rate typed as a daily one. */
 const MAX_PERCENT = { day: 5, month: 30, year: 100, once: 100 } as const;
@@ -39,10 +43,10 @@ export const saveDefaultSchema = z.object({ terms: lateFeeTermsSchema.nullable()
 /** Body of PUT /late-fees/contracts/:id; `from` = first due date that is charged, null = all */
 export const saveContractTermsSchema = z.object({
   terms: lateFeeTermsSchema.nullable(),
-  from: z.string().date().nullable(),
+  from: feeDate.nullable(),
 });
 
-export const applyDefaultSchema = z.object({ from: z.string().date() });
+export const applyDefaultSchema = z.object({ from: feeDate });
 
 export const waiveSchema = z.object({
   installment_id: z.string().uuid(),
@@ -50,7 +54,7 @@ export const waiveSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 
-export const asOfSchema = z.object({ as_of: z.string().date().optional() });
+export const asOfSchema = z.object({ as_of: feeDate.optional() });
 
 /** Query of GET /late-fees/preview: what the terms cost on one example installment */
 export const previewQuerySchema = z
