@@ -44,7 +44,13 @@ if (process.env.NODE_ENV === "production") {
 
 // Allow the web app (different origin in dev/deploy) to embed images we serve
 // (payment slips, customer documents) — auth is still enforced per-endpoint.
-app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+    // On a plain-http address this would fetch print.js over https, which fails
+    contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
+  })
+);
 
 const allowedOrigins = (process.env.CORS_ORIGIN ?? "http://localhost:3000").split(",");
 app.use(cors({

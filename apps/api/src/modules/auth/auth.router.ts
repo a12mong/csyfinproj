@@ -15,12 +15,17 @@ const failuresOnly = {
   legacyHeaders: false,
 } as const;
 
+const TOO_MANY_LOGINS = { error: "เข้าสู่ระบบผิดหลายครั้งเกินไป กรุณารอ 15 นาทีแล้วลองใหม่" };
+
+// Ceiling per address over all names, against trying one password on many accounts
+const addressLimiter = rateLimit({ ...failuresOnly, limit: 100, message: TOO_MANY_LOGINS });
+
 // Counted per account as well as per address: a whole shop shares one address.
 // The account rather than what was typed, since the database takes "Admin",
 // "ádmin" and the e-mail for the same user.
 const loginLimiter = rateLimit({
   ...failuresOnly,
-  message: { error: "เข้าสู่ระบบผิดหลายครั้งเกินไป กรุณารอ 15 นาทีแล้วลองใหม่" },
+  message: TOO_MANY_LOGINS,
   keyGenerator: async (req) => {
     const typed = loginIdentifier(req.body).slice(0, 255);
     const user = typed ? await findByIdentifier(typed) : null;
@@ -46,7 +51,7 @@ function setTokenCookie(res: Response, token: string): void {
 }
 
 // POST /api/v1/auth/login
-authRouter.post("/login", loginLimiter, async (req, res) => {
+authRouter.post("/login", addressLimiter, loginLimiter, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });

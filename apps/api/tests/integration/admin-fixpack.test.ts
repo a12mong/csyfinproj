@@ -1,3 +1,5 @@
+import type { AddressInfo } from "node:net";
+import express from "express";
 import { describe, expect, it } from "vitest";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
@@ -124,6 +126,35 @@ describe("Passwords and sessions", () => {
     expect(await errorOf(refused)).toContain("กรุณารอ 15 นาที");
     expect((await signIn("colleague", "Test1234!")).status).toBe(200);
   });
+
+  it("limits wrong sign-ins per address over all names, but not good ones", async () => {
+    // A server of its own: the limit would hold for the other tests' address too
+    const { authRouter } = await import("../../src/modules/auth/auth.router");
+    const server = express().use(express.json(), authRouter).listen(0);
+    try {
+      const url = `http://localhost:${(server.address() as AddressInfo).port}/login`;
+      const post = (username: string, password: string) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+      await factories.createUser({ username: "honest" });
+      // A few at a time: a sign-in counts until it has been answered
+      for (let i = 0; i < 6; i++) {
+        const good = await parallel(5, () => post("honest", "Test1234!"));
+        expect(good.map((r) => r.status)).toEqual(Array(5).fill(200));
+      }
+
+      const wrong = await parallel(100, (i) => post(`guess${i}`, "nope"));
+      expect(wrong.map((r) => r.status)).toEqual(Array(100).fill(401));
+      const refused = await post("guess100", "nope");
+      expect(refused.status).toBe(429);
+      expect(await errorOf(refused)).toContain("กรุณารอ 15 นาที");
+    } finally {
+      server.close();
+    }
+  }, 60_000);
 });
 
 describe("Users", () => {
