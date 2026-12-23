@@ -47,7 +47,7 @@ describe("Add-ons Integration Tests", () => {
         data: { id: string; name: string; price: number; active: boolean };
       }>(response);
       expect(data.data.name).toBe("Premium Service");
-      expect(data.data.price).toBe(2000);
+      expect(Number(data.data.price)).toBe(2000);
       expect(data.data.active).toBe(true);
     });
 

@@ -1,5 +1,7 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
-import { costUpdate } from "../../lib/cost-vat.js";
+import { assertCostVat, costUpdate } from "../../lib/cost-vat.js";
+import { httpError } from "../../lib/http-error.js";
 import type { CreateMotorcycleInput, UpdateMotorcycleInput, ListMotorcyclesInput } from "./motorcycles.schemas.js";
 
 function formatMotorcycle(m: {
@@ -56,7 +58,7 @@ export async function createMotorcycle(input: CreateMotorcycleInput) {
       chassisNumber: input.chassis_number,
       engineNumber: input.engine_number,
       color: input.color,
-      costPrice: input.cost_price,
+      costPrice: input.cost_price ?? 0,
       costVat: input.cost_vat ?? null,
       sellingPrice: input.selling_price,
     },
@@ -68,22 +70,24 @@ export async function listMotorcycles(input: ListMotorcyclesInput) {
   const { page, limit, status, search, sort_by = "createdAt", sort_order = "desc" } = input;
   const skip = (page - 1) * limit;
 
-  type WhereClause = NonNullable<Parameters<typeof prisma.motorcycle.findMany>[0]>["where"] & {
-    status?: "in_stock" | "reserved" | "sold";
-    OR?: Array<Record<string, unknown>>;
-  };
-  const where: WhereClause = {};
+  const where: Prisma.MotorcycleWhereInput = {};
 
   if (status) {
     where.status = status;
   }
 
   if (search) {
-    where.OR = [
-      { model: { contains: search } },
-      { chassisNumber: { contains: search } },
-      { engineNumber: { contains: search } },
-    ];
+    // Every word must be found somewhere, so "Yamaha NMAX แดง" works
+    where.AND = search.split(/\s+/).map((word) => ({
+      OR: [
+        { brand: { contains: word } },
+        { model: { contains: word } },
+        { modelVersion: { contains: word } },
+        { color: { contains: word } },
+        { chassisNumber: { contains: word } },
+        { engineNumber: { contains: word } },
+      ],
+    }));
   }
 
   const [motorcycles, total] = await Promise.all([
@@ -91,7 +95,8 @@ export async function listMotorcycles(input: ListMotorcyclesInput) {
       where,
       skip,
       take: limit,
-      orderBy: { [sort_by]: sort_order },
+      // Many bikes share a model or price; the id keeps pages from overlapping
+      orderBy: [{ [sort_by]: sort_order }, { id: "asc" }],
     }),
     prisma.motorcycle.count({ where }),
   ]);
@@ -107,48 +112,55 @@ export async function listMotorcycles(input: ListMotorcyclesInput) {
 
 export async function getMotorcycle(id: string) {
   const motorcycle = await prisma.motorcycle.findUnique({ where: { id } });
-  if (!motorcycle) {
-    const err = new Error("Motorcycle not found") as Error & { statusCode: number };
-    err.statusCode = 404;
-    throw err;
-  }
+  if (!motorcycle) throw httpError(404, "ไม่พบข้อมูลรถ");
   return formatMotorcycle(motorcycle);
 }
 
-export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput) {
-  const exists = await prisma.motorcycle.findUnique({ where: { id } });
-  if (!exists) {
-    const err = new Error("Motorcycle not found") as Error & { statusCode: number };
-    err.statusCode = 404;
-    throw err;
-  }
+export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput, isAdmin: boolean) {
+  const motorcycle = await prisma.$transaction(async (tx) => {
+    // Hold the bike so a sale made at this moment waits, or is seen below
+    await tx.$queryRaw`SELECT id FROM motorcycles WHERE id = ${id} FOR UPDATE`;
+    const stored = await tx.motorcycle.findUnique({ where: { id } });
+    if (!stored) throw httpError(404, "ไม่พบข้อมูลรถ");
+    assertCostVat(input, stored.costPrice.toNumber());
 
-  // "sold" belongs to the sales flow: a bike becomes sold when a sale is created
-  // and returns to stock when that sale is cancelled. Manual edits may only move
-  // an unsold bike between in_stock and reserved.
-  if (input.status !== undefined && input.status !== exists.status) {
-    if (input.status === "sold" || exists.status === "sold") {
-      const err = new Error(
-        exists.status === "sold"
-          ? "This motorcycle is sold. Cancel its sale to put it back in stock."
-          : "A motorcycle is marked sold by creating a sale for it."
-      ) as Error & { statusCode: number };
-      err.statusCode = 409;
-      throw err;
+    // "sold" belongs to the sales flow: a bike becomes sold when a sale is created
+    // and returns to stock when that sale is cancelled. Manual edits may only move
+    // an unsold bike between in_stock and reserved.
+    if (input.status !== undefined && input.status !== stored.status) {
+      if (stored.status === "sold") {
+        throw httpError(409, "รถคันนี้ขายแล้ว ต้องยกเลิกรายการขายก่อนจึงจะกลับเข้าสต็อก");
+      }
+      if (input.status === "sold") {
+        throw httpError(409, "สถานะ \"ขายแล้ว\" เปลี่ยนเองไม่ได้ ระบบตั้งให้เมื่อบันทึกการขาย");
+      }
     }
-  }
 
-  const motorcycle = await prisma.motorcycle.update({
-    where: { id },
-    data: {
-      ...(input.brand !== undefined && { brand: input.brand }),
-      ...(input.model !== undefined && { model: input.model }),
-      ...(input.year !== undefined && { year: input.year }),
-      ...(input.color !== undefined && { color: input.color }),
-      ...costUpdate(input),
-      ...(input.selling_price !== undefined && { sellingPrice: input.selling_price }),
-      ...(input.status !== undefined && { status: input.status }),
-    },
+    // These numbers are on contracts and in the registration
+    const renumbered =
+      (input.chassis_number !== undefined && input.chassis_number !== stored.chassisNumber) ||
+      (input.engine_number !== undefined && input.engine_number !== stored.engineNumber);
+    if (renumbered) {
+      if (!isAdmin) throw httpError(403, "เฉพาะ Admin เท่านั้นที่แก้เลขตัวถัง/เลขเครื่องยนต์ได้");
+      const sales = await tx.sale.count({ where: { motorcycleId: id, status: { not: "cancelled" } } });
+      if (sales > 0 || stored.status === "sold") {
+        throw httpError(409, "รถคันนี้มีรายการขายแล้ว แก้เลขตัวถัง/เครื่องไม่ได้");
+      }
+    }
+
+    return tx.motorcycle.update({
+      where: { id },
+      data: {
+        ...(input.brand !== undefined && { brand: input.brand }),
+        ...(input.model !== undefined && { model: input.model }),
+        ...(input.year !== undefined && { year: input.year }),
+        ...(input.color !== undefined && { color: input.color }),
+        ...(renumbered && { chassisNumber: input.chassis_number, engineNumber: input.engine_number }),
+        ...costUpdate(input),
+        ...(input.selling_price !== undefined && { sellingPrice: input.selling_price }),
+        ...(input.status !== undefined && { status: input.status }),
+      },
+    });
   });
 
   return formatMotorcycle(motorcycle);
