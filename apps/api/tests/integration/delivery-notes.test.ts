@@ -156,7 +156,48 @@ describe("Delivery notes", () => {
     expect((await call("POST", "", partsNote({ document_total: 1114.5 }))).status).toBe(409);
     const accepted = await call("POST", "", partsNote({ document_total: 1114.5, accept_total_mismatch: true }));
     expect(accepted.status).toBe(201);
-    expect(accepted.body.data).toMatchObject({ document_total: 1114.5, grand_total: 1114.51 });
+    expect(accepted.body.data).toMatchObject({ document_total: 1114.5, grand_total: 1114.5 });
+  });
+
+  it("keeps the VAT on the paper and gives each stock item its share", async () => {
+    const { call } = await setup();
+    const paper = { document_subtotal: 1041.6, document_vat: 72.92, document_total: 1114.52 };
+    const res = await call("POST", "", partsNote({ ...paper, verify_now: true }));
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({
+      prices_include_vat: false,
+      subtotal: 1041.6,
+      vat_amount: 72.92,
+      grand_total: 1114.52,
+    });
+    const vat = res.body.data.items.reduce((sum: number, i: any) => sum + i.vat_amount, 0);
+    expect(vat.toFixed(2)).toBe("72.92");
+    const bolt = await testPrisma.addon.findFirstOrThrow({ where: { sku: "TST-00000-00" } });
+    expect([Number(bolt.costPrice), Number(bolt.costVat)]).toEqual([29.76, 2.08]);
+
+    const wrong = { ...paper, document_total: 1114.51 };
+    const refused = await call("POST", "", partsNote({ ...wrong, supplier_doc_number: "DOC-2" }));
+    expect(refused.status).toBe(400);
+  });
+
+  it("takes prices typed with VAT when that is ticked", async () => {
+    const { call } = await setup();
+    const note = bikeNote({ prices_include_vat: true, verify_now: true });
+    note.items[0]!.unit_cost = 89987;
+    const res = await call("POST", "", note);
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({
+      prices_include_vat: true,
+      subtotal: 84100,
+      vat_amount: 5887,
+      grand_total: 89987,
+    });
+    expect(res.body.data.items[0]).toMatchObject({ unit_cost: 84100, vat_amount: 5887, total: 89987 });
+    const bike = await testPrisma.motorcycle.findFirstOrThrow();
+    expect([Number(bike.costPrice), Number(bike.costVat)]).toEqual([84100, 5887]);
+
+    const known = await call("GET", "/lookup?model_versions=T1V900");
+    expect(known.body.data.bikes[0]).toMatchObject({ last_unit_cost: 84100, last_unit_vat: 5887 });
   });
 
   it("refuses the same document or the same bike twice, until the first is cancelled", async () => {

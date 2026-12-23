@@ -8,6 +8,15 @@ import FormModal from "@/components/FormModal";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
 import { formatPrice, TH } from "@/lib/format";
+import CostField, {
+  CostCells,
+  CostHeaders,
+  EMPTY_COST,
+  costError,
+  costInput,
+  costPayload,
+  type CostInput,
+} from "@/components/CostField";
 import type { Motorcycle, PaginatedResponse, Addon } from "@csyfinproj/shared";
 
 const STATUS_OPTIONS = [
@@ -39,7 +48,6 @@ interface NewMotorcycleForm {
   chassis_number: string;
   engine_number: string;
   color: string;
-  cost_price: string;
   selling_price: string;
 }
 
@@ -50,7 +58,6 @@ const INITIAL_FORM: NewMotorcycleForm = {
   chassis_number: "",
   engine_number: "",
   color: "",
-  cost_price: "",
   selling_price: "",
 };
 
@@ -61,7 +68,8 @@ interface AddMotorcycleFormProps {
 
 function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
   const [form, setForm] = useState<NewMotorcycleForm>(INITIAL_FORM);
-  const [errors, setErrors] = useState<Partial<NewMotorcycleForm>>({});
+  const [cost, setCost] = useState<CostInput>(EMPTY_COST);
+  const [errors, setErrors] = useState<Partial<NewMotorcycleForm> & { cost?: string }>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -71,7 +79,7 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
   }
 
   function validate(): boolean {
-    const newErrors: Partial<NewMotorcycleForm> = {};
+    const newErrors: typeof errors = {};
     if (!form.brand.trim()) newErrors.brand = "กรุณากรอกยี่ห้อ";
     if (!form.model.trim()) newErrors.model = "กรุณากรอกรุ่น";
     const year = parseInt(form.year);
@@ -83,10 +91,8 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
     if (!form.engine_number.trim())
       newErrors.engine_number = "กรุณากรอกเลขเครื่องยนต์";
     if (!form.color.trim()) newErrors.color = "กรุณากรอกสี";
-    const costPrice = parseFloat(form.cost_price);
-    if (!form.cost_price || isNaN(costPrice) || costPrice <= 0) {
-      newErrors.cost_price = "กรุณากรอกราคาทุนที่ถูกต้อง";
-    }
+    const badCost = costError(cost, true);
+    if (badCost) newErrors.cost = badCost;
     const sellingPrice = parseFloat(form.selling_price);
     if (!form.selling_price || isNaN(sellingPrice) || sellingPrice <= 0) {
       newErrors.selling_price = "กรุณากรอกราคาขายที่ถูกต้อง";
@@ -110,7 +116,7 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
           chassis_number: form.chassis_number.trim(),
           engine_number: form.engine_number.trim(),
           color: form.color.trim(),
-          cost_price: parseFloat(form.cost_price),
+          ...costPayload(cost),
           selling_price: parseFloat(form.selling_price),
         }),
       });
@@ -219,37 +225,30 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
         <FieldError message={errors.engine_number} />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            ราคาทุน (บาท) <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="number"
-            value={form.cost_price}
-            onChange={(e) => set("cost_price", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-            placeholder="70000"
-            min={1}
-            step={0.01}
-          />
-          <FieldError message={errors.cost_price} />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            ราคาขาย (บาท) <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="number"
-            value={form.selling_price}
-            onChange={(e) => set("selling_price", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-            placeholder="84900"
-            min={1}
-            step={0.01}
-          />
-          <FieldError message={errors.selling_price} />
-        </div>
+      <CostField
+        required
+        value={cost}
+        onChange={(value) => {
+          setCost(value);
+          setErrors((e) => ({ ...e, cost: undefined }));
+        }}
+        error={errors.cost}
+      />
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          ราคาขายรวม VAT (บาท) <span className="text-red-500">*</span>
+        </label>
+        <input
+          type="number"
+          value={form.selling_price}
+          onChange={(e) => set("selling_price", e.target.value)}
+          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+          placeholder="84900"
+          min={1}
+          step={0.01}
+        />
+        <FieldError message={errors.selling_price} />
       </div>
 
       <div className="flex gap-2 pt-2">
@@ -279,7 +278,6 @@ interface AddonFormState {
   sku: string;
   name: string;
   description: string;
-  cost_price: string;
   price: string;
   stock_qty: string;
 }
@@ -289,7 +287,6 @@ const INITIAL_ADDON_FORM = (typeLimit?: "part" | "accessory" | "service"): Addon
   sku: "",
   name: "",
   description: "",
-  cost_price: "",
   price: "",
   stock_qty: "",
 });
@@ -309,7 +306,6 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
         sku: addon.sku ?? "",
         name: addon.name,
         description: addon.description ?? "",
-        cost_price: String(addon.costPrice),
         price: String(addon.price),
         stock_qty: String(addon.stockQty),
       };
@@ -317,7 +313,11 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
     return INITIAL_ADDON_FORM(typeLimit);
   });
 
-  const [errors, setErrors] = useState<Partial<AddonFormState>>({});
+  const [cost, setCost] = useState<CostInput>(() =>
+    addon ? costInput(addon.costPrice, addon.costVat) : EMPTY_COST
+  );
+  const [costTouched, setCostTouched] = useState(!addon);
+  const [errors, setErrors] = useState<Partial<AddonFormState> & { cost?: string }>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -327,7 +327,7 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
   }
 
   function validate(): boolean {
-    const newErrors: Partial<AddonFormState> = {};
+    const newErrors: typeof errors = {};
     if (!form.name.trim()) newErrors.name = "กรุณากรอกชื่อ";
 
     const price = parseFloat(form.price);
@@ -336,10 +336,8 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
     }
 
     if (form.type !== "service") {
-      const costPrice = parseFloat(form.cost_price);
-      if (form.cost_price && (isNaN(costPrice) || costPrice < 0)) {
-        newErrors.cost_price = "กรุณากรอกราคาทุนที่ถูกต้อง";
-      }
+      const badCost = costError(cost);
+      if (badCost) newErrors.cost = badCost;
 
       const stockQty = parseInt(form.stock_qty);
       if (form.stock_qty && (isNaN(stockQty) || stockQty < 0)) {
@@ -366,7 +364,8 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
 
     if (form.type !== "service") {
       body.sku = form.sku.trim() || undefined;
-      body.cost_price = form.cost_price ? parseFloat(form.cost_price) : 0;
+      // An untouched cost stays as stored, also when its VAT was never recorded
+      if (costTouched) Object.assign(body, costPayload(cost));
       // In edit mode we do not pass stock_qty to prevent overwrite (it should use inline adjustments)
       if (!addon) {
         body.stock_qty = form.stock_qty ? parseInt(form.stock_qty) : 0;
@@ -466,26 +465,27 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
         <FieldError message={errors.description} />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {form.type !== "service" && (
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">ราคาทุน (บาท)</label>
-            <input
-              type="number"
-              value={form.cost_price}
-              onChange={(e) => set("cost_price", e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-              placeholder="500"
-              min={0}
-              step={0.01}
-            />
-            <FieldError message={errors.cost_price} />
-          </div>
-        )}
+      {form.type !== "service" && (
+        <CostField
+          value={cost}
+          onChange={(value) => {
+            setCost(value);
+            setCostTouched(true);
+            setErrors((e) => ({ ...e, cost: undefined }));
+          }}
+          error={errors.cost}
+          note={
+            addon && addon.costVat == null && !costTouched
+              ? "รายการนี้ยังไม่เคยบันทึกยอด VAT ใส่ยอด VAT หรือติ๊กรวม VAT ถ้าต้องการบันทึก"
+              : undefined
+          }
+        />
+      )}
 
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
-            ราคาขาย (บาท) <span className="text-red-500">*</span>
+            ราคาขายรวม VAT (บาท) <span className="text-red-500">*</span>
           </label>
           <input
             type="number"
@@ -868,8 +868,8 @@ export default function InventoryPage() {
                       <th className="text-left px-5 py-3 font-medium text-gray-500">สี</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">เลขตัวถัง</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">เลขเครื่องยนต์</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">ราคาทุน</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">ราคาขาย</th>
+                      <CostHeaders />
+                      <th className="text-right px-5 py-3 font-medium text-gray-500 whitespace-nowrap">ราคาขายรวม VAT</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">สถานะ</th>
                       <th className="px-5 py-3" />
                     </tr>
@@ -878,7 +878,7 @@ export default function InventoryPage() {
                     {motoLoading ? (
                       Array.from({ length: 8 }).map((_, i) => (
                         <tr key={i} className="border-b border-gray-50">
-                          {Array.from({ length: 9 }).map((__, j) => (
+                          {Array.from({ length: 11 }).map((__, j) => (
                             <td key={j} className="px-5 py-3">
                               <div className="h-4 bg-gray-100 rounded animate-pulse" />
                             </td>
@@ -888,7 +888,7 @@ export default function InventoryPage() {
                     ) : motorcycles.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={9}
+                          colSpan={11}
                           className="px-5 py-12 text-center text-sm text-gray-400"
                         >
                           ไม่พบข้อมูลรถ{" "}
@@ -917,9 +917,7 @@ export default function InventoryPage() {
                           <td className="px-5 py-3 text-gray-500 font-mono text-xs">
                             {moto.engineNumber || "-"}
                           </td>
-                          <td className="px-5 py-3 text-right text-gray-900 font-medium">
-                            {formatPrice(Number(moto.costPrice ?? 0))}
-                          </td>
+                          <CostCells costPrice={moto.costPrice} costVat={moto.costVat} />
                           <td className="px-5 py-3 text-right text-gray-900 font-medium">
                             {formatPrice(Number(moto.sellingPrice ?? 0))}
                           </td>
@@ -999,8 +997,8 @@ export default function InventoryPage() {
                       <th className="text-left px-5 py-3 font-medium text-gray-500">ชื่อ</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">ประเภท</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">รายละเอียด</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">ราคาทุน</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">ราคาขาย</th>
+                      <CostHeaders />
+                      <th className="text-right px-5 py-3 font-medium text-gray-500 whitespace-nowrap">ราคาขายรวม VAT</th>
                       <th className="text-center px-5 py-3 font-medium text-gray-500" style={{ width: "180px" }}>จำนวนสต็อก</th>
                       <th className="px-5 py-3" />
                     </tr>
@@ -1009,7 +1007,7 @@ export default function InventoryPage() {
                     {addonsLoading ? (
                       Array.from({ length: 8 }).map((_, i) => (
                         <tr key={i} className="border-b border-gray-50">
-                          {Array.from({ length: 8 }).map((__, j) => (
+                          {Array.from({ length: 10 }).map((__, j) => (
                             <td key={j} className="px-5 py-3">
                               <div className="h-4 bg-gray-100 rounded animate-pulse" />
                             </td>
@@ -1019,7 +1017,7 @@ export default function InventoryPage() {
                     ) : filteredParts.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={8}
+                          colSpan={10}
                           className="px-5 py-12 text-center text-sm text-gray-400"
                         >
                           ไม่พบอะไหล่หรืออุปกรณ์เสริม{" "}
@@ -1052,9 +1050,7 @@ export default function InventoryPage() {
                           <td className="px-5 py-3 text-gray-500 max-w-xs truncate">
                             {addon.description || "-"}
                           </td>
-                          <td className="px-5 py-3 text-right text-gray-900">
-                            {formatPrice(addon.costPrice)}
-                          </td>
+                          <CostCells costPrice={addon.costPrice} costVat={addon.costVat} />
                           <td className="px-5 py-3 text-right text-gray-900 font-medium">
                             {formatPrice(addon.price)}
                           </td>
@@ -1133,7 +1129,7 @@ export default function InventoryPage() {
                     <tr className="border-b border-gray-100 bg-gray-50">
                       <th className="text-left px-5 py-3 font-medium text-gray-500">ชื่อ</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">รายละเอียด</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">ราคาขาย</th>
+                      <th className="text-right px-5 py-3 font-medium text-gray-500 whitespace-nowrap">ราคาขายรวม VAT</th>
                       <th className="text-center px-5 py-3 font-medium text-gray-500">สถานะ</th>
                       <th className="px-5 py-3" />
                     </tr>

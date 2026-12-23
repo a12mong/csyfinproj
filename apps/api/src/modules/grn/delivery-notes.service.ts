@@ -3,11 +3,13 @@ import { prisma } from "../../lib/prisma.js";
 import { getVatRate } from "../../lib/vat.js";
 import {
   discountedUnitCost,
-  documentTotals,
   gregorianDate,
-  lineAmount,
   normalizeCode,
+  priceDocument,
+  shareVat,
+  toBaht,
   toSatang,
+  type PricedDocument,
 } from "./document-math.js";
 import { parseDocumentText } from "./document-parser.js";
 import { readDocumentPhoto } from "./document-reader.js";
@@ -65,7 +67,25 @@ function unitsOf(item: { units: Prisma.JsonValue | null }): Unit[] {
   return Array.isArray(item.units) ? (item.units as unknown as Unit[]) : [];
 }
 
-function formatItem(item: DetailItemRow) {
+/**
+ * Amount before VAT and VAT of every line. Lines saved before these were stored
+ * get their share of the note's VAT; without a note VAT it stays unknown.
+ */
+function lineFigures(
+  note: { vatAmount: Prisma.Decimal | null },
+  items: Array<{ unitCost: Prisma.Decimal; quantity: number; amount: Prisma.Decimal | null; vatAmount: Prisma.Decimal | null }>
+) {
+  const amounts = items.map((it) => num(it.amount) ?? toBaht(toSatang(it.unitCost.toNumber()) * it.quantity));
+  const shares = note.vatAmount ? shareVat(note.vatAmount.toNumber(), amounts) : null;
+  return items.map((it, i) => ({
+    amount: amounts[i]!,
+    vat: num(it.vatAmount) ?? shares?.[i] ?? null,
+  }));
+}
+
+const plus = (a: number, b: number | null) => (b === null ? null : toBaht(toSatang(a) + toSatang(b)));
+
+function formatItem(item: DetailItemRow, { amount, vat }: { amount: number; vat: number | null }) {
   const unitCost = item.unitCost.toNumber();
   return {
     id: item.id,
@@ -74,7 +94,10 @@ function formatItem(item: DetailItemRow) {
     description: item.description,
     quantity: item.quantity,
     unit_cost: unitCost,
-    amount: lineAmount(unitCost, item.quantity),
+    // Whole line: before VAT, VAT, including VAT
+    amount,
+    vat_amount: vat,
+    total: plus(amount, vat),
     selling_price: num(item.sellingPrice),
     part_number: item.partNumber,
     list_price: num(item.listPrice),
@@ -112,6 +135,7 @@ function formatNote(dn: NoteRow) {
     picking_slip_number: dn.pickingSlipNumber,
     carrier: dn.carrier,
     vat_rate: num(dn.vatRate),
+    prices_include_vat: dn.pricesIncludeVat,
     subtotal: num(dn.subtotal),
     vat_amount: num(dn.vatAmount),
     grand_total: num(dn.grandTotal),
@@ -125,14 +149,44 @@ function formatNote(dn: NoteRow) {
 
 // ─── Validation and preparation ───────────────────────────────────────────────
 
-function unitCostOf(item: DeliveryNoteItemInput): number {
+/** Unit price after discount, as typed (with or without VAT). */
+function typedPriceOf(item: DeliveryNoteItemInput): number {
   return item.list_price !== undefined
     ? discountedUnitCost(item.list_price, item.discount_percent ?? 0)
     : item.unit_cost!;
 }
 
+function priceNote(input: CreateDeliveryNoteInput, vatRate: number): PricedDocument {
+  const priced = priceDocument({
+    lines: input.items.map((it) => ({ price: typedPriceOf(it), quantity: it.quantity })),
+    vatRate,
+    includesVat: input.prices_include_vat ?? false,
+    paper: {
+      subtotal: input.document_subtotal,
+      vat: input.document_vat,
+      total: input.document_total,
+    },
+  });
+  const { totals, calculated } = priced;
+  if (priced.inconsistent) {
+    throw httpError(
+      400,
+      `ราคาก่อน VAT ${totals.subtotal.toFixed(2)} บวก VAT ${totals.vat.toFixed(2)} ไม่เท่ากับยอดรวม VAT ${totals.total.toFixed(2)}`
+    );
+  }
+  if (totals.subtotal < 0) throw httpError(400, "ยอด VAT มากกว่ายอดรวม");
+  if (priced.differs && !input.accept_total_mismatch) {
+    throw httpError(
+      409,
+      `ยอดจากรายการ (ก่อน VAT ${calculated.subtotal.toFixed(2)} VAT ${calculated.vat.toFixed(2)} รวม ${calculated.total.toFixed(2)}) ` +
+        `ไม่ตรงกับเอกสาร (ก่อน VAT ${totals.subtotal.toFixed(2)} VAT ${totals.vat.toFixed(2)} รวม ${totals.total.toFixed(2)})`
+    );
+  }
+  return priced;
+}
+
 /** Item rows to store, with frame/engine numbers paired up and normalised. */
-function prepareItems(input: CreateDeliveryNoteInput) {
+function prepareItems(input: CreateDeliveryNoteInput, priced: PricedDocument) {
   return input.items.map((item, index) => {
     const isBike = item.item_type === "motorcycle";
     let units: Unit[] | undefined;
@@ -156,11 +210,13 @@ function prepareItems(input: CreateDeliveryNoteInput) {
       itemType: item.item_type,
       description: item.description,
       quantity: item.quantity,
-      unitCost: unitCostOf(item),
+      unitCost: priced.lines[index]!.unitCost,
+      amount: priced.lines[index]!.amount,
+      vatAmount: priced.lines[index]!.vat,
       sortOrder: index,
       sellingPrice: item.selling_price,
       partNumber: !isBike && item.part_number ? normalizeCode(item.part_number) : undefined,
-      listPrice: item.list_price,
+      listPrice: item.list_price ?? item.unit_cost,
       discountPercent:
         item.list_price !== undefined ? (item.discount_percent ?? 0) : undefined,
       addonId: isBike ? undefined : item.addon_id,
@@ -173,24 +229,9 @@ function prepareItems(input: CreateDeliveryNoteInput) {
   });
 }
 
-function prepareHeader(input: CreateDeliveryNoteInput) {
-  const vatRate = input.vat_rate ?? getVatRate();
-  const totals = documentTotals(
-    input.items.map((it) => ({ unitCost: unitCostOf(it), quantity: it.quantity })),
-    vatRate
-  );
-
-  if (
-    input.document_total != null &&
-    toSatang(input.document_total) !== toSatang(totals.grandTotal) &&
-    !input.accept_total_mismatch
-  ) {
-    throw httpError(
-      409,
-      `ยอดรวมที่คำนวณได้ ${totals.grandTotal.toFixed(2)} บาท ไม่ตรงกับเอกสาร ${input.document_total.toFixed(2)} บาท`
-    );
-  }
-
+function prepareHeader(input: CreateDeliveryNoteInput, vatRate: number, { totals }: PricedDocument) {
+  const fromPaper =
+    input.document_subtotal != null || input.document_vat != null || input.document_total != null;
   const date = (d: string | null | undefined) => (d ? new Date(d) : null);
   return {
     supplierName: input.supplier_name,
@@ -209,9 +250,19 @@ function prepareHeader(input: CreateDeliveryNoteInput) {
     pickingSlipNumber: input.picking_slip_number ?? null,
     carrier: input.carrier ?? null,
     vatRate,
-    ...totals,
-    documentTotal: input.document_total ?? null,
+    pricesIncludeVat: input.prices_include_vat ?? false,
+    subtotal: totals.subtotal,
+    vatAmount: totals.vat,
+    grandTotal: totals.total,
+    documentTotal: fromPaper ? totals.total : null,
   };
+}
+
+/** Everything to store for a note, checked and calculated. */
+function prepareNote(input: CreateDeliveryNoteInput) {
+  const vatRate = input.vat_rate ?? getVatRate();
+  const priced = priceNote(input, vatRate);
+  return { items: prepareItems(input, priced), header: prepareHeader(input, vatRate, priced) };
 }
 
 /** The note (not cancelled) that already holds this supplier document, if any. */
@@ -378,11 +429,15 @@ async function findStockItem(
 }
 
 /** Put the goods of a note into stock: create the motorcycles, add up the parts. */
-async function postStock(tx: Tx, items: ItemRow[]) {
+async function postStock(tx: Tx, note: { vatAmount: Prisma.Decimal | null }, items: ItemRow[]) {
+  const figures = lineFigures(note, items);
   const units = items.flatMap(unitsOf);
   if (units.length > 0) await assertUnitsNotInStock(tx, units);
 
-  for (const item of items) {
+  for (const [i, item] of items.entries()) {
+    const lineVat = figures[i]!.vat;
+    const costVat = lineVat === null ? null : toBaht(Math.round(toSatang(lineVat) / item.quantity));
+
     if (item.itemType === "motorcycle") {
       await tx.motorcycle.createMany({
         data: unitsOf(item).map((u) => ({
@@ -395,7 +450,9 @@ async function postStock(tx: Tx, items: ItemRow[]) {
           modelVersion: item.modelVersion,
           modelCode: item.modelCode,
           costPrice: item.unitCost,
-          sellingPrice: item.sellingPrice ?? item.unitCost,
+          costVat,
+          // Selling prices include VAT, so the stand-in does too
+          sellingPrice: item.sellingPrice ?? item.unitCost.add(costVat ?? 0),
           status: "in_stock" as const,
           deliveryNoteItemId: item.id,
         })),
@@ -410,6 +467,7 @@ async function postStock(tx: Tx, items: ItemRow[]) {
           data: {
             stockQty: { increment: item.quantity },
             costPrice: item.unitCost,
+            costVat,
             ...(item.sellingPrice && { price: item.sellingPrice }),
             ...(!existing.sku && item.partNumber && { sku: item.partNumber }),
           },
@@ -420,6 +478,7 @@ async function postStock(tx: Tx, items: ItemRow[]) {
             type: item.itemType,
             sku: item.partNumber,
             costPrice: item.unitCost,
+            costVat,
             price: item.sellingPrice ?? item.unitCost.mul(NEW_PART_MARKUP).toDecimalPlaces(2),
             stockQty: item.quantity,
           },
@@ -450,7 +509,7 @@ async function verifyNote(tx: Tx, id: string, userId: string, notes?: string) {
   });
   if (note.stockPosted) return; // made before stock was tied to verification
 
-  await postStock(tx, note.items);
+  await postStock(tx, note, note.items);
   await tx.deliveryNote.update({ where: { id }, data: { stockPosted: true } });
 }
 
@@ -474,8 +533,7 @@ const isUniqueViolation = (err: unknown, field: string) =>
 const TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 };
 
 export async function createDeliveryNote(input: CreateDeliveryNoteInput, userId: string) {
-  const items = prepareItems(input);
-  const header = prepareHeader(input);
+  const { items, header } = prepareNote(input);
 
   const create = () =>
     prisma.$transaction(async (tx) => {
@@ -519,8 +577,7 @@ export async function createDeliveryNote(input: CreateDeliveryNoteInput, userId:
 
 /** Replace the contents of a note that has not been verified yet. */
 export async function replaceDeliveryNote(id: string, input: CreateDeliveryNoteInput, userId: string) {
-  const items = prepareItems(input);
-  const header = prepareHeader(input);
+  const { items, header } = prepareNote(input);
 
   await prisma.$transaction(async (tx) => {
     // Updating first takes the row lock, so a verify at the same time waits
@@ -609,13 +666,14 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
 export async function getDeliveryNote(id: string) {
   const note = await prisma.deliveryNote.findUnique({ where: { id }, include: detailInclude });
   if (!note) throw httpError(404, "ไม่พบใบรับสินค้า");
+  const figures = lineFigures(note, note.items);
 
   return {
     data: {
       ...formatNote(note),
       received_by: note.receivedBy,
       verified_by: note.verifiedBy,
-      items: note.items.map(formatItem),
+      items: note.items.map((item, i) => formatItem(item, figures[i]!)),
     },
   };
 }
@@ -639,6 +697,7 @@ export async function listSuppliers() {
       paymentTerms: true,
       carrier: true,
       vatRate: true,
+      pricesIncludeVat: true,
     },
   });
 
@@ -657,6 +716,7 @@ export async function listSuppliers() {
       payment_terms: n.paymentTerms,
       carrier: n.carrier,
       vat_rate: num(n.vatRate),
+      prices_include_vat: n.pricesIncludeVat,
     })),
   };
 }
@@ -680,7 +740,7 @@ export async function lookupItems(query: {
       where: { partNumber: { in: partNumbers }, deliveryNote: { status: { not: "cancelled" } } },
       orderBy: { createdAt: "desc" },
       take: 1000,
-      select: { partNumber: true, description: true, listPrice: true, discountPercent: true },
+      select: { partNumber: true, description: true, listPrice: true, discountPercent: true, deliveryNote: { select: { pricesIncludeVat: true } } },
     }),
     prisma.motorcycle.findMany({
       where: { modelVersion: { in: versions } },
@@ -692,6 +752,7 @@ export async function lookupItems(query: {
         model: true,
         color: true,
         costPrice: true,
+        costVat: true,
         sellingPrice: true,
       },
     }),
@@ -709,6 +770,7 @@ export async function lookupItems(query: {
         stock_qty: stock?.stockQty ?? null,
         selling_price: stock ? stock.price.toNumber() : null,
         last_list_price: num(last?.listPrice),
+        last_price_includes_vat: last?.deliveryNote.pricesIncludeVat ?? false,
         last_discount_percent: num(last?.discountPercent),
       };
     }),
@@ -727,6 +789,7 @@ export async function lookupItems(query: {
           model_version: version,
           model: same[0]!.model,
           last_unit_cost: same[0]!.costPrice.toNumber(),
+          last_unit_vat: num(same[0]!.costVat),
           selling_price: same[0]!.sellingPrice.toNumber(),
           colors: [...colors].map(([model_code, color]) => ({ model_code, color })),
         },

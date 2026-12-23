@@ -16,17 +16,16 @@ import {
   ReadDocumentApi,
   SupplierDefaultsApi,
   addToDate,
-  documentTotals,
-  fixBuddhistYear,
+  amountText,
   isBikeFilled,
   isPartFilled,
   makeBike,
   makePart,
-  partAmount,
+  partPrice,
   retailPrice,
-  sameMoney,
   splitFrameEngine,
 } from "@/lib/receiving";
+import { gregorianDate, priceDocument, sameMoney, toBaht, toSatang } from "@/lib/document-math";
 
 // ─── Small inputs ─────────────────────────────────────────────────────────────
 
@@ -129,7 +128,8 @@ function rowsFromNote(note: DeliveryNoteDetailApi): { parts: PartRow[]; bikes: B
             year: text(it.year),
             chassis_number: u.chassis_number,
             engine_number: u.engine_number,
-            unit_cost: text(it.unit_cost),
+            // as typed, with or without VAT
+            unit_cost: text(it.list_price ?? it.unit_cost),
             selling_price: text(it.selling_price),
           })
         );
@@ -152,6 +152,14 @@ function rowsFromNote(note: DeliveryNoteDetailApi): { parts: PartRow[]; bikes: B
   return { parts, bikes };
 }
 
+const NO_PAPER_TOTALS = { subtotal: "", vat: "", total: "" };
+
+const TOTAL_ROWS = [
+  { key: "subtotal", check: "document_subtotal", label: "ราคาก่อน VAT" },
+  { key: "vat", check: "document_vat", label: "ยอด VAT" },
+  { key: "total", check: "document_total", label: "ราคารวม VAT" },
+] as const;
+
 // ─── Form ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -173,7 +181,13 @@ export default function DeliveryNoteForm({ note }: Props) {
   const [headerCheck, setHeaderCheck] = useState<string[]>([]);
   const [parts, setParts] = useState<PartRow[]>(initialRows?.parts.length ? initialRows.parts : [makePart()]);
   const [bikes, setBikes] = useState<BikeRow[]>(initialRows?.bikes.length ? initialRows.bikes : [makeBike()]);
-  const [documentTotal, setDocumentTotal] = useState(text(note?.document_total));
+  const [includesVat, setIncludesVat] = useState(note?.prices_include_vat ?? false);
+  /** Totals as printed on the paper; empty ones are calculated */
+  const [paper, setPaper] = useState(() =>
+    note?.document_total != null
+      ? { subtotal: text(note.subtotal), vat: text(note.vat_amount), total: text(note.grand_total) }
+      : NO_PAPER_TOTALS
+  );
   const [newPartPrice, setNewPartPrice] = useState<"markup" | "retail">("markup");
 
   const [suppliers, setSuppliers] = useState<SupplierDefaultsApi[]>([]);
@@ -203,6 +217,10 @@ export default function DeliveryNoteForm({ note }: Props) {
       }
       return next;
     });
+    // Whether prices include VAT is a habit of the supplier's documents
+    if (!parts.some(isPartFilled) && !bikes.some(isBikeFilled) && known.document_type === type) {
+      setIncludesVat(known.prices_include_vat);
+    }
   }
 
   useEffect(() => {
@@ -300,7 +318,10 @@ export default function DeliveryNoteForm({ note }: Props) {
           known,
           item_type: known.item_type ?? r.item_type,
           description: r.description || text(known.name),
-          list_price: r.list_price || text(known.last_list_price),
+          // The last price only helps when it was typed the same way
+          list_price:
+            r.list_price ||
+            (known.last_price_includes_vat === includesVat ? text(known.last_list_price) : ""),
           discount_percent: r.discount_percent || text(known.last_discount_percent || ""),
           addon_id: known.in_stock ? "" : r.addon_id,
         };
@@ -320,7 +341,13 @@ export default function DeliveryNoteForm({ note }: Props) {
               ...r,
               description: r.description || known.model,
               color: r.color || colorOf(known, r.model_code),
-              unit_cost: r.unit_cost || text(known.last_unit_cost),
+              unit_cost:
+                r.unit_cost ||
+                (!includesVat
+                  ? text(known.last_unit_cost)
+                  : known.last_unit_vat === null
+                    ? ""
+                    : text(toBaht(toSatang(known.last_unit_cost) + toSatang(known.last_unit_vat)))),
               selling_price: r.selling_price || text(known.selling_price),
             }
           : r
@@ -435,7 +462,13 @@ export default function DeliveryNoteForm({ note }: Props) {
       ...(doc.document_date ? [] : ["document_date"]),
       ...(doc.due_date ? [] : ["due_date"]),
     ]);
-    setDocumentTotal(text(doc.document_total));
+    // The parser reads the supplier's layout, which prints prices before VAT
+    setIncludesVat(false);
+    setPaper({
+      subtotal: text(doc.document_subtotal),
+      vat: text(doc.document_vat),
+      total: text(doc.document_total),
+    });
     setParts(
       doc.parts.length === 0
         ? [makePart()]
@@ -490,12 +523,28 @@ export default function DeliveryNoteForm({ note }: Props) {
   const showParts = mode === "parts" || filledParts.length > 0;
   const showBikes = mode === "motorcycle" || filledBikes.length > 0;
   const vatRate = toNum(header.vat_rate);
-  const totals = documentTotals(
-    [...filledParts.map(partAmount), ...filledBikes.map((b) => toNum(b.unit_cost))],
-    vatRate
+  // Bikes first, then parts: the order the API gets them in
+  const paperNumber = (v: string) => (v.trim() ? toNum(v) : null);
+  const priced = priceDocument({
+    lines: [
+      ...filledBikes.map((b) => ({ price: toNum(b.unit_cost), quantity: 1 })),
+      ...filledParts.map((p) => ({ price: partPrice(p), quantity: Math.max(0, Math.trunc(toNum(p.quantity))) })),
+    ],
+    vatRate,
+    includesVat,
+    paper: {
+      subtotal: paperNumber(paper.subtotal),
+      vat: paperNumber(paper.vat),
+      total: paperNumber(paper.total),
+    },
+  });
+  const { totals, calculated } = priced;
+  const lineOf = new Map(
+    [...filledBikes, ...filledParts].map((row, i) => [row.localId, priced.lines[i]!] as const)
   );
-  const paperTotal = documentTotal ? toNum(documentTotal) : null;
-  const totalMatches = paperTotal !== null && sameMoney(paperTotal, totals.total);
+  const hasPaperTotals = Object.values(paper).some((v) => v.trim());
+  const vatDiffers = hasPaperTotals && !sameMoney(totals.vat, calculated.vat);
+  const priceNote = includesVat ? "รวม VAT" : "ก่อน VAT";
 
   // Bikes are confirmed one by one, because their numbers are also compared with
   // the bike itself
@@ -533,18 +582,22 @@ export default function DeliveryNoteForm({ note }: Props) {
       return;
     }
 
-    if (receiveNow && readInfo && paperTotal === null) {
+    if (priced.inconsistent) {
+      setError("ยอดจากเอกสารไม่ลงตัว: ราคาก่อน VAT บวกยอด VAT ต้องเท่ากับราคารวม VAT");
+      return;
+    }
+    if (receiveNow && readInfo && !hasPaperTotals) {
       // The total is what reveals a line that could not be read at all
-      setError("พิมพ์ยอดรวมทั้งสิ้นบนกระดาษก่อน เพื่อเช็คว่าระบบอ่านรายการได้ครบ");
+      setError("พิมพ์ยอดจากกระดาษอย่างน้อยหนึ่งช่องก่อน เพื่อเช็คว่าระบบอ่านรายการได้ครบ");
       return;
     }
 
-    const mismatch = paperTotal !== null && !totalMatches;
+    const mismatch = priced.differs;
     if (mismatch) {
       const ok = await confirm({
         title: "ยอดรวมไม่ตรงกับเอกสาร",
-        text: `ระบบคำนวณได้ ${formatPrice(totals.total)} แต่บนกระดาษเป็น ${formatPrice(paperTotal)} ต้องการบันทึกทั้งที่ไม่ตรงกันไหม?`,
-        confirmText: "บันทึกทั้งที่ไม่ตรง",
+        text: `จากรายการได้ ${amountText(calculated.subtotal)} + VAT ${amountText(calculated.vat)} = ${amountText(calculated.total)} แต่บนกระดาษเป็น ${amountText(totals.subtotal)} + VAT ${amountText(totals.vat)} = ${amountText(totals.total)} ต้องการบันทึกตามกระดาษไหม?`,
+        confirmText: "บันทึกตามกระดาษ",
         cancelText: "กลับไปแก้",
         icon: "warning",
       });
@@ -556,7 +609,7 @@ export default function DeliveryNoteForm({ note }: Props) {
       ].join(" และ ");
       const ok = await confirm({
         title: "รับเข้าสต็อกเลย?",
-        text: `${goods} ยอดรวม ${formatPrice(totals.total)} นับของครบและตรวจสภาพแล้วใช่ไหม? เมื่อรับแล้วจะแก้ใบรับไม่ได้`,
+        text: `${goods} ราคารวม VAT ${formatPrice(totals.total)} (VAT ${formatPrice(totals.vat)}) นับของครบและตรวจสภาพแล้วใช่ไหม? เมื่อรับแล้วจะแก้ใบรับไม่ได้`,
         confirmText: "ครบแล้ว รับเข้าสต็อก",
       });
       if (!ok) return;
@@ -569,7 +622,10 @@ export default function DeliveryNoteForm({ note }: Props) {
       ...Object.fromEntries(Object.entries(header).map(([k, v]) => [k, opt(v)])),
       vat_rate: vatRate,
       document_type: mode,
-      document_total: paperTotal ?? undefined,
+      prices_include_vat: includesVat,
+      document_subtotal: paperNumber(paper.subtotal) ?? undefined,
+      document_vat: paperNumber(paper.vat) ?? undefined,
+      document_total: paperNumber(paper.total) ?? undefined,
       accept_total_mismatch: mismatch || undefined,
       verify_now: receiveNow || undefined,
       items: [
@@ -595,7 +651,7 @@ export default function DeliveryNoteForm({ note }: Props) {
           discount_percent: toNum(p.discount_percent),
           selling_price:
             optNum(p.selling_price) ??
-            (newPartPrice === "retail" && isNewPart(p) ? retailPrice(p, vatRate) : undefined),
+            (newPartPrice === "retail" && isNewPart(p) ? retailPrice(p, vatRate, includesVat) : undefined),
           addon_id: opt(p.addon_id),
         })),
       ],
@@ -634,7 +690,7 @@ export default function DeliveryNoteForm({ note }: Props) {
       type: "date",
       required,
       onBlur: (e) => {
-        const fixed = fixBuddhistYear(e.target.value);
+        const fixed = gregorianDate(e.target.value);
         if (fixed !== e.target.value) setField(key, fixed);
       },
     });
@@ -845,6 +901,24 @@ export default function DeliveryNoteForm({ note }: Props) {
         </details>
       </section>
 
+      {/* How the prices are typed */}
+      <label className="flex items-start gap-3 bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={includesVat}
+          onChange={(e) => setIncludesVat(e.target.checked)}
+          className="mt-0.5 h-4 w-4"
+        />
+        <span>
+          <span className="block text-sm font-medium text-gray-900">ราคาที่กรอกรวม VAT แล้ว</span>
+          <span className="block text-xs text-gray-500 mt-0.5">
+            {includesVat
+              ? "ระบบแยกยอด VAT ออกจากราคาที่กรอกให้"
+              : "ไม่ติ๊ก = ราคาก่อน VAT เหมือนบนใบของยามาฮ่า ระบบบวก VAT ให้"}
+          </span>
+        </span>
+      </label>
+
       {/* Motorcycles */}
       {showBikes && (
         <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
@@ -909,13 +983,26 @@ export default function DeliveryNoteForm({ note }: Props) {
                       onPaste: (e) => pasteFrameEngine(e, bike),
                     })}
                   </Field>
-                  <Field label="ราคาก่อน VAT" required className="lg:col-span-3">
+                  <Field
+                    label={`ราคา (${priceNote})`}
+                    required
+                    className="lg:col-span-3"
+                    hint={
+                      toNum(bike.unit_cost) > 0 && lineOf.get(bike.localId) ? (
+                        <span className="tabular-nums text-gray-600">
+                          ก่อน VAT {amountText(lineOf.get(bike.localId)!.amount)} · VAT{" "}
+                          {amountText(lineOf.get(bike.localId)!.vat)} · รวม VAT{" "}
+                          {amountText(lineOf.get(bike.localId)!.total)}
+                        </span>
+                      ) : undefined
+                    }
+                  >
                     {cell("unit_cost", { type: "number", min: 0, step: 0.01 })}
                   </Field>
                   <Field
-                    label="ราคาขาย"
+                    label="ราคาขาย (รวม VAT)"
                     className="lg:col-span-3"
-                    hint={!bike.selling_price && isBikeFilled(bike) ? "ถ้าเว้นว่าง ระบบจะตั้งเท่าราคาทุนไว้ก่อน" : undefined}
+                    hint={!bike.selling_price && isBikeFilled(bike) ? "ถ้าเว้นว่าง ระบบจะตั้งเท่าทุนรวม VAT ไว้ก่อน" : undefined}
                   >
                     {cell("selling_price", { type: "number", min: 0, step: 0.01 })}
                   </Field>
@@ -970,17 +1057,19 @@ export default function DeliveryNoteForm({ note }: Props) {
             </label>
           </div>
           <div className="overflow-x-auto -mx-5 px-5">
-            <table className="w-full min-w-[960px] text-sm">
+            <table className="w-full min-w-[1120px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-gray-500">
                   <th className="pb-2 pr-2 font-medium w-40">รหัสอะไหล่</th>
                   <th className="pb-2 pr-2 font-medium">ชื่อ</th>
                   <th className="pb-2 pr-2 font-medium w-28">ประเภท</th>
                   <th className="pb-2 pr-2 font-medium w-20">จำนวน</th>
-                  <th className="pb-2 pr-2 font-medium w-28">ราคา/หน่วย</th>
+                  <th className="pb-2 pr-2 font-medium w-28">ราคา/หน่วย ({priceNote})</th>
                   <th className="pb-2 pr-2 font-medium w-20">ลด %</th>
-                  <th className="pb-2 pr-2 font-medium w-24 text-right">ยอด</th>
-                  <th className="pb-2 pr-2 font-medium w-28">ราคาขาย</th>
+                  <th className="pb-2 pr-2 font-medium w-24 text-right">ก่อน VAT</th>
+                  <th className="pb-2 pr-2 font-medium w-20 text-right">VAT</th>
+                  <th className="pb-2 pr-2 font-medium w-24 text-right">รวม VAT</th>
+                  <th className="pb-2 pr-2 font-medium w-28">ราคาขาย (รวม VAT)</th>
                   <th className="pb-2 w-8" />
                 </tr>
               </thead>
@@ -996,6 +1085,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                       className={`${INPUT} ${part.check.includes(key) ? MARKED : PLAIN} ${props.className ?? ""}`}
                     />
                   );
+                  const line = lineOf.get(part.localId);
                   const sameName = unnumbered.find((u) => u.name === part.description.trim());
                   const autoPrice =
                     part.known?.in_stock && part.known.selling_price !== null
@@ -1003,8 +1093,8 @@ export default function DeliveryNoteForm({ note }: Props) {
                       : part.addon_id
                         ? null
                         : newPartPrice === "retail"
-                          ? retailPrice(part, vatRate)
-                          : Math.round(partAmount({ ...part, quantity: "1" }) * 125) / 100;
+                          ? retailPrice(part, vatRate, includesVat)
+                          : Math.round((line?.unitCost ?? 0) * 125) / 100;
                   return (
                     <tr key={part.localId} data-row className="align-top">
                       <td className="pb-2 pr-2">
@@ -1062,8 +1152,14 @@ export default function DeliveryNoteForm({ note }: Props) {
                       <td className="pb-2 pr-2">
                         {cell("discount_percent", { type: "number", min: 0, max: 100, step: 0.01, placeholder: "0" })}
                       </td>
+                      <td className="pb-2 pr-2 pt-2 text-right text-gray-900 tabular-nums">
+                        {amountText(line?.amount)}
+                      </td>
+                      <td className="pb-2 pr-2 pt-2 text-right text-gray-600 tabular-nums">
+                        {amountText(line?.vat)}
+                      </td>
                       <td className="pb-2 pr-2 pt-2 text-right font-medium text-gray-900 tabular-nums">
-                        {partAmount(part).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                        {amountText(line?.total)}
                       </td>
                       <td className="pb-2 pr-2">
                         {cell("selling_price", {
@@ -1115,43 +1211,60 @@ export default function DeliveryNoteForm({ note }: Props) {
 
       {/* Totals */}
       <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-        <div className="ml-auto max-w-sm space-y-2 text-sm">
-          {(
-            [
-              ["รวมเงินก่อน VAT", totals.subtotal],
-              [`VAT ${vatRate}%`, totals.vat],
-              ["รวมทั้งสิ้น", totals.total],
-            ] as const
-          ).map(([label, value], i) => (
-            <div key={label} className={`flex justify-between ${i === 2 ? "font-semibold text-gray-900 text-base" : "text-gray-600"}`}>
-              <span>{label}</span>
-              <span className="tabular-nums">
-                {value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
-            </div>
-          ))}
-          <div className="flex items-center justify-between gap-3 pt-2 border-t border-gray-100">
-            <label htmlFor="grn-document-total" className="text-gray-600">
-              ยอดรวมทั้งสิ้นบนกระดาษ
-            </label>
-            <input
-              id="grn-document-total"
-              type="number"
-              min={0}
-              step={0.01}
-              value={documentTotal}
-              onChange={(e) => setDocumentTotal(e.target.value)}
-              className={`${INPUT} ${PLAIN} !w-36 text-right tabular-nums`}
-            />
-          </div>
-          {paperTotal !== null && (
-            <p className={`text-right font-medium ${totalMatches ? "text-green-700" : "text-red-600"}`}>
-              {totalMatches
-                ? "✓ ตรงกับเอกสาร"
-                : `ต่างกัน ${formatPrice(Math.abs(Math.round((paperTotal - totals.total) * 100) / 100))}`}
-            </p>
-          )}
-        </div>
+        <table className="ml-auto text-sm">
+          <thead>
+            <tr className="text-xs text-gray-500">
+              <th />
+              <th className="pb-2 px-3 font-medium text-right">คำนวณจากรายการ</th>
+              <th className="pb-2 font-medium text-right">บนเอกสาร (แก้ได้)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {TOTAL_ROWS.map(({ key, check, label }) => (
+              <tr key={key} className={key === "total" ? "font-semibold text-gray-900" : "text-gray-600"}>
+                <td className="py-1 text-right">
+                  {label}
+                  {key === "vat" && ` ${vatRate}%`}
+                </td>
+                <td className="py-1 px-3 text-right tabular-nums">{amountText(calculated[key])}</td>
+                <td className="py-1">
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    aria-label={`${label}บนเอกสาร`}
+                    value={paper[key]}
+                    placeholder={totals[key].toFixed(2)}
+                    onChange={(e) => {
+                      setPaper((p) => ({ ...p, [key]: e.target.value }));
+                      setHeaderCheck((c) => c.filter((k) => k !== check));
+                    }}
+                    className={`${INPUT} ${headerCheck.includes(check) ? MARKED : PLAIN} !w-36 text-right tabular-nums`}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p
+          className={`mt-2 text-right text-sm font-medium ${
+            !hasPaperTotals
+              ? "text-gray-400 font-normal"
+              : priced.inconsistent || priced.differs
+                ? "text-red-600"
+                : "text-green-700"
+          }`}
+        >
+          {!hasPaperTotals
+            ? "ใส่ยอดจากกระดาษเพื่อเช็ค ถ้า VAT บนเอกสารปัดเศษต่างไป แก้ที่ช่องยอด VAT ได้"
+            : priced.inconsistent
+              ? "ราคาก่อน VAT บวกยอด VAT ไม่เท่ากับราคารวม VAT"
+              : priced.differs
+                ? `ต่างจากรายการ ${amountText(Math.abs(toBaht(toSatang(totals.total) - toSatang(calculated.total))))} บาท`
+                : vatDiffers
+                  ? `✓ ตรงกับเอกสาร ใช้ยอด VAT ตามเอกสาร (คำนวณได้ ${amountText(calculated.vat)})`
+                  : "✓ ตรงกับเอกสาร"}
+        </p>
       </section>
 
       {error && (

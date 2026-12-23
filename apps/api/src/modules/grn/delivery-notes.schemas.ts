@@ -23,8 +23,9 @@ const deliveryNoteItemSchema = z
     item_type: z.enum(["motorcycle", "part", "accessory"]),
     description: z.string().trim().min(1).max(500),
     quantity: z.number().int().positive().max(100_000),
-    // Cost per unit before VAT. Not needed when list_price is given: it is then
-    // calculated from list_price and discount_percent the way the supplier does.
+    // Price per unit as typed: before VAT, or including it when the note says
+    // prices_include_vat. unit_cost is not needed when list_price is given: it is
+    // then calculated from list_price and discount_percent as the supplier does.
     unit_cost: z.number().nonnegative().optional(),
     list_price: z.number().positive().optional(),
     discount_percent: z.number().min(0).max(100).optional(),
@@ -73,9 +74,15 @@ export const createDeliveryNoteSchema = z.object({
   carrier: optionalText(255),
   vat_rate: z.number().min(0).max(100).optional(),
 
-  /** Grand total printed on the paper; must equal the calculated one … */
+  /** The item prices include VAT */
+  prices_include_vat: z.boolean().optional(),
+
+  // Totals printed on the paper: before VAT, VAT, including VAT. They are stored
+  // as given, so VAT the supplier rounded differently stays as on the paper.
+  document_subtotal: z.number().nonnegative().nullish(),
+  document_vat: z.number().nonnegative().nullish(),
   document_total: z.number().positive().nullish(),
-  /** … unless the user has seen the difference and accepts it */
+  /** Needed when the goods on the paper add up to something else than the items */
   accept_total_mismatch: z.boolean().optional(),
 
   /** Goods were checked on arrival: verify the note and add to stock right away */

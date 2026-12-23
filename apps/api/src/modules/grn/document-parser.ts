@@ -1,4 +1,4 @@
-import { discountedUnitCost, documentTotals, normalizeCode, toSatang } from "./document-math.js";
+import { discountedUnitCost, normalizeCode, toSatang, vatOn } from "./document-math.js";
 
 /**
  * Turns the text of a Yamaha tax invoice (read from a photo, or copied from a
@@ -47,6 +47,9 @@ export interface ParsedDocument {
   picking_slip_number: string | null;
   carrier: string | null;
   vat_rate: number | null;
+  /** The three totals are filled in together, when they agree with each other */
+  document_subtotal: number | null;
+  document_vat: number | null;
   document_total: number | null;
   parts: ParsedPart[];
   bikes: ParsedBike[];
@@ -314,13 +317,19 @@ export function parseDocumentText(raw: string): ParsedDocument {
   const vat = vatLine?.[2] ? money(vatLine[2]) : null;
   const subtotal = total(new RegExp(`Amount\\s+(${MONEY})\\W*$`, "im"));
   const grand = total(new RegExp(`(?:^|\\s)Total\\s+(${MONEY})\\W*$`, "m"));
+  let document_subtotal: number | null = null;
+  let document_vat: number | null = null;
   let document_total: number | null = null;
   if (subtotal !== null && vat_rate !== null) {
-    const expected = documentTotals([{ unitCost: subtotal, quantity: 1 }], vat_rate);
-    const agrees = (value: number | null, with_: number) =>
-      value !== null && toSatang(value) === toSatang(with_);
-    if (agrees(grand, expected.grandTotal) || agrees(vat, expected.vatAmount)) {
-      document_total = expected.grandTotal;
+    // The supplier may round VAT a satang or two differently
+    const isVat = (value: number) => Math.abs(toSatang(value) - toSatang(vatOn(subtotal, vat_rate))) <= 5;
+    const read = vat ?? (grand === null ? null : (toSatang(grand) - toSatang(subtotal)) / 100);
+    const readAdds = vat === null || grand === null || toSatang(subtotal) + toSatang(vat) === toSatang(grand);
+    // A misread grand total is replaced by the sum of the other two
+    if (read !== null && isVat(read) && (readAdds || isVat(vat!))) {
+      document_subtotal = subtotal;
+      document_vat = read;
+      document_total = (toSatang(subtotal) + toSatang(read)) / 100;
     }
   }
 
@@ -349,6 +358,8 @@ export function parseDocumentText(raw: string): ParsedDocument {
     picking_slip_number: first(/SLIP NO\.?\s*(\d+)/i),
     carrier: first(/ผู.?ส.?งของ\s+([A-Za-z].+?)\W*$/m)?.replace(/(\([^)]*)$/, "$1)") ?? null,
     vat_rate,
+    document_subtotal,
+    document_vat,
     document_total,
     parts,
     bikes,

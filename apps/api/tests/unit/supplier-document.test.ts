@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import { discountedUnitCost, documentTotals, gregorianDate } from "../../src/modules/grn/document-math";
+import { discountedUnitCost, gregorianDate, priceDocument, shareVat, splitVat } from "../../src/modules/grn/document-math";
 import { mergeReadings, parseDocumentText, withoutThaiFields } from "../../src/modules/grn/document-parser";
 
 // Quantities, prices and amounts follow a real parts invoice; every number that
@@ -58,17 +59,73 @@ describe("Supplier document maths", () => {
     }
   });
 
+  const partLines = PARTS.map(([, , quantity, price, d]) => ({
+    quantity,
+    price: discountedUnitCost(price, d === "**" ? 0 : d),
+  }));
+  const beforeVat = { vatRate: 7, includesVat: false };
+  const withVat = { vatRate: 7, includesVat: true };
+  const sum = (values: number[]) => Number(values.reduce((a, b) => a + b, 0).toFixed(2));
+
   it("reproduces the totals of both documents", () => {
-    const items = PARTS.map(([, , quantity, price, d]) => ({
-      quantity,
-      unitCost: discountedUnitCost(price, d === "**" ? 0 : d),
-    }));
-    expect(documentTotals(items, 7)).toEqual({ subtotal: 1041.6, vatAmount: 72.91, grandTotal: 1114.51 });
-    expect(documentTotals([{ quantity: 1, unitCost: 84100 }], 7)).toEqual({
+    const parts = priceDocument({ lines: partLines, ...beforeVat });
+    expect(parts.totals).toEqual({ subtotal: 1041.6, vat: 72.91, total: 1114.51 });
+    expect(parts.lines.map((l) => l.amount.toFixed(2))).toEqual(PARTS.map((p) => p[5]));
+    expect(sum(parts.lines.map((l) => l.vat))).toBe(72.91);
+    expect(sum(parts.lines.map((l) => l.total))).toBe(1114.51);
+    expect(priceDocument({ lines: [{ price: 84100, quantity: 1 }], ...beforeVat }).totals).toEqual({
       subtotal: 84100,
-      vatAmount: 5887,
-      grandTotal: 89987,
+      vat: 5887,
+      total: 89987,
     });
+  });
+
+  it("takes VAT out of prices typed with it", () => {
+    const bike = priceDocument({ lines: [{ price: 89987, quantity: 1 }], ...withVat });
+    expect(bike.totals).toEqual({ subtotal: 84100, vat: 5887, total: 89987 });
+    expect(bike.lines[0]).toEqual({ unitCost: 84100, unitVat: 5887, amount: 84100, vat: 5887, total: 89987 });
+    expect(splitVat(100, 7, true)).toEqual({ beforeVat: 93.46, vat: 6.54, includingVat: 100 });
+    expect(splitVat(100, 7, true, 6.55)).toEqual({ beforeVat: 93.45, vat: 6.55, includingVat: 100 });
+  });
+
+  it("keeps the VAT printed on the paper instead of the calculated one", () => {
+    const paper = { subtotal: 1041.6, vat: 72.92, total: 1114.52 };
+    const typed = priceDocument({ lines: partLines, ...beforeVat, paper });
+    expect(typed).toMatchObject({ totals: paper, inconsistent: false, differs: false });
+    expect(sum(typed.lines.map((l) => l.vat))).toBe(72.92);
+    expect(typed.calculated.vat).toBe(72.91);
+
+    // Only the VAT typed: the other two follow from it
+    const lines = [{ price: 89987, quantity: 1 }];
+    expect(priceDocument({ lines: partLines, ...beforeVat, paper: { vat: 72.92 } }).totals).toEqual(paper);
+    expect(priceDocument({ lines, ...withVat, paper: { vat: 5887.01 } }).totals).toEqual({
+      subtotal: 84099.99,
+      vat: 5887.01,
+      total: 89987,
+    });
+  });
+
+  it("reports figures that don't add up or don't fit the goods", () => {
+    const check = (paper: object) => {
+      const { inconsistent, differs } = priceDocument({ lines: partLines, ...beforeVat, paper });
+      return { inconsistent, differs };
+    };
+    expect(check({ subtotal: 1041.6, vat: 72.91, total: 1114.5 }).inconsistent).toBe(true);
+    expect(check({ subtotal: 1041.5 })).toEqual({ inconsistent: false, differs: true });
+    expect(check({ total: 1114.5 })).toEqual({ inconsistent: false, differs: true });
+    expect(check({ vat: 80 })).toEqual({ inconsistent: false, differs: true });
+    expect(check({ total: 1114.51 })).toEqual({ inconsistent: false, differs: false });
+  });
+
+  it("shares VAT over lines to the last satang", () => {
+    expect(shareVat(0.1, [1, 1, 1])).toEqual([0.04, 0.03, 0.03]);
+    expect(shareVat(5, [0, 0])).toEqual([0, 0]);
+    expect(shareVat(7, [100, 0])).toEqual([7, 0]);
+  });
+
+  it("is the same file in the web app", () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    expect(read("../../../web/src/lib/document-math.ts")).toBe(read("../../src/modules/grn/document-math.ts"));
   });
 
   it("converts Buddhist years", () => {
@@ -95,6 +152,8 @@ describe("Supplier document parser", () => {
       picking_slip_number: "7654321",
       carrier: "FAST CARRIER(THAILAND)",
       vat_rate: 7,
+      document_subtotal: 1041.6,
+      document_vat: 72.91,
       document_total: 1114.51,
       bikes: [],
     });
@@ -122,6 +181,8 @@ describe("Supplier document parser", () => {
       due_date: "2026-07-07",
       order_number: "T10507",
       order_date: "2026-07-06",
+      document_subtotal: 84100,
+      document_vat: 5887,
       document_total: 89987,
       parts: [],
     });
