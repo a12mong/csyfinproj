@@ -283,14 +283,17 @@ lineWebhookRouter.post(
           slipImageUrl,
         });
 
-        if (result) {
+        if (result.result === "created") {
           console.log(
-            `[LINE Webhook] Auto-created payment ${result.data.id} for customer ${result.customer.id} installment ${result.installment.id}`
+            `[LINE Webhook] Auto-created payment ${result.payment.id} for customer ${result.customer.id} installment ${result.installment.id}`
           );
-        } else {
-          console.warn(
-            `[LINE Webhook] No matching customer or installment for LINE user ${lineUserId}`
-          );
+        } else if (result.result === "no_installment") {
+          console.warn(`[LINE Webhook] Slip from customer ${result.customer.id}, who has no open installment`);
+          if (event.replyToken) {
+            await replyLineMessage(event.replyToken, "ไม่พบงวดที่ค้างชำระ กรุณาติดต่อร้าน");
+          }
+        } else if (result.result === "unknown_sender") {
+          console.warn(`[LINE Webhook] No customer is linked to LINE user ${lineUserId}`);
         }
       }
 

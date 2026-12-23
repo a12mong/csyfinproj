@@ -1,226 +1,98 @@
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { factories } from "../factories";
-import { generateToken, makeRequest, jsonResponse } from "../helpers";
+import { generateToken, makeRequest, postPayment, todayIso } from "../helpers";
 import { testPrisma as prisma } from "../setup";
 
+let token: string;
+let contractId: string;
+let installmentId: string;
+
+const verify = (id: string, body: unknown) => makeRequest("PATCH", `/api/v1/payments/${id}/verify`, token, body);
+const installment = () => prisma.installment.findUniqueOrThrow({ where: { id: installmentId } });
+
+/** Record a payment and return its first row */
+async function record(amount: number) {
+  const res = await postPayment(token, { installment_id: installmentId, amount });
+  expect(res.status).toBe(201);
+  return ((await res.json()) as { data: { id: string; amount: string; verified: boolean } }).data;
+}
+
 describe("Payments Integration Tests", () => {
+  beforeEach(async () => {
+    const user = await factories.createAdmin();
+    token = generateToken({ email: user.email, role: "admin" }, user.id);
+    // 10 installments of 2,500
+    contractId = (await factories.createContractDeal(token)).contract.id;
+    installmentId = (
+      await prisma.installment.findFirstOrThrow({ where: { contractId }, orderBy: { installmentNumber: "asc" } })
+    ).id;
+  });
+
   describe("POST /api/v1/payments", () => {
     it("should record a payment for an installment", async () => {
-      const user = await factories.createAdmin();
-      const customer = await factories.createCustomer();
-      const motorcycle = await factories.createMotorcycle();
-      const token = generateToken({ email: user.email, role: "admin" }, user.id);
-
-      // Create sale with installments
-      const sale = await factories.createSale(customer.id, motorcycle.id, user.id);
-
-      // Get the first installment
-      const installments = await prisma.installment.findMany({
-        where: { saleId: sale.id },
-        take: 1,
+      const payment = await record(1000);
+      expect(Number(payment.amount)).toBe(1000);
+      expect(payment.verified).toBe(false);
+      expect(await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({
+        installmentId,
+        contractId,
+        purpose: "installment",
       });
-
-      expect(installments.length).toBeGreaterThan(0);
-      const installment = installments[0];
-
-      const response = await makeRequest(
-        "POST",
-        "/api/v1/payments",
-        token,
-        {
-          installment_id: installment.id,
-          amount: 1000,
-          payment_date: new Date().toISOString().split("T")[0],
-          notes: "Test payment",
-        }
-      );
-
-      expect(response.status).toBe(201);
-      const data = await jsonResponse<{
-        data: { id: string; amount: number; verified: boolean };
-      }>(response);
-      expect(data.data.amount).toBe(1000);
-      expect(data.data.verified).toBe(false);
     });
 
     it("should handle payment with slip image upload", async () => {
-      const user = await factories.createAdmin();
-      const customer = await factories.createCustomer();
-      const motorcycle = await factories.createMotorcycle();
-      const token = generateToken({ email: user.email, role: "admin" }, user.id);
-
-      const sale = await factories.createSale(customer.id, motorcycle.id, user.id);
-
-      const installments = await prisma.installment.findMany({
-        where: { saleId: sale.id },
-        take: 1,
-      });
-
-      const installment = installments[0];
-
-      const response = await makeRequest(
-        "POST",
-        "/api/v1/payments",
-        token,
-        {
-          installment_id: installment.id,
-          amount: 1000,
-          payment_date: new Date().toISOString().split("T")[0],
-          slip_image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-        }
-      );
-
-      expect([201, 400]).toContain(response.status); // 400 if multipart not fully supported
+      const fields = { installment_id: installmentId, amount: 1000, payment_channel: "bank_transfer" };
+      expect((await postPayment(token, fields)).status).toBe(400); // a transfer needs its slip
+      const res = await postPayment(token, fields, { slip: true });
+      expect(res.status).toBe(201);
+      expect(((await res.json()) as any).data.slipImageUrl).toMatch(/^\/uploads\/.+\.png$/);
     });
 
     it("should require authentication", async () => {
       const response = await makeRequest("POST", "/api/v1/payments", undefined, {
         installment_id: "test",
         amount: 1000,
-        payment_date: new Date().toISOString().split("T")[0],
+        payment_date: todayIso(),
       });
-
       expect(response.status).toBe(401);
     });
   });
 
   describe("PATCH /api/v1/payments/:id/verify", () => {
     it("should verify a payment slip", async () => {
-      const user = await factories.createAdmin();
-      const customer = await factories.createCustomer();
-      const motorcycle = await factories.createMotorcycle();
-      const token = generateToken({ email: user.email, role: "admin" }, user.id);
-
-      const sale = await factories.createSale(customer.id, motorcycle.id, user.id);
-
-      const installments = await prisma.installment.findMany({
-        where: { saleId: sale.id },
-        take: 1,
-      });
-
-      const installment = installments[0];
-
-      // Create payment
-      const payment = await prisma.payment.create({
-        data: {
-          installmentId: installment.id,
-          amount: 1000,
-          paymentDate: new Date(),
-          slipImageUrl: "http://example.com/slip.png",
-          verified: false,
-        },
-      });
-
-      const response = await makeRequest(
-        "PATCH",
-        `/api/v1/payments/${payment.id}/verify`,
-        token,
-        {
-          verified: true,
-          notes: "Verified slip",
-        }
-      );
-
+      const { id } = await record(1000);
+      const response = await verify(id, { verified: true, notes: "Verified slip" });
       expect(response.status).toBe(200);
-      const data = await jsonResponse<{ data: { verified: boolean } }>(response);
-      expect(data.data.verified).toBe(true);
+      expect(((await response.json()) as any).data.verified).toBe(true);
+      // Approving twice changes nothing and issues no second invoice
+      expect((await verify(id, { verified: true })).status).toBe(200);
+      expect(await prisma.taxInvoice.count()).toBe(1);
     });
 
     it("should reject payment verification", async () => {
-      const user = await factories.createAdmin();
-      const customer = await factories.createCustomer();
-      const motorcycle = await factories.createMotorcycle();
-      const token = generateToken({ email: user.email, role: "admin" }, user.id);
-
-      const sale = await factories.createSale(customer.id, motorcycle.id, user.id);
-
-      const installments = await prisma.installment.findMany({
-        where: { saleId: sale.id },
-        take: 1,
-      });
-
-      const installment = installments[0];
-
-      const payment = await prisma.payment.create({
-        data: {
-          installmentId: installment.id,
-          amount: 1000,
-          paymentDate: new Date(),
-          slipImageUrl: "http://example.com/slip.png",
-          verified: true,
-        },
-      });
-
-      const response = await makeRequest(
-        "PATCH",
-        `/api/v1/payments/${payment.id}/verify`,
-        token,
-        {
-          verified: false,
-          notes: "Rejected slip",
-        }
-      );
-
+      const { id } = await record(1000);
+      const response = await verify(id, { verified: false, notes: "Rejected slip" });
       expect(response.status).toBe(200);
+      expect(((await response.json()) as any).data).toMatchObject({ verified: false, notes: "[Rejected] Rejected slip" });
+      expect(Number((await installment()).amountPaid)).toBe(0);
+    });
+
+    it("should not reject an approved payment", async () => {
+      const { id } = await record(1000);
+      await verify(id, { verified: true });
+      const response = await verify(id, { verified: false });
+      expect(response.status).toBe(409);
+      expect(((await response.json()) as any).error).toBe("รายการนี้อนุมัติแล้ว ปฏิเสธไม่ได้ (ออกใบกำกับภาษีแล้ว)");
     });
   });
 
   describe("Installment Status Updates", () => {
     it("should update installment status when payment received", async () => {
-      const user = await factories.createAdmin();
-      const customer = await factories.createCustomer();
-      const motorcycle = await factories.createMotorcycle();
-
-      const sale = await factories.createSale(customer.id, motorcycle.id, user.id);
-
-      const installments = await prisma.installment.findMany({
-        where: { saleId: sale.id },
-        take: 1,
-      });
-
-      const installment = installments[0];
-
-      // Create payment for full amount
-      await prisma.payment.create({
-        data: {
-          installmentId: installment.id,
-          amount: Number(installment.amountDue),
-          paymentDate: new Date(),
-          verified: true,
-        },
-      });
-
-      // Check if installment status updated
-      const updated = await prisma.installment.findUnique({
-        where: { id: installment.id },
-      });
-
-      expect(updated?.amountPaid).toBe(Number(installment.amountDue));
-    });
-
-    it("should mark installment as overdue if past due date", async () => {
-      const user = await factories.createAdmin();
-      const customer = await factories.createCustomer();
-      const motorcycle = await factories.createMotorcycle();
-
-      const pastDate = new Date();
-      pastDate.setDate(pastDate.getDate() - 5);
-
-      const sale = await factories.createSale(customer.id, motorcycle.id, user.id, {
-        saleDate: pastDate,
-      });
-
-      const installments = await prisma.installment.findMany({
-        where: { saleId: sale.id },
-      });
-
-      // Get first installment with due date in past
-      const overdueInstallment = installments.find((i) => i.dueDate < new Date());
-
-      if (overdueInstallment) {
-        expect(overdueInstallment.status).toBe("pending");
-        // In real implementation, this would be marked as overdue by a job
-      }
+      await record(1000);
+      expect(await installment()).toMatchObject({ status: "partially_paid", paidAt: null });
+      await record(1500);
+      const updated = await installment();
+      expect([Number(updated.amountPaid), updated.status]).toEqual([2500, "paid"]);
     });
   });
 });

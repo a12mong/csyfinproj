@@ -1,4 +1,16 @@
+import crypto from "crypto";
+import type { Payment, Prisma } from "@prisma/client";
+import { bangkokDayRange, todayInBangkok } from "../../lib/dates.js";
+import { httpError, parsePaging } from "../../lib/http-error.js";
+import { lockContract, lockCustomer, lockSales, type Tx } from "../../lib/locks.js";
 import { prisma } from "../../lib/prisma.js";
+import {
+  LIVE_CONTRACT_STATUSES,
+  OPEN_INSTALLMENT_STATUSES,
+  effectivePurpose,
+  saleReceivables,
+  type PaymentPurpose,
+} from "../../lib/sale-receivables.js";
 import type { CreatePaymentInput, VerifyPaymentInput, ListPaymentsQuery } from "./payments.schemas.js";
 import { createTaxInvoice } from "./invoices.service.js";
 import { sendPaymentConfirmation } from "../notifications/notifications.service.js";
@@ -8,360 +20,104 @@ import {
   reopenContract,
 } from "../late-fees/late-fees.service.js";
 
+// ─── List ─────────────────────────────────────────────────────────────────────
+
+const person = { select: { id: true, name: true } } as const;
+const bike = { select: { brand: true, model: true, color: true, chassisNumber: true } } as const;
+
+/** Enough to see who paid, for which motorcycle and which item */
+const saleSummary = {
+  select: {
+    id: true,
+    status: true,
+    paymentMethod: true,
+    downPayment: true,
+    commissionAmount: true,
+    financeCompanyName: true,
+    customer: person,
+    buyerCustomer: person,
+    motorcycle: bike,
+  },
+} as const;
+
 export async function listPayments(query: ListPaymentsQuery) {
-  const { installment_id, contract_id, contract_number, sale_id, payment_channel, verified, date, page, limit } = query;
-  const skip = (page - 1) * limit;
-
-  const where: Record<string, unknown> = {};
-
-  if (installment_id) {
-    where.installmentId = installment_id;
-  }
-  if (contract_id) {
-    where.contractId = contract_id;
-  }
-  if (contract_number) {
+  const { page, limit, skip } = parsePaging(query);
+  const where: Prisma.PaymentWhereInput = {
+    ...(query.installment_id && { installmentId: query.installment_id }),
+    ...(query.contract_id && { contractId: query.contract_id }),
     // MySQL collations are already case-insensitive; Prisma rejects `mode` on MySQL
-    where.contract = { contractNumber: { contains: contract_number } };
-  }
-  if (sale_id) {
-    where.OR = [
-      { contract: { contractSales: { some: { saleId: sale_id } } } },
-      { installment: { saleId: sale_id } },
-      { saleId: sale_id },
-    ];
-  }
-  if (payment_channel) {
-    where.paymentChannel = payment_channel;
-  }
-  if (verified !== undefined) {
-    where.verified = verified;
+    ...(query.contract_number && { contract: { contractNumber: { contains: query.contract_number.trim() } } }),
+    ...(query.sale_id && {
+      OR: [
+        { contract: { contractSales: { some: { saleId: query.sale_id } } } },
+        { installment: { saleId: query.sale_id } },
+        { saleId: query.sale_id },
+      ],
+    }),
+    ...(query.payment_channel && { paymentChannel: query.payment_channel }),
+    ...(query.verified !== undefined && { verified: query.verified }),
     // "Pending" means not yet approved AND not rejected
-    if (verified === false) where.rejectedAt = null;
-  }
-  if (date) {
-    const startOfDay = new Date(`${date}T00:00:00`);
-    const endOfDay = new Date(`${date}T23:59:59.999`);
-    where.paymentDate = { gte: startOfDay, lte: endOfDay };
+    ...(query.verified === false && { rejectedAt: null }),
+    ...(query.rejected !== undefined && { rejectedAt: query.rejected ? { not: null } : null }),
+  };
+  if (query.date) {
+    const { start, end } = bangkokDayRange(new Date(query.date));
+    where.paymentDate = { gte: start, lt: end };
   }
 
-  const [data, total] = await Promise.all([
+  const [rows, total] = await Promise.all([
     prisma.payment.findMany({
       where,
       skip,
       take: limit,
       include: {
-        installment: {
-          include: {
-            sale: {
-              include: { customer: true },
-            },
+        installment: { include: { sale: saleSummary } },
+        contract: {
+          select: {
+            id: true,
+            contractNumber: true,
+            status: true,
+            customer: person,
+            contractSales: { select: { sale: { select: { motorcycle: bike } } } },
           },
         },
-        contract: {
-          select: { id: true, contractNumber: true, customer: { select: { id: true, name: true } } },
-        },
-        verifiedBy: { select: { id: true, name: true } },
+        sale: saleSummary,
+        addon: person,
+        recordedBy: person,
+        verifiedBy: person,
+        rejectedBy: person,
         taxInvoices: true,
       },
-      orderBy: [
-        { paymentDate: "desc" },
-        { createdAt: "desc" },
-      ],
+      orderBy: [{ paymentDate: "desc" }, { createdAt: "desc" }, { id: "asc" }],
     }),
     prisma.payment.count({ where }),
   ]);
 
+  // Rows of one slip are approved one by one, so show what they add up to
+  const batchIds = [...new Set(rows.flatMap((r) => r.batchId ?? []))];
+  const batches = batchIds.length
+    ? await prisma.payment.groupBy({
+        by: ["batchId"],
+        where: { batchId: { in: batchIds } },
+        _sum: { amount: true },
+        _count: true,
+      })
+    : [];
+  const batchOf = new Map(batches.map((b) => [b.batchId, b]));
+
+  const data = rows.map((row) => {
+    const batch = batchOf.get(row.batchId);
+    return {
+      ...row,
+      purpose: effectivePurpose(row, row.sale),
+      batchTotal: batch ? Number(batch._sum.amount) : null,
+      batchCount: batch?._count ?? 1,
+    };
+  });
   return { data, total, page };
 }
 
-export async function recordPayment(input: CreatePaymentInput) {
-  if (input.payment_channel === "bank_transfer" && !input.slip_image) {
-    throw Object.assign(
-      new Error("Slip image is required for bank_transfer payments"),
-      { statusCode: 400 }
-    );
-  }
-
-  const paymentDate = new Date(input.payment_date);
-
-  // 1. Direct Sale Payment (Down payments/cash sales)
-  if (input.sale_id && !input.contract_id && !input.installment_id) {
-    const sale = await prisma.sale.findUnique({
-      where: { id: input.sale_id },
-    });
-    if (!sale) {
-      throw Object.assign(new Error("Sale not found"), { statusCode: 404 });
-    }
-    if (sale.status === "cancelled") {
-      throw Object.assign(new Error("Cannot record a payment on a cancelled sale"), { statusCode: 409 });
-    }
-
-    const payment = await prisma.payment.create({
-      data: {
-        saleId: input.sale_id,
-        amount: input.amount,
-        paymentDate,
-        paymentChannel: input.payment_channel ?? "cash",
-        slipImageUrl: input.slip_image,
-        notes: input.notes,
-        verified: false,
-      },
-    });
-    return { data: payment };
-  }
-
-  // 2. Installment/Contract Payment (with sequential allocation)
-  let contractId = input.contract_id;
-  let targetInstallmentId = input.installment_id;
-
-  if (targetInstallmentId && !contractId) {
-    const inst = await prisma.installment.findUnique({
-      where: { id: targetInstallmentId },
-    });
-    if (!inst) {
-      throw Object.assign(new Error("Installment not found"), { statusCode: 404 });
-    }
-    contractId = inst.contractId ?? undefined;
-  }
-  const lateFeeAmount = Math.round((input.late_fee_amount ?? 0) * 100) / 100;
-  if (lateFeeAmount > 0 && !contractId) {
-    throw Object.assign(new Error("Late fees can only be paid on a contract"), { statusCode: 400 });
-  }
-
-  if (!contractId && !targetInstallmentId) {
-    throw Object.assign(
-      new Error("Either installment_id, contract_id, or sale_id is required"),
-      { statusCode: 400 }
-    );
-  }
-
-  if (contractId) {
-    const contract = await prisma.contract.findUnique({
-      where: { id: contractId },
-      select: { status: true },
-    });
-    if (!contract) {
-      throw Object.assign(new Error("Contract not found"), { statusCode: 404 });
-    }
-    if (contract.status !== "active") {
-      throw Object.assign(
-        new Error(`Cannot record a payment on a ${contract.status} contract`),
-        { statusCode: 409 }
-      );
-    }
-  }
-
-  const result = await prisma.$transaction(async (tx) => {
-    if (contractId) {
-      // Wait for a schedule edit (or another payment) on this contract to finish,
-      // so the amounts read below are the ones that count
-      await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${contractId} FOR UPDATE`;
-      const openInstallments = await tx.installment.findMany({
-        where: {
-          contractId,
-          status: { in: ["pending", "overdue", "partially_paid"] },
-        },
-        orderBy: { dueDate: "asc" },
-      });
-
-      if (openInstallments.length === 0 && input.amount > 0) {
-        throw Object.assign(
-          new Error("No open installments found for this contract"),
-          { statusCode: 422 }
-        );
-      }
-
-      // Money math must stay on satang precision — raw float accumulation
-      // leaves the last installment a hair short of "paid"
-      const round2 = (n: number) => Math.round(n * 100) / 100;
-
-      let remainingAmount = round2(input.amount);
-      const paymentsCreated = [];
-      // amountPaid after this payment, per installment — the excess step below
-      // must build on these, not on the values read before the loop
-      const paidAfter = new Map<string, number>();
-
-      for (const inst of openInstallments) {
-        if (remainingAmount <= 0) break;
-
-        const due = Number(inst.amountDue);
-        const paid = Number(inst.amountPaid);
-        const outstanding = round2(due - paid);
-
-        if (outstanding <= 0) continue;
-
-        const applyAmount = Math.min(remainingAmount, outstanding);
-        remainingAmount = round2(remainingAmount - applyAmount);
-
-        const payment = await tx.payment.create({
-          data: {
-            installmentId: inst.id,
-            contractId,
-            amount: applyAmount,
-            paymentDate,
-            paymentChannel: input.payment_channel ?? "cash",
-            slipImageUrl: input.slip_image,
-            notes: input.notes,
-            verified: false,
-          },
-        });
-
-        const totalPaid = round2(paid + applyAmount);
-        paidAfter.set(inst.id, totalPaid);
-        const newStatus =
-          totalPaid >= due
-            ? "paid"
-            : totalPaid > 0
-              ? "partially_paid"
-              : "pending";
-
-        await tx.installment.update({
-          where: { id: inst.id },
-          data: {
-            amountPaid: totalPaid,
-            status: newStatus,
-            ...(newStatus === "paid" && { paidAt: new Date() }),
-          },
-        });
-
-        paymentsCreated.push(payment);
-      }
-
-      // If there is excess payment amount, apply it to the last installment
-      if (remainingAmount > 0) {
-        const lastInst = openInstallments[openInstallments.length - 1];
-        if (lastInst) {
-          const payment = await tx.payment.create({
-            data: {
-              installmentId: lastInst.id,
-              contractId,
-              amount: remainingAmount,
-              paymentDate,
-              paymentChannel: input.payment_channel ?? "cash",
-              slipImageUrl: input.slip_image,
-              notes: input.notes ? `${input.notes} (Excess payment)` : "Excess payment",
-              verified: false,
-            },
-          });
-
-          const totalPaid = round2(
-            (paidAfter.get(lastInst.id) ?? Number(lastInst.amountPaid)) + remainingAmount
-          );
-          await tx.installment.update({
-            where: { id: lastInst.id },
-            data: {
-              amountPaid: totalPaid,
-              status: "paid",
-              paidAt: new Date(),
-            },
-          });
-
-          paymentsCreated.push(payment);
-        }
-      }
-
-      if (lateFeeAmount > 0) {
-        const { lines, outstanding } = await assessContract(tx, contractId, paymentDate);
-        if (lateFeeAmount > outstanding) {
-          throw Object.assign(
-            new Error(`ค่าปรับที่ค้าง ณ วันที่ชำระมี ${outstanding.toFixed(2)} บาท รับเกินจากนี้ไม่ได้`),
-            { statusCode: 400 }
-          );
-        }
-        let left = lateFeeAmount;
-        for (const line of lines) {
-          if (left <= 0) break;
-          const applied = Math.min(left, line.outstanding);
-          if (applied <= 0) continue;
-          left = round2(left - applied);
-          paymentsCreated.push(
-            await tx.payment.create({
-              data: {
-                installmentId: line.installment_id,
-                contractId,
-                amount: applied,
-                paymentDate,
-                paymentChannel: input.payment_channel ?? "cash",
-                slipImageUrl: input.slip_image,
-                notes: input.notes,
-                verified: false,
-                isLateFee: true,
-              },
-            })
-          );
-        }
-      }
-
-      // ปิดสัญญาอัตโนมัติเมื่อไม่มีงวดค้างชำระและค่าปรับเหลือ (ผ่อนครบ = ปิดสัญญา + ปิดรายการขาย)
-      await completeContractIfSettled(tx, contractId);
-
-      return paymentsCreated[0];
-    } else {
-      // Direct installment payment without contract link
-      const inst = await tx.installment.findUnique({
-        where: { id: targetInstallmentId! },
-      });
-      if (!inst) {
-        throw Object.assign(new Error("Installment not found"), { statusCode: 404 });
-      }
-
-      const payment = await tx.payment.create({
-        data: {
-          installmentId: targetInstallmentId,
-          amount: input.amount,
-          paymentDate,
-          paymentChannel: input.payment_channel ?? "cash",
-          slipImageUrl: input.slip_image,
-          notes: input.notes,
-          verified: false,
-        },
-      });
-
-      const totalPaid = Math.round((Number(inst.amountPaid) + input.amount) * 100) / 100;
-      const newStatus =
-        totalPaid >= Number(inst.amountDue)
-          ? "paid"
-          : totalPaid > 0
-            ? "partially_paid"
-            : "pending";
-
-      await tx.installment.update({
-        where: { id: targetInstallmentId! },
-        data: {
-          amountPaid: totalPaid,
-          status: newStatus,
-          ...(newStatus === "paid" && { paidAt: new Date() }),
-        },
-      });
-
-      // Sale-linked installment without a contract: complete the sale when no open installments remain
-      if (inst.saleId) {
-        const openLeft = await tx.installment.count({
-          where: {
-            saleId: inst.saleId,
-            status: { in: ["pending", "overdue", "partially_paid"] },
-          },
-        });
-        if (openLeft === 0) {
-          await tx.sale.update({
-            where: { id: inst.saleId },
-            data: { status: "completed" },
-          });
-        }
-      }
-
-      return payment;
-    }
-  }, {
-    // Lump-sum payoff (โปะปิดสัญญา) allocates across every open installment —
-    // dozens of sequential writes to a remote DB exceed the 5s default
-    maxWait: 10000,
-    timeout: 60000,
-  });
-
-  return { data: result };
-}
+// ─── Record ───────────────────────────────────────────────────────────────────
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -369,7 +125,220 @@ function installmentStatusFor(paid: number, due: number) {
   return paid >= due ? "paid" : paid > 0 ? "partially_paid" : "pending";
 }
 
-type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+/** Columns every row of one "receive payment" shares. */
+type SharedColumns = Pick<
+  Prisma.PaymentUncheckedCreateInput,
+  "paymentDate" | "paymentChannel" | "slipImageUrl" | "notes" | "recordedByUserId" | "batchId"
+>;
+
+const TRANSACTION = {
+  // Lump-sum payoff (โปะปิดสัญญา) allocates across every open installment —
+  // dozens of sequential writes to a remote DB exceed the 5s default
+  maxWait: 10000,
+  timeout: 60000,
+};
+
+export async function recordPayment(
+  input: CreatePaymentInput,
+  userId: string
+): Promise<{ data: Payment; warnings?: string[] }> {
+  if (input.payment_channel === "bank_transfer" && !input.slip_image) {
+    throw httpError(400, "รับชำระแบบโอนธนาคารต้องแนบรูปสลิป");
+  }
+
+  const shared: SharedColumns = {
+    paymentDate: new Date(input.payment_date),
+    paymentChannel: input.payment_channel ?? "cash",
+    slipImageUrl: input.slip_image,
+    notes: input.notes,
+    recordedByUserId: userId,
+    batchId: crypto.randomUUID(),
+  };
+
+  if (input.sale_id && !input.contract_id && !input.installment_id) {
+    return recordSalePayment(input.sale_id, input, shared);
+  }
+
+  let contractId = input.contract_id;
+  if (input.installment_id) {
+    const inst = await prisma.installment.findUnique({ where: { id: input.installment_id } });
+    if (!inst) throw httpError(404, "ไม่พบงวดที่ต้องการชำระ");
+    if (contractId && inst.contractId !== contractId) throw httpError(400, "งวดที่เลือกไม่ใช่งวดของสัญญานี้");
+    contractId = inst.contractId ?? undefined;
+    if (!contractId) return recordLooseInstallmentPayment(inst.id, inst.saleId, input, shared);
+  }
+  if (!contractId) throw httpError(400, "กรุณาเลือกงวด สัญญา หรือรายการขายที่รับชำระ");
+  return recordContractPayment(contractId, input, shared);
+}
+
+/** Down payment, finance payout, commission, add-on or cash price: one item of the sale. */
+async function recordSalePayment(saleId: string, input: CreatePaymentInput, shared: SharedColumns) {
+  const { purpose } = input;
+  if (!purpose) throw httpError(400, "กรุณาเลือกรายการที่รับชำระ");
+  if (purpose === "addon" && !input.addon_id) throw httpError(400, "กรุณาเลือกสินค้า/บริการเสริมที่รับชำระ");
+  const addonId = purpose === "addon" ? input.addon_id! : null;
+
+  const payment = await prisma.$transaction(async (tx) => {
+    const [sale] = await lockSales(tx, [saleId]);
+    if (sale!.status === "cancelled") throw httpError(409, "รายการขายนี้ถูกยกเลิกแล้ว");
+
+    const row = (await saleReceivables(tx, saleId)).find((r) => r.purpose === purpose && r.addon_id === addonId);
+    if (!row) throw httpError(400, "รายการขายนี้ไม่มีรายการที่เลือกให้รับชำระ");
+    if (input.amount > row.outstanding) {
+      throw httpError(400, `ยอดเกินกว่าที่ค้างของรายการนี้ (ค้าง ${row.outstanding.toFixed(2)} บาท)`);
+    }
+    return tx.payment.create({ data: { ...shared, saleId, addonId, purpose, amount: input.amount } });
+  }, TRANSACTION);
+  return { data: payment };
+}
+
+/** An installment of an old sale that has no contract. */
+async function recordLooseInstallmentPayment(
+  installmentId: string,
+  saleId: string | null,
+  input: CreatePaymentInput,
+  shared: SharedColumns
+) {
+  if (input.late_fee_amount) throw httpError(400, "ค่าปรับรับได้เฉพาะรายการของสัญญา");
+  const payment = await prisma.$transaction(async (tx) => {
+    if (saleId) {
+      const [sale] = await lockSales(tx, [saleId]);
+      if (sale!.status === "cancelled") throw httpError(409, "รายการขายนี้ถูกยกเลิกแล้ว");
+    }
+    const inst = await tx.installment.findUniqueOrThrow({ where: { id: installmentId } });
+    const outstanding = round2(Number(inst.amountDue) - Number(inst.amountPaid));
+    if (input.amount > outstanding) {
+      throw httpError(400, `รับเงินเกินยอดค้างของงวดนี้ (ค้าง ${Math.max(0, outstanding).toFixed(2)} บาท)`);
+    }
+    const created = await tx.payment.create({
+      data: { ...shared, installmentId, purpose: "installment", amount: input.amount },
+    });
+    await addToInstallment(tx, inst, input.amount);
+    if (saleId) await completeLooseSaleIfSettled(tx, saleId);
+    return created;
+  }, TRANSACTION);
+  return { data: payment };
+}
+
+/** Installments first, oldest due date first; then the late fees, also oldest first. */
+async function recordContractPayment(contractId: string, input: CreatePaymentInput, shared: SharedColumns) {
+  const lateFeeAmount = input.late_fee_amount ?? 0;
+
+  const { payment, overpaid } = await prisma.$transaction(async (tx) => {
+    // Wait for a schedule edit (or another payment) on this contract to finish,
+    // so the amounts read below are the ones that count
+    const contract = await lockContract(tx, contractId);
+    if (!LIVE_CONTRACT_STATUSES.includes(contract.status)) {
+      throw httpError(409, `สัญญานี้${contract.status === "cancelled" ? "ถูกยกเลิก" : "ปิด"}แล้ว รับชำระไม่ได้`);
+    }
+    const created: Payment[] = [];
+
+    if (input.amount > 0) {
+      const open = await tx.installment.findMany({
+        where: { contractId, status: { in: OPEN_INSTALLMENT_STATUSES } },
+        orderBy: [{ dueDate: "asc" }, { installmentNumber: "asc" }],
+      });
+      const owed = open
+        .map((inst) => ({ inst, outstanding: round2(Number(inst.amountDue) - Number(inst.amountPaid)) }))
+        .filter((o) => o.outstanding > 0);
+      if (owed.length === 0) {
+        throw httpError(422, "ทุกงวดมีรายการรับชำระครบแล้ว (รวมที่รออนุมัติ)");
+      }
+      const total = round2(owed.reduce((sum, o) => sum + o.outstanding, 0));
+      if (input.amount > total) {
+        throw httpError(400, `รับเงินเกินยอดค้างทั้งสัญญา (ค้าง ${total.toFixed(2)} บาท)`);
+      }
+
+      // Money math must stay on satang precision — raw float accumulation
+      // leaves the last installment a hair short of "paid"
+      let left = round2(input.amount);
+      for (const { inst, outstanding } of owed) {
+        if (left <= 0) break;
+        const amount = Math.min(left, outstanding);
+        left = round2(left - amount);
+        created.push(
+          await tx.payment.create({
+            data: { ...shared, installmentId: inst.id, contractId, purpose: "installment", amount },
+          })
+        );
+        await addToInstallment(tx, inst, amount);
+      }
+    }
+
+    if (lateFeeAmount > 0) {
+      const { lines, outstanding } = await assessContract(tx, contractId, new Date(input.payment_date));
+      if (lateFeeAmount > outstanding) {
+        throw httpError(400, `ค่าปรับที่ค้าง ณ วันที่ชำระมี ${outstanding.toFixed(2)} บาท รับเกินจากนี้ไม่ได้`);
+      }
+      let left = lateFeeAmount;
+      for (const line of lines) {
+        if (left <= 0) break;
+        const amount = Math.min(left, line.outstanding);
+        if (amount <= 0) continue;
+        left = round2(left - amount);
+        created.push(
+          await tx.payment.create({
+            data: {
+              ...shared,
+              installmentId: line.installment_id,
+              contractId,
+              purpose: "late_fee",
+              isLateFee: true,
+              amount,
+            },
+          })
+        );
+      }
+    }
+
+    // Recording never closes the contract by itself: the rows above wait for approval
+    await completeContractIfSettled(tx, contractId);
+
+    // An installment recorded with an earlier date can shrink a fee that was already paid
+    return { payment: created[0]!, overpaid: (await assessContract(tx, contractId, todayInBangkok())).overpaid };
+  }, TRANSACTION);
+
+  return {
+    data: payment,
+    ...(overpaid > 0 && {
+      warnings: [
+        `รับค่าปรับไว้เกินค่าปรับจริง ${overpaid.toFixed(2)} บาท (ระบบนำไปหักค่าปรับงวดอื่นแล้ว ส่วนที่เหลือต้องคืนลูกค้านอกระบบ)`,
+      ],
+    }),
+  };
+}
+
+async function addToInstallment(
+  tx: Tx,
+  inst: { id: string; amountPaid: unknown; amountDue: unknown },
+  amount: number
+) {
+  const amountPaid = round2(Number(inst.amountPaid) + amount);
+  const status = installmentStatusFor(amountPaid, Number(inst.amountDue));
+  await tx.installment.update({
+    where: { id: inst.id },
+    data: { amountPaid, status, ...(status === "paid" && { paidAt: new Date() }) },
+  });
+}
+
+/** The same rule as completeContractIfSettled, for a sale whose installments have no contract. */
+async function completeLooseSaleIfSettled(tx: Tx, saleId: string) {
+  const installments = { saleId, contractId: null };
+  const openLeft = await tx.installment.count({
+    where: { ...installments, status: { in: OPEN_INSTALLMENT_STATUSES } },
+  });
+  if (openLeft > 0) return;
+  const unapproved = await tx.payment.count({
+    where: { installment: installments, verified: false, rejectedAt: null },
+  });
+  if (unapproved > 0) return;
+  await tx.sale.updateMany({
+    where: { id: saleId, status: { in: ["active", "defaulted"] } },
+    data: { status: "completed" },
+  });
+}
+
+// ─── Approve / reject ─────────────────────────────────────────────────────────
 
 /**
  * Take a rejected payment's amount back off its installment, and reopen the
@@ -398,78 +367,81 @@ async function reverseInstallmentPayment(tx: Tx, installmentId: string, amount: 
   }
 }
 
+const ALREADY_DECIDED = "รายการนี้ถูกอนุมัติหรือปฏิเสธไปแล้ว กรุณารีเฟรช";
+
+const INVOICE_TYPES = {
+  installment: "installment",
+  down_payment: "down_payment",
+  motorcycle: "motorcycle",
+  finance_payout: "motorcycle",
+  commission: "commission",
+  addon: "addon",
+} as const satisfies Record<Exclude<PaymentPurpose, "late_fee">, string>;
+
 export async function verifyPayment(id: string, input: VerifyPaymentInput, userId: string) {
+  const withSales = { include: { contractSales: { include: { sale: true } } } } as const;
   const payment = await prisma.payment.findUnique({
     where: { id },
     include: {
-      installment: {
-        include: {
-          sale: true,
-          contract: {
-            include: {
-              contractSales: {
-                include: {
-                  sale: true,
-                },
-              },
-            },
-          },
-        },
-      },
-      contract: {
-        include: {
-          contractSales: {
-            include: {
-              sale: true,
-            },
-          },
-        },
-      },
+      installment: { include: { sale: true, contract: withSales } },
+      contract: withSales,
       sale: true,
+      taxInvoices: { select: { id: true } },
     },
   });
 
-  if (!payment) {
-    throw Object.assign(new Error("Payment not found"), { statusCode: 404 });
-  }
-  if (payment.rejectedAt) {
-    throw Object.assign(new Error("This payment has already been rejected"), { statusCode: 409 });
-  }
+  if (!payment) throw httpError(404, "ไม่พบรายการรับชำระ");
+  if (payment.rejectedAt) throw httpError(409, "รายการนี้ถูกปฏิเสธไปแล้ว");
+
+  const contractId = payment.contractId ?? payment.installment?.contractId ?? null;
+  const saleId = contractId ? null : (payment.saleId ?? payment.installment?.saleId ?? null);
+  /** Must be the transaction's first statement: every balance read after it is current. */
+  const lockOwner = async (tx: Tx) => ({
+    contract: contractId ? await lockContract(tx, contractId) : null,
+    sale: saleId ? (await lockSales(tx, [saleId]))[0]! : null,
+  });
+  /** Close what this decision settled. */
+  const completeIfSettled = async (tx: Tx) => {
+    if (contractId) await completeContractIfSettled(tx, contractId);
+    else if (saleId && payment.installmentId) await completeLooseSaleIfSettled(tx, saleId);
+  };
 
   // ── Reject ────────────────────────────────────────────────────────────────
   if (!input.verified) {
     if (payment.verified) {
-      throw Object.assign(
-        new Error("This payment is already approved and its tax invoice issued; it cannot be rejected"),
-        { statusCode: 409 }
+      throw httpError(
+        409,
+        `รายการนี้อนุมัติแล้ว ปฏิเสธไม่ได้${payment.taxInvoices.length > 0 ? " (ออกใบกำกับภาษีแล้ว)" : ""}`
       );
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      await lockOwner(tx);
       // Claim the payment so a double click cannot reverse the amount twice
       const claimed = await tx.payment.updateMany({
         where: { id, verified: false, rejectedAt: null },
         data: {
           rejectedAt: new Date(),
+          rejectedByUserId: userId,
           ...(input.notes && {
             notes: payment.notes ? `${payment.notes}\n[Rejected] ${input.notes}` : `[Rejected] ${input.notes}`,
           }),
         },
       });
-      if (claimed.count !== 1) {
-        throw Object.assign(new Error("This payment was already approved or rejected"), { statusCode: 409 });
-      }
+      if (claimed.count !== 1) throw httpError(409, ALREADY_DECIDED);
 
       const amount = Number(payment.amount);
       if (payment.isLateFee) {
         // The installment never counted this money; only a contract it closed changes
-        if (payment.contractId) await reopenContract(tx, payment.contractId);
+        if (contractId) await reopenContract(tx, contractId);
       } else if (payment.installmentId && amount > 0) {
         await reverseInstallmentPayment(tx, payment.installmentId, amount);
       }
+      // A slip without an amount can be all that kept a paid-up contract open
+      await completeIfSettled(tx);
 
       return tx.payment.findUniqueOrThrow({ where: { id } });
-    });
+    }, TRANSACTION);
 
     return { data: result };
   }
@@ -477,42 +449,26 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
   // ── Approve ───────────────────────────────────────────────────────────────
   if (payment.verified) {
     // Already approved: don't issue a second tax invoice or receipt
-    return { data: payment };
+    const { taxInvoices: _, ...row } = payment;
+    return { data: row };
   }
 
   // Slips that arrive through LINE are saved with amount 0 — staff enter the
   // real amount when they approve, and only then is it applied to the installment
   const needsAmount = Number(payment.amount) === 0;
-  if (needsAmount && !input.amount) {
-    throw Object.assign(
-      new Error("Enter the slip amount before approving this payment"),
-      { statusCode: 400 }
-    );
-  }
-  if (needsAmount && !payment.installmentId) {
-    throw Object.assign(
-      new Error("This payment is not linked to an installment"),
-      { statusCode: 422 }
-    );
-  }
+  if (needsAmount && !input.amount) throw httpError(400, "กรุณากรอกยอดเงินตามสลิปก่อนอนุมัติ");
+  if (needsAmount && !payment.installmentId) throw httpError(422, "รายการนี้ไม่ได้ผูกกับงวดชำระ อนุมัติไม่ได้");
 
   const result = await prisma.$transaction(async (tx) => {
-    let finalAmount = Number(payment.amount);
-
-    if (needsAmount) {
-      finalAmount = round2(input.amount!);
-      const inst = await tx.installment.findUniqueOrThrow({ where: { id: payment.installmentId! } });
-      const outstanding = round2(Number(inst.amountDue) - Number(inst.amountPaid));
-      if (finalAmount > outstanding) {
-        throw Object.assign(
-          new Error(
-            `The amount is more than this installment's outstanding balance (${outstanding.toFixed(2)}). Record the extra as a new payment instead.`
-          ),
-          { statusCode: 400 }
-        );
-      }
+    const locked = await lockOwner(tx);
+    if (locked.contract?.status === "cancelled") {
+      throw httpError(409, "สัญญานี้ถูกยกเลิกแล้ว อนุมัติไม่ได้ กรุณากดปฏิเสธรายการนี้");
+    }
+    if (locked.sale?.status === "cancelled") {
+      throw httpError(409, "รายการขายนี้ถูกยกเลิกแล้ว อนุมัติไม่ได้");
     }
 
+    const finalAmount = needsAmount ? input.amount! : Number(payment.amount);
     const claimed = await tx.payment.updateMany({
       where: { id, verified: false, rejectedAt: null },
       data: {
@@ -521,91 +477,58 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
         ...(needsAmount && { amount: finalAmount }),
       },
     });
-    if (claimed.count !== 1) {
-      throw Object.assign(new Error("This payment was already approved or rejected"), { statusCode: 409 });
-    }
+    if (claimed.count !== 1) throw httpError(409, ALREADY_DECIDED);
 
     if (needsAmount) {
       const inst = await tx.installment.findUniqueOrThrow({ where: { id: payment.installmentId! } });
-      const newPaid = round2(Number(inst.amountPaid) + finalAmount);
-      const status = installmentStatusFor(newPaid, Number(inst.amountDue));
-      await tx.installment.update({
-        where: { id: inst.id },
-        data: { amountPaid: newPaid, status, ...(status === "paid" && { paidAt: new Date() }) },
-      });
-      if (inst.contractId) {
-        await completeContractIfSettled(tx, inst.contractId);
+      const outstanding = round2(Number(inst.amountDue) - Number(inst.amountPaid));
+      if (outstanding <= 0) {
+        throw httpError(400, "งวดนี้ไม่มียอดค้างแล้ว กรุณาปฏิเสธสลิปนี้ แล้วบันทึกเป็นรายการใหม่");
       }
+      if (finalAmount > outstanding) {
+        const max = outstanding.toFixed(2);
+        throw httpError(
+          400,
+          `ยอดสลิปมากกว่ายอดค้างของงวดนี้ (${max} บาท) ให้อนุมัติ ${max} แล้วบันทึกส่วนที่เหลือเป็นรายการใหม่`
+        );
+      }
+      await addToInstallment(tx, inst, finalAmount);
     }
+    await completeIfSettled(tx);
 
     const updated = await tx.payment.findUniqueOrThrow({ where: { id } });
 
+    const sale =
+      payment.sale ??
+      payment.installment?.sale ??
+      (payment.contract ?? payment.installment?.contract)?.contractSales[0]?.sale ??
+      null;
+    const purpose = effectivePurpose(payment, sale);
+
     // A late fee is a penalty, not part of the price: no tax invoice for it
-    if (payment.isLateFee) return updated;
+    if (purpose === "late_fee") return updated;
 
-    // Determine invoice type
-    let invoiceType: "motorcycle" | "commission" | "installment" | "addon" | "down_payment" = "installment";
-    let sale = payment.sale || payment.installment?.sale;
-    if (!sale) {
-      const contract = payment.contract || payment.installment?.contract;
-      if (contract && contract.contractSales && contract.contractSales.length > 0) {
-        sale = contract.contractSales[0].sale;
-      }
-    }
+    // The finance company pays the payout and the commission; everything else the buyer
+    const customerId = !sale
+      ? payment.contract?.customerId ?? payment.installment?.contract?.customerId
+      : sale.paymentMethod === "finance_company" && (purpose === "finance_payout" || purpose === "commission")
+        ? sale.invoiceCustomerId || sale.customerId
+        : sale.buyerCustomerId || sale.customerId;
+    if (!customerId) throw httpError(422, "ไม่พบลูกค้าสำหรับออกใบกำกับภาษี");
 
-    if (payment.addonId) {
-      invoiceType = "addon";
-    } else if (payment.saleId) {
-      if (sale?.paymentMethod === "finance_company") {
-        if (sale.commissionAmount && Number(payment.amount) === Number(sale.commissionAmount)) {
-          invoiceType = "commission";
-        } else if (sale.downPayment && Number(payment.amount) === Number(sale.downPayment)) {
-          invoiceType = "down_payment";
-        } else {
-          invoiceType = "motorcycle";
-        }
-      } else if (sale?.paymentMethod === "installment") {
-        invoiceType = "down_payment";
-      } else if (sale?.paymentMethod === "cash") {
-        invoiceType = "motorcycle";
-      }
-    }
-
-    // Resolve correct customer ID for the tax invoice
-    let customerId = payment.contract?.customerId || payment.installment?.sale?.customerId || payment.sale?.customerId;
-    if (!customerId && sale) {
-      customerId = sale.buyerCustomerId || sale.customerId;
-    }
-    
-    if (sale) {
-      if (sale.paymentMethod === "finance_company") {
-        if (invoiceType === "down_payment" || invoiceType === "addon") {
-          // Down payment and addons are paid by the actual buyer customer
-          customerId = sale.buyerCustomerId || sale.customerId;
-        } else {
-          // Motorcycle payout and commission are paid by the finance company
-          customerId = sale.invoiceCustomerId || sale.customerId;
-        }
-      } else {
-        // Cash and installment: invoices are paid by the buyer customer
-        customerId = sale.buyerCustomerId || sale.customerId;
-      }
-    }
-
-    if (!customerId) {
-      throw new Error("Could not resolve customer for tax invoice");
-    }
-
+    // The invoice row refers to the sale, which takes a lock on it. Take it now:
+    // nothing may be waited for while holding the invoice-number lock
+    if (sale) await tx.$queryRaw`SELECT id FROM sales WHERE id = ${sale.id} FOR SHARE`;
     await createTaxInvoice(tx, {
       saleId: sale?.id ?? null,
       paymentId: payment.id,
       customerId,
-      type: invoiceType,
+      type: INVOICE_TYPES[purpose],
       totalAmount: finalAmount,
     });
 
     return updated;
-  });
+  }, TRANSACTION);
 
   // The confirmation is worded as a tax invoice, so it doesn't fit a late fee
   if (payment.isLateFee) return { data: result };
@@ -626,27 +549,25 @@ export async function getPaymentDetail(id: string) {
       installment: {
         include: { sale: { include: { customer: true } } },
       },
-      contract: {
-        select: {
-          id: true,
-          contractNumber: true,
-          customer: { select: { id: true, name: true } },
-        },
-      },
-      verifiedBy: { select: { id: true, name: true } },
+      contract: { select: { id: true, contractNumber: true, customer: person } },
+      sale: saleSummary,
+      addon: person,
+      recordedBy: person,
+      verifiedBy: person,
+      rejectedBy: person,
     },
   });
 
-  if (!payment) {
-    throw Object.assign(new Error("Payment not found"), { statusCode: 404 });
-  }
+  if (!payment) throw httpError(404, "ไม่พบรายการรับชำระ");
 
   return { data: payment };
 }
 
+// ─── LINE slips ───────────────────────────────────────────────────────────────
+
 /**
  * Auto-create a payment record from a LINE image message.
- * Finds the customer by lineId, then associates with their oldest pending installment.
+ * Finds the customer by lineId, then associates with their oldest open installment.
  */
 export async function createLinePayment(options: {
   lineUserId: string;
@@ -655,51 +576,43 @@ export async function createLinePayment(options: {
 }) {
   const { lineUserId, lineMessageId, slipImageUrl } = options;
 
-  const customer = await prisma.customer.findFirst({
-    where: { lineId: lineUserId },
-  });
+  const sender = await prisma.customer.findFirst({ where: { lineId: lineUserId }, select: { id: true } });
+  if (!sender) return { result: "unknown_sender" as const };
 
-  if (!customer) {
-    return null;
-  }
+  return prisma.$transaction(async (tx) => {
+    const customer = await lockCustomer(tx, sender.id);
 
-  // LINE may redeliver the same event — don't create a second payment for it
-  const existing = await prisma.payment.findFirst({ where: { lineMessageId } });
-  if (existing) {
-    return null;
-  }
+    // LINE may redeliver the same event, also while the first is still being
+    // handled — don't create a second payment for it
+    const existing = await tx.payment.findFirst({ where: { lineMessageId }, select: { id: true } });
+    if (existing) return { result: "duplicate" as const };
 
-  // Find the oldest open installment for this customer. Installments now hang off
-  // contracts (sale_id is null there), so look through both links, and skip
-  // contracts / sales that are no longer active.
-  const installment = await prisma.installment.findFirst({
-    where: {
-      status: { in: ["pending", "overdue", "partially_paid"] },
-      OR: [
-        { contract: { customerId: customer.id, status: "active" } },
-        { contractId: null, sale: { customerId: customer.id, status: "active" } },
-      ],
-    },
-    orderBy: { dueDate: "asc" },
-  });
+    const installment = await tx.installment.findFirst({
+      where: {
+        status: { in: OPEN_INSTALLMENT_STATUSES },
+        OR: [
+          { contract: { customerId: customer.id, status: { in: LIVE_CONTRACT_STATUSES } } },
+          { contractId: null, sale: { customerId: customer.id, status: { in: ["active", "defaulted"] } } },
+        ],
+      },
+      orderBy: [{ dueDate: "asc" }, { installmentNumber: "asc" }],
+    });
+    if (!installment) return { result: "no_installment" as const, customer };
 
-  if (!installment) {
-    return null;
-  }
-
-  const payment = await prisma.payment.create({
-    data: {
-      installmentId: installment.id,
-      contractId: installment.contractId,
-      amount: 0,
-      paymentDate: new Date(),
-      paymentChannel: "line",
-      slipImageUrl: slipImageUrl ?? null,
-      lineMessageId,
-      verified: false,
-      notes: "Auto-created from LINE message. Amount pending staff verification.",
-    },
-  });
-
-  return { data: payment, customer, installment };
+    const payment = await tx.payment.create({
+      data: {
+        installmentId: installment.id,
+        contractId: installment.contractId,
+        purpose: "installment",
+        amount: 0,
+        paymentDate: todayInBangkok(),
+        paymentChannel: "line",
+        slipImageUrl: slipImageUrl ?? null,
+        lineMessageId,
+        verified: false,
+        notes: "สลิปส่งมาทาง LINE รอกรอกยอดเงินตามสลิป",
+      },
+    });
+    return { result: "created" as const, payment, customer, installment };
+  }, TRANSACTION);
 }

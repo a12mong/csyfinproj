@@ -1,57 +1,53 @@
+import type { Prisma } from "@prisma/client";
+import { todayInBangkok } from "../../lib/dates.js";
+import { httpError, parsePaging } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
+import { LIVE_CONTRACT_STATUSES, OPEN_INSTALLMENT_STATUSES } from "../../lib/sale-receivables.js";
+import type { ListInstallmentsQuery } from "./installments.schemas.js";
 
-export async function listInstallments(options: {
-  sale_id?: string;
-  contract_id?: string;
-  status?: string;
-  overdue?: boolean;
-  open?: boolean;
-  page?: number;
-  limit?: number;
-}) {
-  const page = options.page || 1;
-  const limit = Math.min(options.limit || 10, 100);
-  const skip = (page - 1) * limit;
+// Installments of a cancelled or closed contract are nobody's debt
+const collectable: Prisma.InstallmentWhereInput = {
+  status: { in: OPEN_INSTALLMENT_STATUSES },
+  OR: [
+    { contract: { status: { in: LIVE_CONTRACT_STATUSES } } },
+    { contractId: null, OR: [{ saleId: null }, { sale: { status: { in: ["active", "defaulted"] } } }] },
+  ],
+};
 
-  const where: Record<string, unknown> = {};
+const contractSummary = {
+  select: {
+    id: true,
+    contractNumber: true,
+    status: true,
+    customer: { select: { id: true, name: true, phone: true } },
+    contractSales: {
+      select: {
+        sale: { select: { motorcycle: { select: { brand: true, model: true, color: true, chassisNumber: true } } } },
+      },
+    },
+  },
+} as const;
 
-  if (options.sale_id) {
-    where.saleId = options.sale_id;
-  }
+export async function listInstallments(query: ListInstallmentsQuery) {
+  const { page, limit, skip } = parsePaging(query, 10);
 
-  if (options.contract_id) {
-    where.contractId = options.contract_id;
-  }
-
-  if (options.overdue) {
-    // Filter for installments past their due date that have not been fully paid
-    where.dueDate = { lt: new Date() };
-    where.status = { notIn: ["paid"] };
-  } else if (options.open) {
-    // Any installment still carrying a balance (incl. partially paid)
-    where.status = { in: ["pending", "partially_paid", "overdue"] };
-  } else if (options.status) {
-    where.status = options.status;
-  }
+  const where: Prisma.InstallmentWhereInput = {
+    ...(query.sale_id && { saleId: query.sale_id }),
+    ...(query.contract_id && { contractId: query.contract_id }),
+    ...(query.overdue
+      ? { ...collectable, dueDate: { lt: todayInBangkok() } }
+      : query.open
+        ? collectable
+        : query.status && { status: query.status }),
+  };
 
   const [data, total] = await Promise.all([
     prisma.installment.findMany({
       where,
       skip,
       take: limit,
-      include: {
-        sale: {
-          include: { customer: true },
-        },
-        contract: {
-          select: {
-            id: true,
-            contractNumber: true,
-            customer: { select: { id: true, name: true, phone: true } },
-          },
-        },
-      },
-      orderBy: { dueDate: "asc" },
+      include: { sale: { include: { customer: true } }, contract: contractSummary },
+      orderBy: [{ dueDate: "asc" }, { installmentNumber: "asc" }, { id: "asc" }],
     }),
     prisma.installment.count({ where }),
   ]);
@@ -63,7 +59,8 @@ export async function getInstallmentDetail(id: string) {
   const installment = await prisma.installment.findUnique({
     where: { id },
     include: {
-      payments: { orderBy: { paymentDate: "asc" } },
+      payments: { orderBy: [{ paymentDate: "asc" }, { id: "asc" }] },
+      contract: contractSummary,
       sale: {
         include: {
           customer: true,
@@ -74,7 +71,7 @@ export async function getInstallmentDetail(id: string) {
   });
 
   if (!installment) {
-    throw Object.assign(new Error("Installment not found"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบงวดชำระ");
   }
 
   return { data: installment };
