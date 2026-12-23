@@ -8,6 +8,8 @@ export interface AuthPayload {
   role: "admin" | "staff" | "viewer";
   /** Assigned Role row (role tree). Filled from the DB by requireAuth. */
   roleId?: string | null;
+  /** users.token_version when the token was made; a token without it counts as 0 */
+  tv?: number;
 }
 
 declare global {
@@ -27,6 +29,10 @@ const JWT_SECRET = (() => {
   return secret;
 })();
 
+const SESSION_EXPIRED = "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่";
+const FORBIDDEN = "ไม่มีสิทธิ์ทำรายการนี้";
+const INTERNAL_ERROR = "เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่";
+
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
   // Accept token from Authorization header (API clients) or HttpOnly cookie (web app)
@@ -35,18 +41,18 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     : (req.cookies as Record<string, string | undefined>)?.token;
 
   if (!token) {
-    res.status(401).json({ error: "Missing or invalid authorization header" });
+    res.status(401).json({ error: "กรุณาเข้าสู่ระบบ" });
     return;
   }
   let payload: AuthPayload;
   try {
     payload = jwt.verify(token, JWT_SECRET) as AuthPayload;
   } catch {
-    res.status(401).json({ error: "Invalid or expired token" });
+    res.status(401).json({ error: SESSION_EXPIRED });
     return;
   }
   if (!payload || typeof payload.sub !== "string") {
-    res.status(401).json({ error: "Invalid or expired token" });
+    res.status(401).json({ error: SESSION_EXPIRED });
     return;
   }
 
@@ -55,29 +61,34 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   // can live for 8h). requireRole / requirePermission read req.user.role.
   prisma.user.findUnique({
     where: { id: payload.sub },
-    select: { active: true, role: true, roleId: true },
+    select: { active: true, role: true, roleId: true, tokenVersion: true },
   })
     .then((user) => {
       if (!user || !user.active) {
-        res.status(401).json({ error: "Account is inactive or no longer exists" });
+        res.status(401).json({ error: "บัญชีนี้ถูกปิดใช้งานหรือไม่มีอยู่แล้ว" });
+        return;
+      }
+      // Raised when the password is reset or changed: sessions opened before end
+      if ((payload.tv ?? 0) !== user.tokenVersion) {
+        res.status(401).json({ error: SESSION_EXPIRED });
         return;
       }
       req.user = { ...payload, role: user.role, roleId: user.roleId };
       next();
     })
     .catch(() => {
-      res.status(500).json({ error: "Internal server error" });
+      res.status(500).json({ error: INTERNAL_ERROR });
     });
 }
 
 export function requireRole(...roles: Array<"admin" | "staff" | "viewer">) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user) {
-      res.status(401).json({ error: "Unauthorized" });
+      res.status(401).json({ error: "กรุณาเข้าสู่ระบบ" });
       return;
     }
     if (!roles.includes(req.user.role)) {
-      res.status(403).json({ error: "Forbidden: insufficient role" });
+      res.status(403).json({ error: FORBIDDEN });
       return;
     }
     next();
@@ -117,29 +128,42 @@ export async function resolveUserPermissions(
   return legacyEnumPermissions(enumRole);
 }
 
+/** A role-tree permission, e.g. "payments.view" */
+export type PermissionKey = `${PermissionPage}.${string}`;
+
+/** Whether the signed-in user has the permission. False when nobody is signed in. */
+export async function userCan(req: Request, key: PermissionKey): Promise<boolean> {
+  if (!req.user) return false;
+  const perms = await resolveUserPermissions(req.user.sub, req.user.role);
+  return perms[key] === true;
+}
+
 /**
- * Middleware that checks a role-tree permission ("<page>.<action>").
+ * Middleware that lets a user through who has at least one of the permissions.
  * Must be used AFTER requireAuth.
  */
-export function requirePermission(page: PermissionPage, action: string) {
+export function requireAnyPermission(...keys: PermissionKey[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user) {
-      res.status(401).json({ error: "Unauthorized" });
+      res.status(401).json({ error: "กรุณาเข้าสู่ระบบ" });
       return;
     }
 
     resolveUserPermissions(req.user.sub, req.user.role)
       .then((perms) => {
-        if (!perms[`${page}.${action}`]) {
-          res
-            .status(403)
-            .json({ error: `ไม่มีสิทธิ์ ${action} ในหน้า ${page} (Forbidden)` });
+        if (!keys.some((key) => perms[key])) {
+          res.status(403).json({ error: `${FORBIDDEN} (${keys.join(", ")})` });
           return;
         }
         next();
       })
       .catch(() => {
-        res.status(500).json({ error: "Internal server error" });
+        res.status(500).json({ error: INTERNAL_ERROR });
       });
   };
+}
+
+/** Middleware that checks one role-tree permission. Must be used AFTER requireAuth. */
+export function requirePermission(page: PermissionPage, action: string) {
+  return requireAnyPermission(`${page}.${action}`);
 }
