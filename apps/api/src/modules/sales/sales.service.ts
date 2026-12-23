@@ -381,7 +381,9 @@ export async function getSaleDetail(id: string) {
   let resolvedInstallments = sale.installments;
   let linkedContract = null;
   if (sale.contractSales && sale.contractSales.length > 0) {
-    const firstContractSale = sale.contractSales[0];
+    // A cancelled contract may have been replaced: show the live one
+    const firstContractSale =
+      sale.contractSales.find((cs) => cs.contract?.status !== "cancelled") ?? sale.contractSales[0];
     if (firstContractSale.contract) {
       linkedContract = firstContractSale.contract;
       if (resolvedInstallments.length === 0 && linkedContract.installments) {
@@ -414,6 +416,10 @@ export async function getSaleDetail(id: string) {
         id: linkedContract.id,
         contractNumber: linkedContract.contractNumber,
         status: linkedContract.status,
+        interestMethod: linkedContract.interestMethod,
+        interestRate: linkedContract.interestRate,
+        numInstallments: linkedContract.numInstallments,
+        totalAmount: linkedContract.totalAmount,
       } : null,
       addons: sale.saleAddons.map((sa) => ({
         ...sa.addon,

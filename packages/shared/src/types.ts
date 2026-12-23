@@ -183,6 +183,39 @@ export interface PaginatedResponse<T> {
 
 // ─── Contract types ───────────────────────────────────────────────────────────
 
+export type InterestMethod = "flat_monthly" | "declining_balance";
+
+export interface ScheduleRow {
+  installmentNumber: number;
+  dueDate: string;
+  amountDue: number;
+  principalPortion: number;
+  interestPortion: number;
+  remainingBalance: number;
+}
+
+export interface Schedule {
+  monthlyAmount: number;
+  totalInterest: number;
+  totalAmount: number;
+  rows: ScheduleRow[];
+}
+
+/** Response of GET /contracts/:id/schedule/preview */
+export interface ScheduleEditPreview {
+  lockReason: string | null;
+  problems: string[];
+  limits: {
+    minMonthlyAmount: number;
+    standardMonthlyAmount: number;
+    maxMonthlyAmount: number;
+    maxInstallments: number;
+    minFirstDueDate: string;
+    maxFirstDueDate: string;
+  };
+  schedule: Schedule | null;
+}
+
 export interface Contract {
   id: string;
   contractNumber: string;
@@ -191,7 +224,11 @@ export interface Contract {
   totalInterest: number;
   totalAmount: number;
   numInstallments: number;
+  interestMethod: InterestMethod;
+  /** % per month for flat_monthly, % per year for declining_balance */
   interestRate: number;
+  /** Monthly amount rounded up to a multiple of this many baht; 0 = satang */
+  installmentRounding: number;
   startDate: string;
   financialInstitutionId?: string | null;
   status: "active" | "completed" | "defaulted" | "cancelled";
@@ -256,4 +293,6 @@ export interface ContractDetail extends Contract {
   installments: ContractInstallment[];
   payments: ContractPayment[];
   contractParties: ContractParty[];
+  /** Why the schedule can no longer be edited; null while it still can */
+  scheduleLockReason?: string | null;
 }

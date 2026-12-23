@@ -1,6 +1,18 @@
 import { prisma } from "../../lib/prisma.js";
-import type { CreateContractInput, UpdateContractInput, ListContractsQuery } from "./contracts.schemas.js";
+import type {
+  CreateContractInput,
+  UpdateContractInput,
+  ListContractsQuery,
+  PreviewScheduleInput,
+} from "./contracts.schemas.js";
 import { Prisma } from "@prisma/client";
+import {
+  buildSchedule,
+  DEFAULT_ROUNDING,
+  type RoundingStep,
+  type Schedule,
+} from "./installment-schedule.js";
+import { scheduleLockReason, termsOf } from "./schedule-edit.service.js";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Db = typeof prisma | Tx;
@@ -28,35 +40,6 @@ async function generateContractNumber(db: Db = prisma): Promise<string> {
   }
 
   return `${prefix}${String(sequence).padStart(3, "0")}`;
-}
-
-/**
- * Compute total interest using the declining balance EMI formula to get exact totals
- * that match the per-installment schedule generation.
- */
-function computeEmiTotals(
-  principal: number,
-  annualRate: number,
-  numInstallments: number
-): { totalInterest: number; totalAmount: number } {
-  const round2 = (n: number) => Math.round(n * 100) / 100;
-  if (annualRate === 0) {
-    return { totalInterest: 0, totalAmount: principal };
-  }
-  const r = annualRate / 12 / 100;
-  const factor = Math.pow(1 + r, numInstallments);
-  const emi = round2((principal * r * factor) / (factor - 1));
-  // Accumulate the interest portion of each installment, mirroring
-  // generateInstallmentSchedule so header totals always match the schedule
-  let totalInterest = 0;
-  let remaining = principal;
-  for (let i = 1; i <= numInstallments; i++) {
-    const interest = round2(remaining * r);
-    const principalPart = i === numInstallments ? round2(remaining) : round2(emi - interest);
-    totalInterest = round2(totalInterest + interest);
-    remaining = round2(remaining - principalPart);
-  }
-  return { totalInterest, totalAmount: round2(principal + totalInterest) };
 }
 
 export async function createContract(input: CreateContractInput, userId: string) {
@@ -125,11 +108,15 @@ export async function createContract(input: CreateContractInput, userId: string)
     );
   }
 
-  const { totalInterest, totalAmount } = computeEmiTotals(
-    resolvedPrincipal,
-    input.interest_rate,
-    input.num_installments
-  );
+  const roundTo = input.installment_rounding ?? DEFAULT_ROUNDING[input.interest_method];
+  const schedule = buildSchedule({
+    method: input.interest_method,
+    principal: resolvedPrincipal,
+    rate: input.interest_rate,
+    numInstallments: input.num_installments,
+    roundTo,
+    startDate: new Date(input.start_date),
+  });
 
   // Installment sales use the 2-party workflow: CSY + customer
   const installmentSale = linkedSales.find(
@@ -142,7 +129,7 @@ export async function createContract(input: CreateContractInput, userId: string)
   for (let attempt = 1; ; attempt++) {
     try {
       return await prisma.$transaction(
-        (tx) => writeContract(tx, input, userId, { linkedSales, installmentSale, resolvedPrincipal, totalInterest, totalAmount }),
+        (tx) => writeContract(tx, input, userId, { linkedSales, installmentSale, resolvedPrincipal, roundTo, schedule }),
         { maxWait: 10000, timeout: 60000 }
       );
     } catch (err) {
@@ -175,11 +162,11 @@ async function writeContract(
       invoiceCustomer: { name: string; type: string } | null;
     };
     resolvedPrincipal: number;
-    totalInterest: number;
-    totalAmount: number;
+    roundTo: RoundingStep;
+    schedule: Schedule;
   }
 ) {
-  const { linkedSales, installmentSale, resolvedPrincipal, totalInterest, totalAmount } = ctx;
+  const { linkedSales, installmentSale, resolvedPrincipal, roundTo, schedule } = ctx;
   const contractNumber = await generateContractNumber(tx);
 
   const contract = await tx.contract.create({
@@ -187,10 +174,12 @@ async function writeContract(
       contractNumber,
       customerId: input.customer_id,
       totalPrincipal: resolvedPrincipal,
-      totalInterest,
-      totalAmount,
+      totalInterest: schedule.totalInterest,
+      totalAmount: schedule.totalAmount,
       numInstallments: input.num_installments,
+      interestMethod: input.interest_method,
       interestRate: input.interest_rate,
+      installmentRounding: roundTo,
       startDate: new Date(input.start_date),
       status: "active",
       notes: input.notes ?? null,
@@ -251,13 +240,7 @@ async function writeContract(
   // Generate installment schedule on contract creation
   let installments: object[] = [];
   if (input.generate_installments) {
-    installments = await generateInstallmentSchedule(tx, contract.id, {
-      principal: resolvedPrincipal,
-      annualRate: input.interest_rate,
-      numInstallments: input.num_installments,
-      startDate: new Date(input.start_date),
-      saleId: installmentSale?.id,
-    });
+    installments = await insertSchedule(tx, contract.id, schedule, installmentSale?.id);
   }
 
   const result = await tx.contract.findUnique({
@@ -273,107 +256,30 @@ async function writeContract(
   return { data: { ...result, installments } };
 }
 
-/**
- * Due date for installment `n` (1-based): the same day of the month as the
- * start date, n months later — clamped to the last day of shorter months, so a
- * contract starting on Jan 31 is due Feb 28/29, Mar 31, Apr 30, ...
- * Dates are date-only (@db.Date), so work in UTC to avoid timezone shifts.
- */
-export function dueDateFor(startDate: Date, n: number): Date {
-  const y = startDate.getUTCFullYear();
-  const m = startDate.getUTCMonth() + n;
-  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(y, m, Math.min(startDate.getUTCDate(), lastDay)));
+async function insertSchedule(db: Db, contractId: string, schedule: Schedule, saleId?: string) {
+  const installments = [];
+  for (const row of schedule.rows) {
+    installments.push(
+      await db.installment.create({
+        data: { contractId, saleId: saleId ?? null, ...row, status: "pending" },
+      })
+    );
+  }
+  return installments;
 }
 
-/**
- * Generate installment schedule using Declining Balance (Reducing Balance) method.
- *
- * EMI = P × r × (1+r)^n / ((1+r)^n - 1)
- * where r = annualRate / 12 / 100, n = numInstallments, P = principal
- *
- * Per period:
- *   interest_portion   = remaining_balance × r
- *   principal_portion  = EMI - interest_portion
- *   remaining_balance -= principal_portion
- *
- * Special case: 0% interest → equal principal split.
- */
-async function generateInstallmentSchedule(
-  db: Db,
-  contractId: string,
-  options: {
-    principal: number;
-    annualRate: number;
-    numInstallments: number;
-    startDate: Date;
-    saleId?: string;
-  }
-) {
-  const { principal, annualRate, numInstallments, startDate } = options;
-
-  const round2 = (n: number) => Math.round(n * 100) / 100;
-
-  let emiAmount: number;
-  let schedule: Array<{ principal: number; interest: number; balance: number }>;
-
-  if (annualRate === 0) {
-    // Zero-interest: equal principal per period
-    const basePrincipal = round2(principal / numInstallments);
-    schedule = [];
-    let remaining = principal;
-    for (let i = 1; i <= numInstallments; i++) {
-      const p = i === numInstallments ? round2(remaining) : basePrincipal;
-      remaining = round2(remaining - p);
-      schedule.push({ principal: p, interest: 0, balance: remaining });
-    }
-    emiAmount = basePrincipal;
-  } else {
-    const r = annualRate / 12 / 100;
-    const factor = Math.pow(1 + r, numInstallments);
-    emiAmount = round2((principal * r * factor) / (factor - 1));
-
-    schedule = [];
-    let remaining = principal;
-    for (let i = 1; i <= numInstallments; i++) {
-      const interest = round2(remaining * r);
-      let principalPart = round2(emiAmount - interest);
-      // Last installment: clear any rounding remainder
-      if (i === numInstallments) {
-        principalPart = round2(remaining);
-      }
-      remaining = round2(remaining - principalPart);
-      const emi = i === numInstallments ? round2(principalPart + interest) : emiAmount;
-      schedule.push({ principal: principalPart, interest, balance: remaining });
-      emiAmount = emi; // store for last
-    }
-  }
-
-  const installments = [];
-  for (let i = 0; i < numInstallments; i++) {
-    const dueDate = dueDateFor(startDate, i + 1);
-
-    const item = schedule[i]!;
-    const amountDue = round2(item.principal + item.interest);
-
-    const installment = await db.installment.create({
-      data: {
-        contractId,
-        saleId: options.saleId || null,
-        installmentNumber: i + 1,
-        dueDate,
-        amountDue,
-        principalPortion: item.principal as unknown as Prisma.Decimal,
-        interestPortion: item.interest as unknown as Prisma.Decimal,
-        remainingBalance: item.balance as unknown as Prisma.Decimal,
-        status: "pending",
-      },
-    });
-
-    installments.push(installment);
-  }
-
-  return installments;
+/** The schedule a new contract would get, without saving anything. */
+export function previewSchedule(input: PreviewScheduleInput) {
+  return {
+    data: buildSchedule({
+      method: input.interest_method,
+      principal: input.total_principal,
+      rate: input.interest_rate,
+      numInstallments: input.num_installments,
+      roundTo: input.installment_rounding ?? DEFAULT_ROUNDING[input.interest_method],
+      startDate: new Date(input.start_date),
+    }),
+  };
 }
 
 export async function listContracts(query: ListContractsQuery) {
@@ -467,7 +373,8 @@ export async function getContractDetail(id: string) {
     throw Object.assign(new Error("Contract not found"), { statusCode: 404 });
   }
 
-  return { data: contract };
+  // Why the schedule can no longer be edited; null while it still can
+  return { data: { ...contract, scheduleLockReason: scheduleLockReason(contract) } };
 }
 
 export async function updateContract(id: string, input: UpdateContractInput) {
@@ -556,13 +463,7 @@ export async function generateContractInstallments(id: string) {
 
   const installments = await prisma.$transaction(
     (tx) =>
-      generateInstallmentSchedule(tx, contract.id, {
-        principal: Number(contract.totalPrincipal),
-        annualRate: Number(contract.interestRate),
-        numInstallments: contract.numInstallments,
-        startDate: contract.startDate,
-        saleId: installmentSaleId,
-      }),
+      insertSchedule(tx, contract.id, buildSchedule(termsOf(contract)), installmentSaleId),
     { maxWait: 10000, timeout: 60000 }
   );
 

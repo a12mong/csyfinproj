@@ -145,6 +145,9 @@ export async function recordPayment(input: CreatePaymentInput) {
 
   const result = await prisma.$transaction(async (tx) => {
     if (contractId) {
+      // Wait for a schedule edit (or another payment) on this contract to finish,
+      // so the amounts read below are the ones that count
+      await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${contractId} FOR UPDATE`;
       const openInstallments = await tx.installment.findMany({
         where: {
           contractId,
