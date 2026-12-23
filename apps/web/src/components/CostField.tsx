@@ -1,7 +1,8 @@
 "use client";
 
-import { splitVat } from "@/lib/document-math";
+import { splitVat, vatDiffers } from "@/lib/document-math";
 import { amountText } from "@/lib/receiving";
+import { confirm } from "@/lib/swal";
 
 /** VAT rate for goods typed in by hand; receiving takes it from the supplier's document. */
 const VAT_RATE = 7;
@@ -18,7 +19,10 @@ export interface CostInput {
 
 export const EMPTY_COST: CostInput = { price: "", includesVat: false, vat: "" };
 
-/** A stored cost as typed input: before VAT, with its VAT where known. */
+/**
+ * A stored cost as typed input: before VAT, with its VAT where known. Keep it as
+ * the `initial` of the functions below, to tell what the user changed.
+ */
 export function costInput(costPrice: number | string, costVat?: number | string | null): CostInput {
   return {
     price: String(costPrice),
@@ -27,25 +31,62 @@ export function costInput(costPrice: number | string, costVat?: number | string 
   };
 }
 
-function split(cost: CostInput) {
-  const price = parseFloat(cost.price) || 0;
-  return splitVat(price, VAT_RATE, cost.includesVat, cost.vat.trim() ? parseFloat(cost.vat) || 0 : null);
+const typedNumber = (text: string) => (text.trim() ? Number(text) : null);
+
+/**
+ * Whether the user changed the cost. Forms send, and check, only a changed one:
+ * a stored cost stays as it is, also when its VAT was never recorded.
+ */
+export function costChanged(cost: CostInput, initial: CostInput): boolean {
+  return (
+    cost.includesVat !== initial.includesVat ||
+    typedNumber(cost.price) !== typedNumber(initial.price) ||
+    typedNumber(cost.vat) !== typedNumber(initial.vat)
+  );
+}
+
+function split(cost: CostInput, vat = cost.vat) {
+  return splitVat(typedNumber(cost.price) || 0, VAT_RATE, cost.includesVat, vat.trim() ? Number(vat) || 0 : null);
 }
 
 /** What the API stores: cost before VAT and its VAT. */
 export function costPayload(cost: CostInput) {
   const { beforeVat, vat } = split(cost);
-  return { cost_price: beforeVat, cost_vat: cost.price.trim() ? vat : null };
+  return { cost_price: beforeVat, cost_vat: vat };
 }
 
-/** Error text for a cost that can't be saved, or undefined. */
-export function costError(cost: CostInput, required = false): string | undefined {
-  if (!cost.price.trim() && !required) return undefined;
-  const price = parseFloat(cost.price);
-  if (isNaN(price) || price < 0 || (required && price === 0)) return "กรุณากรอกราคาทุนที่ถูกต้อง";
+/** Error text for a changed cost that can't be saved, or undefined. */
+export function costError(cost: CostInput): string | undefined {
+  const price = typedNumber(cost.price);
+  if (price === null) return "กรุณากรอกราคาทุน (ใส่ 0 ถ้าไม่มีทุน)";
+  if (!Number.isFinite(price) || price < 0) return "กรุณากรอกราคาทุนที่ถูกต้อง";
   const { beforeVat, vat } = split(cost);
-  if (vat < 0 || beforeVat < 0) return "ยอด VAT ไม่ถูกต้อง";
+  if (vat < 0) return "ยอด VAT ไม่ถูกต้อง";
+  if (vat > beforeVat) return "ยอด VAT มากกว่าราคาทุน";
   return undefined;
+}
+
+/** Question to ask before saving typed VAT that is more than rounding away from the calculated one. */
+export function costWarning(cost: CostInput): string | undefined {
+  if (!cost.vat.trim()) return undefined;
+  const typed = split(cost).vat;
+  const calculated = split(cost, "").vat;
+  return vatDiffers(typed, calculated)
+    ? `ยอด VAT ที่กรอก ${amountText(typed)} ต่างจากที่คำนวณ ${amountText(calculated)} บาท ใช้ตามที่กรอกหรือไม่?`
+    : undefined;
+}
+
+/** Ask about unusual VAT. True when there is nothing to ask or the user confirms. */
+export async function confirmCost(cost: CostInput): Promise<boolean> {
+  const warning = costWarning(cost);
+  if (!warning) return true;
+  return confirm({
+    title: "ตรวจสอบยอด VAT",
+    text: warning,
+    confirmText: "ใช้ตามที่กรอก",
+    cancelText: "กลับไปแก้",
+    icon: "warning",
+  });
 }
 
 /** Cost price with a tick for "includes VAT" and a VAT amount that can be corrected. */
@@ -124,7 +165,14 @@ export function CostCells({
   const vat = before === null || costVat == null ? null : Number(costVat);
   return (
     <>
-      <td className={`${cell} text-gray-900`}>{amountText(before)}</td>
+      <td className={`${cell} text-gray-900`}>
+        {/* Added by someone who may not see costs, so nobody gave one yet */}
+        {before === 0 && vat === null ? (
+          <span className="text-xs text-gray-400">ไม่ได้ระบุ</span>
+        ) : (
+          amountText(before)
+        )}
+      </td>
       <td className={`${cell} text-gray-600`}>
         {before !== null && vat === null ? (
           <span className="text-xs text-gray-400">ไม่ได้ระบุ</span>

@@ -88,7 +88,7 @@ describe("Delivery notes", () => {
     expect(stock).toHaveLength(10); // same name, different number: separate items
     expect(stock[0]).toMatchObject({ sku: "TST-00000-00", stockQty: 4 });
     expect(Number(stock[0]!.costPrice)).toBe(29.76);
-    expect(Number(stock[0]!.price)).toBe(37.2);
+    expect(Number(stock[0]!.price)).toBe(39.8); // (29.76 + 2.08 VAT) + 25%
 
     // A second verify must not add the stock twice
     expect((await call("PATCH", `/${created.body.data.id}`, { status: "verified" })).status).toBe(422);
@@ -140,7 +140,9 @@ describe("Delivery notes", () => {
     const { call } = await setup();
     const old = await factories.createAddon({ name: "Part 5", type: "part", stockQty: 6 });
     const lookup = await call("GET", "/lookup?part_numbers=TST-00005-00&part_names=Part%205");
-    expect(lookup.body.data.unnumbered).toEqual([{ id: old.id, name: "Part 5", stock_qty: 6 }]);
+    expect(lookup.body.data.same_name).toEqual([
+      { id: old.id, name: "Part 5", item_type: "part", part_number: null, selling_price: 5000, stock_qty: 6 },
+    ]);
 
     const note = partsNote({ verify_now: true });
     (note.items[5] as any).addon_id = old.id;
@@ -153,10 +155,17 @@ describe("Delivery notes", () => {
 
   it("refuses a total that differs from the paper unless accepted", async () => {
     const { call } = await setup();
-    expect((await call("POST", "", partsNote({ document_total: 1114.5 }))).status).toBe(409);
-    const accepted = await call("POST", "", partsNote({ document_total: 1114.5, accept_total_mismatch: true }));
+    expect((await call("POST", "", partsNote({ document_total: 1110 }))).status).toBe(409);
+    const accepted = await call("POST", "", partsNote({ document_total: 1110, accept_total_mismatch: true }));
     expect(accepted.status).toBe(201);
-    expect(accepted.body.data).toMatchObject({ document_total: 1114.5, grand_total: 1114.5 });
+    expect(accepted.body.data).toMatchObject({ document_total: 1110, grand_total: 1110 });
+  });
+
+  it("puts a satang between the paper's total and the calculated one on the VAT", async () => {
+    const { call } = await setup();
+    const res = await call("POST", "", partsNote({ document_total: 1114.5 }));
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ subtotal: 1041.6, vat_amount: 72.9, grand_total: 1114.5 });
   });
 
   it("keeps the VAT on the paper and gives each stock item its share", async () => {

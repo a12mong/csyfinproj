@@ -1,8 +1,13 @@
+import type { AddonType, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
-import { costUpdate } from "../../lib/cost-vat.js";
+import { assertCostVat, costUpdate } from "../../lib/cost-vat.js";
+import { httpError } from "../../lib/http-error.js";
 import type { CreateAddonInput, UpdateAddonInput } from "./addons.schemas.js";
 
+const TYPES: string[] = ["part", "accessory", "service"] satisfies AddonType[];
+
 export async function createAddon(input: CreateAddonInput) {
+  const type = input.type ?? "service";
   const addon = await prisma.addon.create({
     data: {
       name: input.name,
@@ -10,8 +15,9 @@ export async function createAddon(input: CreateAddonInput) {
       price: input.price,
       costPrice: input.cost_price ?? 0,
       costVat: input.cost_vat ?? null,
-      stockQty: input.stock_qty ?? 0,
-      type: input.type ?? "service",
+      // A service has no stock
+      stockQty: type === "service" ? 0 : (input.stock_qty ?? 0),
+      type,
       sku: input.sku ?? null,
     },
   });
@@ -20,12 +26,13 @@ export async function createAddon(input: CreateAddonInput) {
 }
 
 export async function listAddons(query?: { type?: string; search?: string }) {
-  const where: any = {};
+  const where: Prisma.AddonWhereInput = {};
 
   if (query?.type) {
     const types = query.type.split(",").map((t) => t.trim()).filter(Boolean);
+    if (types.some((t) => !TYPES.includes(t))) throw httpError(400, "ประเภทสินค้าไม่ถูกต้อง");
     if (types.length > 0) {
-      where.type = { in: types };
+      where.type = { in: types as AddonType[] };
     }
   }
 
@@ -39,7 +46,7 @@ export async function listAddons(query?: { type?: string; search?: string }) {
 
   const addons = await prisma.addon.findMany({
     where,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
   });
 
   return { data: addons };
@@ -50,23 +57,42 @@ export async function updateAddon(id: string, input: UpdateAddonInput) {
     where: { id },
   });
 
-  if (!addon) {
-    throw Object.assign(new Error("Addon/Inventory item not found"), { statusCode: 404 });
-  }
+  if (!addon) throw httpError(404, "ไม่พบรายการสินค้า");
+  assertCostVat(input, addon.costPrice.toNumber());
 
-  const updated = await prisma.addon.update({
-    where: { id },
+  // Stock also moves with sales and receiving, so a change must fit what is
+  // there when it is written, not what the user's screen showed
+  const hasStock = (input.type ?? addon.type) !== "service";
+  const delta = hasStock ? input.stock_delta : undefined;
+  const counted = hasStock ? input.stock_qty : undefined;
+
+  const updated = await prisma.addon.updateMany({
+    where: {
+      id,
+      ...(delta !== undefined && delta < 0 && { stockQty: { gte: -delta } }),
+      ...(counted !== undefined && { stockQty: input.expected_stock_qty }),
+    },
     data: {
       ...(input.name !== undefined && { name: input.name }),
       ...(input.description !== undefined && { description: input.description }),
       ...(input.price !== undefined && { price: input.price }),
       ...costUpdate(input),
-      ...(input.stock_qty !== undefined && { stockQty: input.stock_qty }),
+      ...(delta !== undefined && { stockQty: { increment: delta } }),
+      ...(counted !== undefined && { stockQty: counted }),
       ...(input.type !== undefined && { type: input.type }),
-      ...(input.sku !== undefined && { sku: input.sku || null }),
+      ...(input.sku !== undefined && { sku: input.sku }),
       ...(input.active !== undefined && { active: input.active }),
     },
   });
 
-  return { data: updated };
+  const fresh = await prisma.addon.findUniqueOrThrow({ where: { id } });
+  if (updated.count !== 1) {
+    throw httpError(
+      409,
+      delta !== undefined
+        ? `สต็อกไม่พอ (คงเหลือ ${fresh.stockQty})`
+        : `สต็อกเปลี่ยนเป็น ${fresh.stockQty} แล้ว กรุณาตรวจอีกครั้ง`
+    );
+  }
+  return { data: fresh };
 }

@@ -3,7 +3,7 @@
 import { ClipboardEvent, FormEvent, KeyboardEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiFetch, API_BASE_URL } from "@/lib/api";
+import { apiErrorFrom, apiFetch, API_BASE_URL } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
 import { formatDate, formatPrice, toNum, todayLocalISO } from "@/lib/format";
 import {
@@ -14,6 +14,7 @@ import {
   LookupApi,
   PartRow,
   ReadDocumentApi,
+  SameNameItem,
   SupplierDefaultsApi,
   addToDate,
   amountText,
@@ -21,6 +22,7 @@ import {
   isPartFilled,
   makeBike,
   makePart,
+  markupPrice,
   partPrice,
   retailPrice,
   splitFrameEngine,
@@ -152,7 +154,39 @@ function rowsFromNote(note: DeliveryNoteDetailApi): { parts: PartRow[]; bikes: B
   return { parts, bikes };
 }
 
+const NEGATIVE_VAT = "ยอดรวม VAT น้อยกว่าราคาก่อน VAT (VAT ติดลบ) กรุณาตรวจยอดจากเอกสาร";
 const NO_PAPER_TOTALS = { subtotal: "", vat: "", total: "" };
+
+const partLine = (p: PartRow) => ({
+  price: partPrice(p),
+  quantity: Math.max(0, Math.trunc(toNum(p.quantity))),
+});
+const bikeLine = (b: BikeRow) => ({ price: toNum(b.unit_cost), quantity: 1 });
+
+/**
+ * Totals of a saved note that differ from what its lines give, as typed input.
+ * Filling in the others too would hold every later correction against figures
+ * nobody typed.
+ */
+function paperFromNote(note: DeliveryNoteDetailApi, { parts, bikes }: ReturnType<typeof rowsFromNote>) {
+  if (note.document_total == null || note.subtotal == null || note.vat_amount == null || note.grand_total == null) {
+    return NO_PAPER_TOTALS;
+  }
+  const { calculated } = priceDocument({
+    lines: [...bikes.map(bikeLine), ...parts.map(partLine)],
+    vatRate: note.vat_rate ?? 7,
+    includesVat: note.prices_include_vat,
+  });
+  const sameGoods = note.prices_include_vat
+    ? sameMoney(note.grand_total, calculated.total)
+    : sameMoney(note.subtotal, calculated.subtotal);
+  if (!sameGoods) {
+    return { subtotal: text(note.subtotal), vat: text(note.vat_amount), total: text(note.grand_total) };
+  }
+  return sameMoney(note.vat_amount, calculated.vat)
+    ? NO_PAPER_TOTALS
+    : { ...NO_PAPER_TOTALS, vat: text(note.vat_amount) };
+}
 
 const TOTAL_ROWS = [
   { key: "subtotal", check: "document_subtotal", label: "ราคาก่อน VAT" },
@@ -182,17 +216,17 @@ export default function DeliveryNoteForm({ note }: Props) {
   const [parts, setParts] = useState<PartRow[]>(initialRows?.parts.length ? initialRows.parts : [makePart()]);
   const [bikes, setBikes] = useState<BikeRow[]>(initialRows?.bikes.length ? initialRows.bikes : [makeBike()]);
   const [includesVat, setIncludesVat] = useState(note?.prices_include_vat ?? false);
+  /** The user set the tick for this kind of document; a supplier's habit no longer does */
+  const vatTickChosen = useRef(false);
   /** Totals as printed on the paper; empty ones are calculated */
   const [paper, setPaper] = useState(() =>
-    note?.document_total != null
-      ? { subtotal: text(note.subtotal), vat: text(note.vat_amount), total: text(note.grand_total) }
-      : NO_PAPER_TOTALS
+    note && initialRows ? paperFromNote(note, initialRows) : NO_PAPER_TOTALS
   );
   const [newPartPrice, setNewPartPrice] = useState<"markup" | "retail">("markup");
 
   const [suppliers, setSuppliers] = useState<SupplierDefaultsApi[]>([]);
   const [knownBikes, setKnownBikes] = useState<KnownBike[]>([]);
-  const [unnumbered, setUnnumbered] = useState<LookupApi["unnumbered"]>([]);
+  const [sameNames, setSameNames] = useState<SameNameItem[]>([]);
 
   const [reading, setReading] = useState(false);
   const [readInfo, setReadInfo] = useState<string | null>(null);
@@ -206,7 +240,13 @@ export default function DeliveryNoteForm({ note }: Props) {
 
   function applySupplier(name: string, type: DocumentType, list = suppliers) {
     const same = list.filter((s) => s.supplier_name === name);
-    const known = same.find((s) => s.document_type === type) ?? same[0];
+    const ofType = same.find((s) => s.document_type === type);
+    // Whether prices include VAT is a habit of the supplier's documents of this
+    // kind. Prices already typed keep the tick they were typed with.
+    if (!note && !vatTickChosen.current && !parts.some(isPartFilled) && !bikes.some(isBikeFilled)) {
+      setIncludesVat(ofType?.prices_include_vat ?? false);
+    }
+    const known = ofType ?? same[0];
     if (!known) return;
     setHeader((h) => {
       const next = { ...h };
@@ -217,10 +257,6 @@ export default function DeliveryNoteForm({ note }: Props) {
       }
       return next;
     });
-    // Whether prices include VAT is a habit of the supplier's documents
-    if (!parts.some(isPartFilled) && !bikes.some(isBikeFilled) && known.document_type === type) {
-      setIncludesVat(known.prices_include_vat);
-    }
   }
 
   useEffect(() => {
@@ -237,7 +273,7 @@ export default function DeliveryNoteForm({ note }: Props) {
         /* only a convenience */
       });
     // Correcting a note: show what is in stock for the parts it already has
-    if (initialRows) initialRows.parts.forEach((row) => void completePart(row));
+    if (initialRows) initialRows.parts.forEach((row) => void (row.part_number ? completePart(row) : findSameName(row)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -246,6 +282,7 @@ export default function DeliveryNoteForm({ note }: Props) {
     if (note || next === mode) return;
     // Details that belong to the other kind of invoice
     setHeader((h) => ({ ...h, supplier_branch: "", payment_terms: "", carrier: "" }));
+    vatTickChosen.current = false;
     applySupplier(header.supplier_name, next);
   }
 
@@ -281,9 +318,9 @@ export default function DeliveryNoteForm({ note }: Props) {
       ...found.bikes,
       ...prev.filter((p) => !found.bikes.some((b) => b.model_version === p.model_version)),
     ]);
-    setUnnumbered((prev) => [
-      ...found.unnumbered,
-      ...prev.filter((p) => !found.unnumbered.some((u) => u.id === p.id)),
+    setSameNames((prev) => [
+      ...found.same_name,
+      ...prev.filter((p) => !found.same_name.some((u) => u.id === p.id)),
     ]);
   }
 
@@ -301,10 +338,35 @@ export default function DeliveryNoteForm({ note }: Props) {
     }
   }
 
+  function findSameName(row: PartRow) {
+    if (row.description.trim() && !row.known?.in_stock) void lookup({ name: row.description.trim() });
+  }
+
+  /**
+   * Stock items a row could belong to by name. With a part number only one that
+   * has no number yet; without, the API's rule: those without a number first.
+   */
+  function nameMatches(row: PartRow): SameNameItem[] {
+    if (row.known?.in_stock) return [];
+    const name = row.description.trim().toLowerCase();
+    const all = name ? sameNames.filter((s) => s.name.trim().toLowerCase() === name) : [];
+    const withoutNumber = all.filter((s) => !s.part_number);
+    return row.part_number.trim() || withoutNumber.length > 0 ? withoutNumber : all;
+  }
+
+  /** The stock item a row will be added to, or null when it becomes a new one. */
+  function stockItemOf(row: PartRow): { selling_price: number | null } | null {
+    if (row.known?.in_stock) return row.known;
+    const matches = nameMatches(row);
+    if (row.addon_id) return matches.find((m) => m.id === row.addon_id) ?? { selling_price: null };
+    return row.part_number.trim() ? null : (matches[0] ?? null);
+  }
+
   /** Fill the empty fields of a row from what the shop knows about the part. */
   async function completePart(row: PartRow) {
     if (!row.part_number.trim()) {
       if (row.known) updatePart(row.localId, { known: null });
+      findSameName({ ...row, known: null });
       return;
     }
     const found = await lookup({ part: row.part_number, name: row.description.trim() || undefined });
@@ -425,9 +487,8 @@ export default function DeliveryNoteForm({ note }: Props) {
           credentials: "include",
           body: fd,
         });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error ?? "อ่านรูปไม่สำเร็จ");
-        doc = body.data;
+        if (!res.ok) throw await apiErrorFrom(res);
+        doc = ((await res.json()) as { data: ReadDocumentApi }).data;
       }
       applyDocument(doc);
       setShowPaste(false);
@@ -527,8 +588,8 @@ export default function DeliveryNoteForm({ note }: Props) {
   const paperNumber = (v: string) => (v.trim() ? toNum(v) : null);
   const priced = priceDocument({
     lines: [
-      ...filledBikes.map((b) => ({ price: toNum(b.unit_cost), quantity: 1 })),
-      ...filledParts.map((p) => ({ price: partPrice(p), quantity: Math.max(0, Math.trunc(toNum(p.quantity))) })),
+      ...filledBikes.map(bikeLine),
+      ...filledParts.map(partLine),
     ],
     vatRate,
     includesVat,
@@ -543,7 +604,8 @@ export default function DeliveryNoteForm({ note }: Props) {
     [...filledBikes, ...filledParts].map((row, i) => [row.localId, priced.lines[i]!] as const)
   );
   const hasPaperTotals = Object.values(paper).some((v) => v.trim());
-  const vatDiffers = hasPaperTotals && !sameMoney(totals.vat, calculated.vat);
+  const vatFromPaper = hasPaperTotals && !sameMoney(totals.vat, calculated.vat);
+  const vatIsNegative = !priced.inconsistent && totals.vat < 0;
   const priceNote = includesVat ? "รวม VAT" : "ก่อน VAT";
 
   // Bikes are confirmed one by one, because their numbers are also compared with
@@ -553,26 +615,36 @@ export default function DeliveryNoteForm({ note }: Props) {
 
   // ── Saving ──────────────────────────────────────────────────────────────────
 
-  function validate(): string | null {
+  function validate(receiveNow: boolean): string | null {
     if (filledParts.length + filledBikes.length === 0) return "ยังไม่มีรายการสินค้า";
+    const rate = Number(header.vat_rate);
+    if (!header.vat_rate.trim() || !(rate >= 0 && rate <= 100)) {
+      return "กรุณากรอกอัตรา VAT (ใส่ 0 ถ้าเอกสารไม่มี VAT)";
+    }
     for (const p of filledParts) {
       const name = p.description || p.part_number;
       if (!p.description.trim()) return `อะไหล่ ${p.part_number} ยังไม่มีชื่อ`;
       if (!Number.isInteger(toNum(p.quantity)) || toNum(p.quantity) < 1) return `จำนวนของ "${name}" ต้องเป็นจำนวนเต็มตั้งแต่ 1`;
       if (toNum(p.list_price) <= 0) return `ยังไม่ได้ใส่ราคาของ "${name}"`;
+      if (p.selling_price.trim() && toNum(p.selling_price) <= 0) return `ราคาขายของ "${name}" ต้องมากกว่า 0`;
+      if (receiveNow && !stockItemOf(p) && !sellingPriceOf(p) && partPrice(p) === 0) {
+        return `กรุณาใส่ราคาขายของ "${name}" (ของแถมไม่มีราคาทุนให้คิดราคาขาย)`;
+      }
     }
     for (const b of filledBikes) {
       const name = b.description || b.chassis_number;
       if (!b.description.trim()) return "มีรถที่ยังไม่ได้ใส่รุ่น";
       if (!b.chassis_number.trim() || !b.engine_number.trim()) return `รถ "${name}" ต้องมีทั้งเลขตัวถังและเลขเครื่องยนต์`;
       if (toNum(b.unit_cost) <= 0) return `ยังไม่ได้ใส่ราคาของรถ "${name}"`;
+      if (b.selling_price.trim() && toNum(b.selling_price) <= 0) return `ราคาขายของรถ "${name}" ต้องมากกว่า 0`;
+      if (receiveNow && !b.selling_price.trim()) return `กรุณาใส่ราคาขายของรถ "${name}" ก่อนรับเข้าสต็อก`;
     }
     return null;
   }
 
   async function save(receiveNow: boolean) {
     setError(null);
-    const problem = validate();
+    const problem = validate(receiveNow);
     if (problem) {
       setError(problem);
       return;
@@ -649,9 +721,7 @@ export default function DeliveryNoteForm({ note }: Props) {
           part_number: opt(p.part_number),
           list_price: toNum(p.list_price),
           discount_percent: toNum(p.discount_percent),
-          selling_price:
-            optNum(p.selling_price) ??
-            (newPartPrice === "retail" && isNewPart(p) ? retailPrice(p, vatRate, includesVat) : undefined),
+          selling_price: sellingPriceOf(p),
           addon_id: opt(p.addon_id),
         })),
       ],
@@ -672,7 +742,11 @@ export default function DeliveryNoteForm({ note }: Props) {
     }
   }
 
-  const isNewPart = (p: PartRow) => !p.known?.in_stock && !p.addon_id;
+  /** Selling price to send for a part; undefined = stock keeps its own, or cost + 25% for a new one */
+  function sellingPriceOf(p: PartRow): number | undefined {
+    if (p.selling_price.trim()) return toNum(p.selling_price);
+    return newPartPrice === "retail" && !stockItemOf(p) ? retailPrice(p, vatRate, includesVat) : undefined;
+  }
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -889,7 +963,7 @@ export default function DeliveryNoteForm({ note }: Props) {
             )}
             <Field label="ผู้ส่งของ">{headerInput("carrier")}</Field>
             <Field label="VAT (%)">
-              {headerInput("vat_rate", { type: "number", min: 0, max: 100, step: 0.01 })}
+              {headerInput("vat_rate", { type: "number", step: 0.01 })}
             </Field>
             <Field label="เลขที่ใบรับของร้าน">
               {headerInput("note_number", { placeholder: "ออกให้อัตโนมัติ" })}
@@ -906,7 +980,10 @@ export default function DeliveryNoteForm({ note }: Props) {
         <input
           type="checkbox"
           checked={includesVat}
-          onChange={(e) => setIncludesVat(e.target.checked)}
+          onChange={(e) => {
+            vatTickChosen.current = true;
+            setIncludesVat(e.target.checked);
+          }}
           className="mt-0.5 h-4 w-4"
         />
         <span>
@@ -989,11 +1066,25 @@ export default function DeliveryNoteForm({ note }: Props) {
                     className="lg:col-span-3"
                     hint={
                       toNum(bike.unit_cost) > 0 && lineOf.get(bike.localId) ? (
-                        <span className="tabular-nums text-gray-600">
-                          ก่อน VAT {amountText(lineOf.get(bike.localId)!.amount)} · VAT{" "}
-                          {amountText(lineOf.get(bike.localId)!.vat)} · รวม VAT{" "}
-                          {amountText(lineOf.get(bike.localId)!.total)}
+                        <span className="grid grid-cols-3 gap-2 tabular-nums text-gray-600">
+                          {(
+                            [
+                              ["ก่อน VAT", "amount"],
+                              ["ยอด VAT", "vat"],
+                              ["รวม VAT", "total"],
+                            ] as const
+                          ).map(([label, key]) => (
+                            <span key={key}>
+                              <span className="block text-gray-400">{label}</span>
+                              {amountText(lineOf.get(bike.localId)![key])}
+                            </span>
+                          ))}
+                          {includesVat && (
+                            <span className="col-span-3 text-amber-700">ราคาที่กรอกถือว่ารวม VAT แล้ว</span>
+                          )}
                         </span>
+                      ) : includesVat ? (
+                        <span className="text-amber-700">ราคาที่กรอกถือว่ารวม VAT แล้ว</span>
                       ) : undefined
                     }
                   >
@@ -1002,7 +1093,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                   <Field
                     label="ราคาขาย (รวม VAT)"
                     className="lg:col-span-3"
-                    hint={!bike.selling_price && isBikeFilled(bike) ? "ถ้าเว้นว่าง ระบบจะตั้งเท่าทุนรวม VAT ไว้ก่อน" : undefined}
+                    hint={!bike.selling_price && isBikeFilled(bike) ? "ต้องใส่ก่อนรับเข้าสต็อก" : undefined}
                   >
                     {cell("selling_price", { type: "number", min: 0, step: 0.01 })}
                   </Field>
@@ -1051,7 +1142,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                 onChange={(e) => setNewPartPrice(e.target.value as "markup" | "retail")}
                 className="rounded-lg border border-gray-300 px-2 py-1.5 text-xs bg-white"
               >
-                <option value="markup">ทุน + 25%</option>
+                <option value="markup">ทุนรวม VAT + 25%</option>
                 <option value="retail">ราคาบนใบก่อนลด รวม VAT</option>
               </select>
             </label>
@@ -1086,20 +1177,21 @@ export default function DeliveryNoteForm({ note }: Props) {
                     />
                   );
                   const line = lineOf.get(part.localId);
-                  const sameName = unnumbered.find((u) => u.name === part.description.trim());
-                  const autoPrice =
-                    part.known?.in_stock && part.known.selling_price !== null
-                      ? part.known.selling_price
-                      : part.addon_id
-                        ? null
-                        : newPartPrice === "retail"
-                          ? retailPrice(part, vatRate, includesVat)
-                          : Math.round((line?.unitCost ?? 0) * 125) / 100;
+                  const matches = nameMatches(part);
+                  const hasNumber = part.part_number.trim() !== "";
+                  const stockItem = stockItemOf(part);
+                  const autoPrice = stockItem
+                    ? stockItem.selling_price
+                    : newPartPrice === "retail"
+                      ? retailPrice(part, vatRate, includesVat)
+                      : markupPrice(line?.unitCost ?? 0, line?.unitVat ?? 0);
                   return (
                     <tr key={part.localId} data-row className="align-top">
                       <td className="pb-2 pr-2">
                         {cell("part_number", {
                           className: "font-mono uppercase",
+                          onChange: (e) =>
+                            updatePart(part.localId, { part_number: e.target.value, addon_id: "" }),
                           onBlur: () => completePart(part),
                           ...{ "data-first": "" },
                         })}
@@ -1114,24 +1206,31 @@ export default function DeliveryNoteForm({ note }: Props) {
                       </td>
                       <td className="pb-2 pr-2">
                         {cell("description", {
-                          onBlur: () => {
-                            if (part.description.trim() && !part.known?.in_stock) {
-                              lookup({ name: part.description.trim() });
-                            }
-                          },
+                          // A stock item was chosen for the old name
+                          onChange: (e) =>
+                            updatePart(part.localId, { description: e.target.value, addon_id: "" }),
+                          onBlur: () => findSameName(part),
                         })}
-                        {sameName && part.part_number.trim() !== "" && !part.known?.in_stock && (
-                          <label className="flex items-center gap-1.5 text-xs text-gray-600 mt-1">
-                            <input
-                              type="checkbox"
-                              checked={part.addon_id === sameName.id}
-                              onChange={(e) =>
-                                updatePart(part.localId, { addon_id: e.target.checked ? sameName.id : "" })
-                              }
-                            />
-                            รวมกับของเดิมชื่อเดียวกันที่ยังไม่มีรหัส (เหลือ {sameName.stock_qty})
-                          </label>
+                        {!hasNumber && matches.length === 1 && (
+                          <span className="block text-xs text-green-700 mt-1">
+                            จะรวมกับของเดิมชื่อเดียวกัน (เหลือ {matches[0]!.stock_qty}) ถ้าเป็นคนละตัวให้ใส่รหัสอะไหล่
+                          </span>
                         )}
+                        {(hasNumber || matches.length > 1) &&
+                          matches.map((m) => (
+                            <label key={m.id} className="flex items-center gap-1.5 text-xs text-gray-600 mt-1">
+                              <input
+                                type="checkbox"
+                                checked={part.addon_id === m.id}
+                                onChange={(e) =>
+                                  updatePart(part.localId, { addon_id: e.target.checked ? m.id : "" })
+                                }
+                              />
+                              รวมกับของเดิมชื่อเดียวกัน
+                              {m.part_number ? ` รหัส ${m.part_number}` : "ที่ยังไม่มีรหัส"} (
+                              {m.item_type === "part" ? "อะไหล่" : "อุปกรณ์"} เหลือ {m.stock_qty})
+                            </label>
+                          ))}
                       </td>
                       <td className="pb-2 pr-2">
                         <select
@@ -1250,7 +1349,7 @@ export default function DeliveryNoteForm({ note }: Props) {
           className={`mt-2 text-right text-sm font-medium ${
             !hasPaperTotals
               ? "text-gray-400 font-normal"
-              : priced.inconsistent || priced.differs
+              : priced.inconsistent || vatIsNegative || priced.differs
                 ? "text-red-600"
                 : "text-green-700"
           }`}
@@ -1259,9 +1358,11 @@ export default function DeliveryNoteForm({ note }: Props) {
             ? "ใส่ยอดจากกระดาษเพื่อเช็ค ถ้า VAT บนเอกสารปัดเศษต่างไป แก้ที่ช่องยอด VAT ได้"
             : priced.inconsistent
               ? "ราคาก่อน VAT บวกยอด VAT ไม่เท่ากับราคารวม VAT"
+              : vatIsNegative
+                ? NEGATIVE_VAT
               : priced.differs
                 ? `ต่างจากรายการ ${amountText(Math.abs(toBaht(toSatang(totals.total) - toSatang(calculated.total))))} บาท`
-                : vatDiffers
+                : vatFromPaper
                   ? `✓ ตรงกับเอกสาร ใช้ยอด VAT ตามเอกสาร (คำนวณได้ ${amountText(calculated.vat)})`
                   : "✓ ตรงกับเอกสาร"}
         </p>
@@ -1282,14 +1383,14 @@ export default function DeliveryNoteForm({ note }: Props) {
         </Link>
         <button
           type="submit"
-          disabled={submitting || reading}
+          disabled={submitting || reading || vatIsNegative}
           className="px-5 py-2.5 text-sm font-medium text-primary-700 bg-white border border-primary-600 rounded-lg hover:bg-primary-50 disabled:opacity-50 transition-colors"
         >
           บันทึกไว้ รอตรวจรับ
         </button>
         <button
           type="button"
-          disabled={submitting || reading}
+          disabled={submitting || reading || vatIsNegative}
           onClick={() => {
             if (formRef.current?.reportValidity()) save(true);
           }}

@@ -1,6 +1,7 @@
-import { Router, type IRouter, type Response } from "express";
+import { Router, type IRouter, type Request } from "express";
 import multer from "multer";
-import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import { requireAuth, requirePermission, resolveUserPermissions } from "../../middleware/auth.js";
+import { sendError } from "../../lib/http-error.js";
 import {
   createDeliveryNoteSchema,
   listDeliveryNotesSchema,
@@ -23,6 +24,35 @@ export const deliveryNotesRouter: IRouter = Router();
 
 deliveryNotesRouter.use(requireAuth);
 
+const PRICE_FIELDS = [
+  "unit_cost",
+  "list_price",
+  "discount_percent",
+  "amount",
+  "vat_amount",
+  "total",
+  "subtotal",
+  "grand_total",
+  "document_total",
+  "last_unit_cost",
+  "last_unit_vat",
+  "last_list_price",
+  "last_discount_percent",
+];
+
+/**
+ * What the supplier charged is our cost. It is shown to those who may see costs
+ * and to those who type these documents in; for others it is left out of the
+ * notes, items or known goods in `rows`.
+ */
+async function hidePrices(req: Request, ...rows: object[][]): Promise<void> {
+  const perms = await resolveUserPermissions(req.user!.sub, req.user!.role);
+  if (perms["receiving.edit"] || perms["inventory.view_cost_price"]) return;
+  for (const row of rows.flat() as Record<string, unknown>[]) {
+    for (const field of PRICE_FIELDS) delete row[field];
+  }
+}
+
 // GET /api/v1/delivery-notes
 deliveryNotesRouter.get("/", requirePermission("receiving", "view"), async (req, res) => {
   const parsed = listDeliveryNotesSchema.safeParse(req.query);
@@ -33,20 +63,12 @@ deliveryNotesRouter.get("/", requirePermission("receiving", "view"), async (req,
 
   try {
     const result = await listDeliveryNotes(parsed.data);
+    await hidePrices(req, result.data);
     res.json(result);
   } catch (err: unknown) {
     sendError(res, err);
   }
 });
-
-/** Send the message of a deliberate error; hide the details of any other. */
-function sendError(res: Response, err: unknown) {
-  const e = err as { statusCode?: number; message?: string };
-  if (!e.statusCode) console.error("[API] delivery-notes:", err);
-  res
-    .status(e.statusCode ?? 500)
-    .json({ error: e.statusCode ? e.message : "Internal server error" });
-}
 
 // The photo is only held in memory while it is read
 const documentPhoto = multer({
@@ -71,7 +93,9 @@ deliveryNotesRouter.get("/lookup", requirePermission("receiving", "view"), async
     return;
   }
   try {
-    res.json({ data: await lookupItems(parsed.data) });
+    const data = await lookupItems(parsed.data);
+    await hidePrices(req, data.parts, data.bikes);
+    res.json({ data });
   } catch (err: unknown) {
     sendError(res, err);
   }
@@ -101,6 +125,7 @@ deliveryNotesRouter.post(
 deliveryNotesRouter.get("/:id", requirePermission("receiving", "view"), async (req, res) => {
   try {
     const result = await getDeliveryNote(req.params["id"] as string);
+    await hidePrices(req, [result.data], result.data.items);
     res.json(result);
   } catch (err: unknown) {
     sendError(res, err);

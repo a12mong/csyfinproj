@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request } from "express";
-import { requireAuth, requirePermission, resolveUserPermissions } from "../../middleware/auth.js";
+import { requireAuth, requirePermission, resolveUserPermissions, userCan } from "../../middleware/auth.js";
 import {
   createMotorcycleSchema,
   updateMotorcycleSchema,
@@ -11,6 +11,8 @@ import {
   getMotorcycle,
   updateMotorcycle,
 } from "./motorcycles.service.js";
+import { bodyWithAllowedCost } from "../../lib/cost-vat.js";
+import { sendError } from "../../lib/http-error.js";
 
 export const motorcyclesRouter: IRouter = Router();
 
@@ -60,8 +62,7 @@ motorcyclesRouter.get("/", requirePermission("inventory", "view"), async (req, r
     const data = await stripPrices(req, result.data as Record<string, unknown>[]);
     res.json({ ...result, data });
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
@@ -72,41 +73,43 @@ motorcyclesRouter.get("/:id", requirePermission("inventory", "view"), async (req
     const [data] = await stripPrices(req, [motorcycle as unknown as Record<string, unknown>]);
     res.json({ data });
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
 // POST /api/v1/motorcycles
 motorcyclesRouter.post("/", requirePermission("inventory", "edit"), async (req, res) => {
-  const parsed = createMotorcycleSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
-    return;
-  }
-
   try {
+    const parsed = createMotorcycleSchema.safeParse(await bodyWithAllowedCost(req));
+    if (!parsed.success) {
+      res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
+      return;
+    }
+    if (parsed.data.cost_price === undefined && (await userCan(req, "inventory.view_cost_price"))) {
+      res.status(400).json({ error: "กรุณากรอกราคาทุน (ใส่ 0 ถ้าไม่มีทุน)" });
+      return;
+    }
     const motorcycle = await createMotorcycle(parsed.data);
-    res.status(201).json({ data: motorcycle });
+    const [data] = await stripPrices(req, [motorcycle as unknown as Record<string, unknown>]);
+    res.status(201).json({ data });
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
 
 // PATCH /api/v1/motorcycles/:id
 motorcyclesRouter.patch("/:id", requirePermission("inventory", "edit"), async (req, res) => {
-  const parsed = updateMotorcycleSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
-    return;
-  }
-
   try {
-    const motorcycle = await updateMotorcycle(req.params["id"] as string, parsed.data);
-    res.json({ data: motorcycle });
+    const parsed = updateMotorcycleSchema.safeParse(await bodyWithAllowedCost(req));
+    if (!parsed.success) {
+      res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
+      return;
+    }
+    const isAdmin = req.user!.role === "admin";
+    const motorcycle = await updateMotorcycle(req.params["id"] as string, parsed.data, isAdmin);
+    const [data] = await stripPrices(req, [motorcycle as unknown as Record<string, unknown>]);
+    res.json({ data });
   } catch (err: unknown) {
-    const e = err as { statusCode?: number; message?: string };
-    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+    sendError(res, err);
   }
 });
