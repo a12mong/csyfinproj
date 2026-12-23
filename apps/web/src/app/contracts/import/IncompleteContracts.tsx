@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess } from "@/lib/swal";
 import { formatDate, formatPrice } from "@/lib/format";
+import { confirmIdCard } from "@/lib/idCard";
 import { MISSING_LABELS, type IncompleteContract } from "./types";
 
 /** Imported contracts whose card didn't have everything, and the form to fill the gaps. */
@@ -181,6 +182,7 @@ function CompleteForm({ contract, onSaved }: { contract: IncompleteContract; onS
       setError("ยังไม่ได้กรอกข้อมูล");
       return;
     }
+    if (!(await confirmIdCard(form.idCard))) return;
     setSaving(true);
     try {
       await apiFetch(`/contract-imports/incomplete/${contract.id}`, { method: "PATCH", body: JSON.stringify(body) });
