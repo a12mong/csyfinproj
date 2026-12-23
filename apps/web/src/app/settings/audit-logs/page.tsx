@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
 import { apiFetch } from "@/lib/api";
@@ -37,6 +38,14 @@ const ENTITY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "roles", label: "role และสิทธิ์" },
   { value: "settings", label: "การตั้งค่า" },
 ];
+
+/** Kinds of record that have a page of their own */
+const RECORD_PAGES: Record<string, string> = {
+  contracts: "/contracts",
+  sales: "/sales",
+  customers: "/customers",
+  "delivery-notes": "/receiving",
+};
 
 export default function AuditLogsPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -198,10 +207,13 @@ export default function AuditLogsPage() {
                           </td>
                           <td className="px-4 py-2.5 text-gray-800 whitespace-normal min-w-[12rem]">
                             {log.summary}
-                            {log.entityId && (
-                              <span className="block font-mono text-[11px] text-gray-400 break-all">
-                                รหัสรายการ: {log.entityId}
-                              </span>
+                            {log.entityId && RECORD_PAGES[log.entity] && (
+                              <Link
+                                href={`${RECORD_PAGES[log.entity]}/${log.entityId}`}
+                                className="block w-fit text-xs text-primary-600 hover:underline"
+                              >
+                                เปิดรายการ
+                              </Link>
                             )}
                           </td>
                           <td className="px-4 py-2.5 text-center">
@@ -216,7 +228,7 @@ export default function AuditLogsPage() {
                             )}
                           </td>
                           <td className="px-4 py-2.5 text-right">
-                            {log.changes != null && (
+                            {(log.changes != null || log.entityId) && (
                               <button
                                 onClick={() =>
                                   setExpandedId(expandedId === log.id ? null : log.id)
@@ -231,9 +243,16 @@ export default function AuditLogsPage() {
                         {expandedId === log.id && (
                           <tr>
                             <td colSpan={5} className="px-6 py-3 bg-gray-50/70">
-                              <pre className="text-[11px] text-gray-600 whitespace-pre-wrap break-all max-h-48 overflow-y-auto">
-                                {JSON.stringify(log.changes, null, 2)}
-                              </pre>
+                              {log.entityId && (
+                                <p className="text-[11px] text-gray-400 mb-1">
+                                  รหัสรายการ: <span className="font-mono">{log.entityId}</span>
+                                </p>
+                              )}
+                              {log.changes != null && (
+                                <pre className="text-[11px] text-gray-600 whitespace-pre-wrap break-all max-h-48 overflow-y-auto">
+                                  {JSON.stringify(log.changes, null, 2)}
+                                </pre>
+                              )}
                               {log.ipAddress && (
                                 <p className="text-[11px] text-gray-400 mt-1">IP: {log.ipAddress}</p>
                               )}
