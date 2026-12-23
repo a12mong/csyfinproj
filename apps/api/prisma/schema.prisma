@@ -93,6 +93,11 @@ enum ContractStatus {
   cancelled
 }
 
+enum InterestMethod {
+  declining_balance
+  flat_monthly
+}
+
 enum ContractPartyRole {
   owner
   buyer
@@ -483,7 +488,13 @@ model Contract {
   totalInterest          Decimal        @map("total_interest") @db.Decimal(12, 2)
   totalAmount            Decimal        @map("total_amount") @db.Decimal(12, 2)
   numInstallments        Int            @map("num_installments")
+  // How the schedule is worked out. The rate's unit follows it: % per month for
+  // flat_monthly, % per year for declining_balance (every contract made before
+  // the column existed, hence the default)
+  interestMethod         InterestMethod @default(declining_balance) @map("interest_method")
   interestRate           Decimal        @map("interest_rate") @db.Decimal(5, 2)
+  // Monthly amount rounded up to a multiple of this many baht; 0 = keep satang
+  installmentRounding    Int            @default(0) @map("installment_rounding")
   startDate              DateTime       @map("start_date") @db.Date
   financialInstitutionId String?        @map("financial_institution_id") @db.VarChar(36)
   status                 ContractStatus @default(active)

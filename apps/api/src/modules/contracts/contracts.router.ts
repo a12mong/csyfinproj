@@ -3,6 +3,9 @@ import {
   createContractSchema,
   updateContractSchema,
   listContractsQuerySchema,
+  previewScheduleSchema,
+  previewScheduleEditSchema,
+  editScheduleSchema,
 } from "./contracts.schemas.js";
 import {
   createContract,
@@ -10,7 +13,9 @@ import {
   getContractDetail,
   updateContract,
   generateContractInstallments,
+  previewSchedule,
 } from "./contracts.service.js";
+import { previewScheduleEdit, editSchedule } from "./schedule-edit.service.js";
 import { generateCoverPageHtml, generateFullAgreementHtml } from "./contracts-print.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
 
@@ -45,6 +50,55 @@ contractsRouter.get("/", requireAuth, requirePermission("contracts", "view"), as
   try {
     const result = await listContracts(parsed.data);
     res.json(result);
+  } catch (err: unknown) {
+    const e = err as { statusCode?: number; message?: string };
+    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  }
+});
+
+// GET /api/v1/contracts/schedule-preview — the schedule a new contract would get
+contractsRouter.get("/schedule-preview", requireAuth, requirePermission("contracts", "edit"), (req, res) => {
+  const parsed = previewScheduleSchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
+    return;
+  }
+
+  try {
+    res.json(previewSchedule(parsed.data));
+  } catch (err: unknown) {
+    const e = err as { statusCode?: number; message?: string };
+    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  }
+});
+
+// GET /api/v1/contracts/:id/schedule/preview — dry run of an edit
+contractsRouter.get("/:id/schedule/preview", requireAuth, requirePermission("contracts", "edit_schedule"), async (req, res) => {
+  const parsed = previewScheduleEditSchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
+    return;
+  }
+
+  try {
+    res.json(await previewScheduleEdit(req.params["id"] as string, parsed.data));
+  } catch (err: unknown) {
+    const e = err as { statusCode?: number; message?: string };
+    res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });
+  }
+});
+
+// PUT /api/v1/contracts/:id/schedule — edit the schedule before the first installment starts
+contractsRouter.put("/:id/schedule", requireAuth, requirePermission("contracts", "edit_schedule"), async (req, res) => {
+  const parsed = editScheduleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
+    return;
+  }
+
+  try {
+    const user = { id: req.user!.sub, name: req.user!.email ?? null };
+    res.json(await editSchedule(req.params["id"] as string, parsed.data, user));
   } catch (err: unknown) {
     const e = err as { statusCode?: number; message?: string };
     res.status(e.statusCode ?? 500).json({ error: e.message ?? "Internal server error" });

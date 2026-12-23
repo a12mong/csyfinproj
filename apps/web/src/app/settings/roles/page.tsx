@@ -39,6 +39,7 @@ const ACTION_LABELS: Record<string, string> = {
   view_cost_price: "เห็นราคาทุน",
   view_selling_price: "เห็นราคาขาย",
   view_pii: "เห็นข้อมูลส่วนบุคคลเต็ม",
+  edit_schedule: "แก้ตารางค่างวด",
   send_reminder: "ส่งแจ้งเตือน",
   approve_payment: "อนุมัติ/ปฏิเสธการชำระ",
 };
@@ -187,6 +188,7 @@ export default function RolesSettingsPage() {
     "view_cost_price",
     "view_selling_price",
     "view_pii",
+    "edit_schedule",
     "send_reminder",
     "approve_payment",
   ]);

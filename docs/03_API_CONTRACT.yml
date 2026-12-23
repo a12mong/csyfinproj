@@ -175,24 +175,26 @@ endpoints:
 
   # --- Contracts (NEW — TDS-54) ---
   # Contract groups one or more sales under a single financing agreement.
-  # Installment schedules are generated under the contract using Declining Balance method.
+  # Each contract picks how its installments are worked out (interest_method):
+  #   flat_monthly      ดอกเบี้ยคงที่ ตามกระดาษของร้าน, interest_rate = % per MONTH
+  #   declining_balance ลดต้นลดดอก (EMI), interest_rate = % per YEAR
+  # See installment_formula at the end of this file.
   contracts:
     - method: POST
       path: /api/v1/contracts
       description: |
-        Create a new contract linking one or more sales.
-        Generates installment schedule automatically using Declining Balance (Reducing Balance).
-        Formula: EMI = P × r × (1+r)^n / ((1+r)^n - 1)
-        where P = principal, r = monthly rate, n = number of installments.
+        Create a new contract linking one or more sales, with its installment schedule.
       auth: required
       request:
         body:
           customer_id: "string (uuid)"
           sale_ids: "string[] — at least one sale ID to link"
           total_principal: "number — total finance amount (sum of sale finance_amounts)"
-          interest_rate: "number — annual interest rate %"
-          num_installments: "number — total installment periods (months)"
-          start_date: "string (YYYY-MM-DD) — first installment due date"
+          interest_method: "flat_monthly | declining_balance — required, it sets the unit of interest_rate"
+          interest_rate: "number — % per month (flat_monthly, max 5) or % per year (declining_balance, max 100), 2 decimals"
+          installment_rounding?: "0 | 1 | 5 | 10 — round the installment up to this many baht, 0 keeps satang (default 10 for flat_monthly, 0 for declining_balance)"
+          num_installments: "number — total installment periods (months), max 120"
+          start_date: "string (YYYY-MM-DD) — down-payment date; the first installment is due one month later"
           notes?: string
       response:
         201:
@@ -223,7 +225,7 @@ endpoints:
       side_effects:
         - "ContractSale join records created for each sale"
         - "Installment records created with contract_id (not sale_id)"
-        - "Each installment shows: principal, interest (declining balance), total, remaining balance"
+        - "Each installment shows: principal, interest, total, remaining balance"
 
     - method: GET
       path: /api/v1/contracts
@@ -292,31 +294,51 @@ endpoints:
         400: "INVALID_STATUS_TRANSITION"
         404: "CONTRACT_NOT_FOUND"
 
-    - method: POST
-      path: /api/v1/contracts/:id/regenerate-schedule
+    - method: GET
+      path: /api/v1/contracts/schedule-preview
+      description: "The schedule a new contract would get; saves nothing"
+      auth: "contracts.edit"
+      query:
+        total_principal: number
+        interest_method: "flat_monthly | declining_balance"
+        interest_rate: number
+        installment_rounding?: "0 | 1 | 5 | 10"
+        num_installments: number
+        start_date: "string (YYYY-MM-DD)"
+      response:
+        200: { data: "{ monthlyAmount, totalInterest, totalAmount, rows: ScheduleRow[] }" }
+
+    - method: PUT
+      path: /api/v1/contracts/:id/schedule
       description: |
-        Regenerate installment schedule for a contract (admin only).
-        Only allowed when no payments have been recorded yet.
-        Uses Declining Balance method with updated parameters.
-      auth: "admin only"
+        Edit the schedule before the first installment starts. Principal, method and
+        rate are contract terms and can't be edited; cancel and recreate for those.
+        The old and new figures and the reason go to audit_logs (action edit_schedule).
+      auth: "contracts.edit_schedule"
       request:
         body:
-          total_principal?: "number — override principal"
-          interest_rate?: "number — override annual rate"
-          num_installments?: "number — override installment count"
-          start_date?: "string (YYYY-MM-DD) — override start date"
+          num_installments: "number — max 60, or the current number when that is higher"
+          first_due_date: "string (YYYY-MM-DD) — after today and the start date, at most 2 months after the start date"
+          monthly_amount: "number — from the formula's amount at the contract's own rate, up to 2% above the rounded standard amount"
+          reason: "string — required"
       response:
-        200:
-          data:
-            contract_id: uuid
-            installments: "ContractInstallment[]"
-            summary:
-              total_principal: number
-              total_interest: number
-              total_amount: number
+        200: { data: "Contract with installments" }
       errors:
-        400: "PAYMENTS_EXIST — cannot regenerate after payments recorded"
+        403: "No contracts.edit_schedule permission"
         404: "CONTRACT_NOT_FOUND"
+        409: "Locked — a payment exists (rejected ones don't count), the first due date has come, or the contract is not active"
+        422: "Outside the limits above, or nothing changed"
+
+    - method: GET
+      path: /api/v1/contracts/:id/schedule/preview
+      description: "Dry run of an edit: problems, allowed range and resulting schedule"
+      auth: "contracts.edit_schedule"
+      query:
+        num_installments: number
+        first_due_date: "string (YYYY-MM-DD)"
+        monthly_amount?: "number — the standard amount when left out"
+      response:
+        200: { data: "{ lockReason, problems: string[], limits, schedule | null }" }
 
   # --- Contract Installments (NEW — TDS-54) ---
   contract_installments:
@@ -515,7 +537,9 @@ types:
     total_interest: number
     total_amount: number
     num_installments: number
-    interest_rate: "number — annual rate %"
+    interest_method: "flat_monthly | declining_balance"
+    interest_rate: "number — % per month (flat_monthly) or % per year (declining_balance)"
+    installment_rounding: "0 | 1 | 5 | 10"
     start_date: date
     status: ContractStatus
     notes: "string | null"
@@ -558,15 +582,15 @@ types:
     status: InstallmentStatus
     paid_at: "timestamp | null"
   ContractInstallment:
-    description: "Installment with Declining Balance breakdown"
+    description: "Installment with principal / interest breakdown"
     id: uuid
     contract_id: uuid
     installment_number: number
     due_date: date
-    amount_due: "number — EMI (principal + interest for this period)"
+    amount_due: "number — principal + interest for this period"
     principal_portion: "number — principal portion of this installment"
-    interest_portion: "number — interest portion (declining balance)"
-    remaining_balance: "number — outstanding principal after this installment"
+    interest_portion: "number — interest portion of this installment"
+    remaining_balance: "number — flat_monthly: hire-purchase price still owed, interest included; declining_balance: outstanding principal"
     amount_paid: number
     status: InstallmentStatus
     paid_at: "timestamp | null"
@@ -601,10 +625,10 @@ workflows:
       - "Sale status → completed immediately"
 
   installment_sale:
-    description: "In-house installment — contract with declining balance schedule"
+    description: "In-house installment — contract with an installment schedule"
     steps:
       - "POST /api/v1/sales (payment_method: installment)"
-      - "POST /api/v1/contracts (sale_ids: [sale_id], interest_rate, num_installments, start_date)"
+      - "POST /api/v1/contracts (sale_ids: [sale_id], interest_method, interest_rate, num_installments, start_date)"
       - "→ Contract created with auto-generated installment schedule"
       - "POST /api/v1/contracts/:id/installments/:iid/pay — repeat monthly"
       - "→ When all installments paid, contract status → completed"
@@ -618,19 +642,19 @@ workflows:
       - "POST /api/v1/contracts/:id/installments/:iid/pay — record each payment"
       - "→ Finance company name stored on sale for reference"
 
-  amortization_formula:
-    description: "Declining Balance (Reducing Balance) calculation used by POST /contracts"
-    formula: |
-      Monthly Rate (r) = Annual Interest Rate / 12 / 100
-      EMI = P × r × (1+r)^n / ((1+r)^n - 1)
-
-      Per installment:
-        interest_portion = remaining_balance × r
-        principal_portion = EMI - interest_portion
-        remaining_balance = previous_balance - principal_portion
-
-      Notes:
-        - Last installment adjusted for rounding remainder
-        - All amounts stored as Decimal(12,2)
-        - total_interest = sum of all interest_portions
-        - total_amount = total_principal + total_interest
+  installment_formula:
+    description: "apps/api/src/modules/contracts/installment-schedule.ts"
+    flat_monthly: |
+      Total interest = P × rate% per month × n
+      Installment = (P + total interest) / n, rounded up to installment_rounding
+      Every installment is the same; total_amount = installment × n
+      Example: P 47,000, 1.09%, 36 months → 1,817.86 → 1,820; total 65,520
+    declining_balance: |
+      r = annual rate / 12 / 100
+      EMI = P × r × (1+r)^n / ((1+r)^n - 1), rounded up to installment_rounding
+      interest_portion = remaining principal × r
+      The last installment settles the rounding remainder
+    notes: |
+      - A 0% contract never collects more than the principal; its last installment is smaller
+      - All amounts stored as Decimal(12,2)
+      - Contracts made before interest_method existed are declining_balance and keep their schedules

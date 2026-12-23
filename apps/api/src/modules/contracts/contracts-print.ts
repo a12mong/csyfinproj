@@ -1,3 +1,5 @@
+import { rateLabel, type InterestMethod } from "./installment-schedule.js";
+
 function formatCurrency(val: number) {
   return new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2 }).format(val);
 }
@@ -9,6 +11,16 @@ function formatDate(date: Date) {
     day: "numeric",
   });
 }
+
+/** Down payment over every linked sale, as on the shop's card. */
+function downPaymentOf(contract: any): number {
+  return (contract.contractSales ?? []).reduce(
+    (sum: number, cs: any) => sum + Number(cs.sale?.downPayment ?? 0),
+    0
+  );
+}
+
+const isFlat = (contract: any) => contract.interestMethod === "flat_monthly";
 
 export function generateCoverPageHtml(contract: any): string {
   const customer = contract.customer;
@@ -78,11 +90,12 @@ export function generateCoverPageHtml(contract: any): string {
         <div><span class="label">ราคารถเงินสดเต็มจำนวน:</span> <span class="value">${sale ? formatCurrency(Number(sale.totalPrice)) : "-"} บาท</span></div>
         <div><span class="label">เงินดาวน์ชำระแล้ว:</span> <span class="value">${sale ? formatCurrency(Number(sale.downPayment)) : "-"} บาท</span></div>
         <div><span class="label">ยอดจัดเช่าซื้อ (เงินต้น):</span> <span class="value">${formatCurrency(Number(contract.totalPrincipal))} บาท</span></div>
-        <div><span class="label">อัตราดอกเบี้ย:</span> <span class="value">${Number(contract.interestRate).toFixed(2)}% ต่อปี</span></div>
+        <div><span class="label">อัตราดอกเบี้ย:</span> <span class="value">${rateLabel(contract.interestMethod as InterestMethod, Number(contract.interestRate))}</span></div>
         <div><span class="label">จำนวนงวดผ่อนชำระ:</span> <span class="value">${contract.numInstallments} งวด</span></div>
         <div><span class="label">ระยะเวลาผ่อนชำระ:</span> <span class="value">${contract.numInstallments} เดือน</span></div>
         <div><span class="label">ค่างวดต่อเดือน:</span> <span class="value">${contract.installments?.[0] ? formatCurrency(Number(contract.installments[0].amountDue)) : "-"} บาท</span></div>
         <div><span class="label">ยอดชำระรวมดอกเบี้ย:</span> <span class="value">${formatCurrency(Number(contract.totalAmount))} บาท</span></div>
+        ${isFlat(contract) ? `<div><span class="label">ราคาเช่าซื้อ (รวมเงินดาวน์):</span> <span class="value">${formatCurrency(Number(contract.totalAmount) + downPaymentOf(contract))} บาท</span></div>` : ""}
       </div>
 
       <div class="footer">
@@ -98,6 +111,22 @@ export function generateFullAgreementHtml(contract: any): string {
   const saleLink = contract.contractSales?.[0];
   const sale = saleLink?.sale;
   const motorcycle = sale?.motorcycle;
+
+  const flat = isFlat(contract);
+  const downPayment = downPaymentOf(contract);
+  // The paper card's "ราคาเช่าซื้อ" includes the down payment
+  const hirePurchasePrice = Number(contract.totalAmount) + (flat ? downPayment : 0);
+
+  const downPaymentRow = flat && downPayment > 0 ? `
+    <tr>
+      <td style="text-align: center;">ดาวน์</td>
+      <td style="text-align: center;">${formatDate(new Date(contract.startDate))}</td>
+      <td style="text-align: right;">${formatCurrency(downPayment)} บาท</td>
+      <td style="text-align: right;">-</td>
+      <td style="text-align: right;">-</td>
+      <td style="text-align: right;">${formatCurrency(Number(contract.totalAmount))} บาท</td>
+    </tr>
+  ` : "";
 
   const installmentRows = contract.installments?.map((inst: any) => `
     <tr>
@@ -152,7 +181,7 @@ export function generateFullAgreementHtml(contract: any): string {
       </div>
 
       <div class="section-text">
-        <strong>ข้อ 2. มูลค่าสัญญาและการชำระเงิน:</strong> คู่สัญญาตกลงราคาเช่าซื้อทรัพย์สินเป็นจำนวนเงินรวมทั้งสิ้น <strong>${formatCurrency(Number(contract.totalAmount))} บาท</strong> โดยผู้เช่าซื้อได้ชำระเงินดาวน์ไว้ในวันทำสัญญานี้จำนวน <strong>${sale ? formatCurrency(Number(sale.downPayment)) : "-"} บาท</strong> และตกลงจะชำระยอดจัดเช่าซื้อที่เหลือจำนวน <strong>${formatCurrency(Number(contract.totalPrincipal))} บาท</strong> พร้อมดอกเบี้ยเป็นงวดๆ ทั้งหมด <strong>${contract.numInstallments} งวด</strong> ค่างวดละ <strong>${contract.installments?.[0] ? formatCurrency(Number(contract.installments[0].amountDue)) : "-"} บาท</strong> ตามรายละเอียดตารางท้ายสัญญานี้
+        <strong>ข้อ 2. มูลค่าสัญญาและการชำระเงิน:</strong> คู่สัญญาตกลงราคาเช่าซื้อทรัพย์สินเป็นจำนวนเงินรวมทั้งสิ้น <strong>${formatCurrency(hirePurchasePrice)} บาท</strong> โดยผู้เช่าซื้อได้ชำระเงินดาวน์ไว้ในวันทำสัญญานี้จำนวน <strong>${sale ? formatCurrency(downPayment) : "-"} บาท</strong> และตกลงจะชำระยอดจัดเช่าซื้อที่เหลือจำนวน <strong>${formatCurrency(Number(contract.totalPrincipal))} บาท</strong> พร้อมดอกเบี้ยเป็นงวดๆ ทั้งหมด <strong>${contract.numInstallments} งวด</strong> ค่างวดละ <strong>${contract.installments?.[0] ? formatCurrency(Number(contract.installments[0].amountDue)) : "-"} บาท</strong> ตามรายละเอียดตารางท้ายสัญญานี้
       </div>
 
       <div class="section-text">
@@ -174,11 +203,11 @@ export function generateFullAgreementHtml(contract: any): string {
             <th>ยอดที่ต้องชำระ</th>
             <th>ส่วนของเงินต้น</th>
             <th>ส่วนของดอกเบี้ย</th>
-            <th>ยอดเงินคงเหลือ</th>
+            <th>${flat ? "ค่าเช่าซื้อคงเหลือ" : "ยอดเงินคงเหลือ"}</th>
           </tr>
         </thead>
         <tbody>
-          ${installmentRows}
+          ${downPaymentRow}${installmentRows}
         </tbody>
       </table>
 
