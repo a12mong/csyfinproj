@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "../../lib/prisma.js";
+import { httpError } from "../../lib/http-error.js";
 import type {
   ListUsersQuery,
   CreateUserInput,
@@ -45,6 +46,8 @@ function toUserDto(user: {
   };
 }
 
+const withRole = { assignedRole: { select: { id: true, name: true } } } as const;
+
 export async function listUsers(query: ListUsersQuery) {
   const skip = (query.page - 1) * query.limit;
 
@@ -52,6 +55,10 @@ export async function listUsers(query: ListUsersQuery) {
 
   if (query.role) {
     where["role"] = query.role;
+  }
+
+  if (query.role_id) {
+    where["AND"] = [await hasRole(query.role_id)];
   }
 
   if (query.active !== undefined) {
@@ -71,8 +78,8 @@ export async function listUsers(query: ListUsersQuery) {
       where,
       skip,
       take: query.limit,
-      orderBy: { createdAt: "desc" },
-      include: { assignedRole: { select: { id: true, name: true } } },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      include: withRole,
     }),
     prisma.user.count({ where }),
   ]);
@@ -86,9 +93,9 @@ export async function listUsers(query: ListUsersQuery) {
 }
 
 export async function getUserById(id: string) {
-  const user = await prisma.user.findUnique({ where: { id } });
+  const user = await prisma.user.findUnique({ where: { id }, include: withRole });
   if (!user) {
-    throw Object.assign(new Error("User not found"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบผู้ใช้");
   }
   return { data: toUserDto(user) };
 }
@@ -100,21 +107,31 @@ export async function getUserById(id: string) {
 async function resolveRoleAssignment(roleId: string) {
   const role = await prisma.role.findUnique({ where: { id: roleId } });
   if (!role) {
-    throw Object.assign(new Error("ไม่พบ role ที่เลือก"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบ role ที่เลือก");
   }
   return { roleId: role.id, enumRole: role.isSystem ? ("admin" as const) : ("staff" as const) };
+}
+
+/**
+ * Users shown under a role: those assigned to it, and those made before the role
+ * tree (no assigned role) whose old role value has the same name.
+ */
+async function hasRole(roleId: string) {
+  const role = await prisma.role.findUnique({ where: { id: roleId } });
+  const legacy = role?.isSystem ? "admin" : (["staff", "viewer"] as const).find((r) => r === role?.name.toLowerCase());
+  return { OR: [{ roleId }, ...(legacy ? [{ roleId: null, role: legacy }] : [])] };
 }
 
 export async function createUser(input: CreateUserInput) {
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   if (existing) {
-    throw Object.assign(new Error("Email already in use"), { statusCode: 409 });
+    throw httpError(409, "อีเมลนี้ถูกใช้แล้ว");
   }
 
   if (input.username) {
     const usernameTaken = await prisma.user.findUnique({ where: { username: input.username } });
     if (usernameTaken) {
-      throw Object.assign(new Error("ชื่อผู้ใช้นี้ถูกใช้แล้ว"), { statusCode: 409 });
+      throw httpError(409, "ชื่อผู้ใช้นี้ถูกใช้แล้ว");
     }
   }
 
@@ -131,7 +148,7 @@ export async function createUser(input: CreateUserInput) {
       role: assignment ? assignment.enumRole : input.role,
       ...(assignment && { roleId: assignment.roleId }),
     },
-    include: { assignedRole: { select: { id: true, name: true } } },
+    include: withRole,
   });
 
   await createDefaultPermissions(user.id, user.role);
@@ -146,7 +163,7 @@ export async function updateUser(
 ) {
   const user = await prisma.user.findUnique({ where: { id } });
   if (!user) {
-    throw Object.assign(new Error("User not found"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบผู้ใช้");
   }
 
   // Prevent demoting the last admin
@@ -155,15 +172,13 @@ export async function updateUser(
       where: { role: "admin", active: true },
     });
     if (adminCount <= 1) {
-      throw Object.assign(
-        new Error("Cannot change role: this is the last active admin"),
-        { statusCode: 422 }
-      );
+      throw httpError(422, "เปลี่ยน role ไม่ได้ เพราะเป็น Admin คนสุดท้ายที่ใช้งานอยู่");
     }
   }
 
+  // The form sends the role along with every edit: one that stays the same changes nothing
   const assignment =
-    input.role_id != null ? await resolveRoleAssignment(input.role_id) : null;
+    input.role_id != null && input.role_id !== user.roleId ? await resolveRoleAssignment(input.role_id) : null;
 
   // Prevent removing the last admin via role-tree reassignment
   if (assignment && assignment.enumRole !== "admin" && user.role === "admin") {
@@ -171,10 +186,14 @@ export async function updateUser(
       where: { role: "admin", active: true },
     });
     if (adminCount <= 1) {
-      throw Object.assign(
-        new Error("Cannot change role: this is the last active admin"),
-        { statusCode: 422 }
-      );
+      throw httpError(422, "เปลี่ยน role ไม่ได้ เพราะเป็น Admin คนสุดท้ายที่ใช้งานอยู่");
+    }
+  }
+
+  if (input.email !== undefined) {
+    const emailTaken = await prisma.user.findFirst({ where: { email: input.email, id: { not: id } } });
+    if (emailTaken) {
+      throw httpError(409, "อีเมลนี้ถูกใช้แล้ว");
     }
   }
 
@@ -183,7 +202,7 @@ export async function updateUser(
       where: { username: input.username, id: { not: id } },
     });
     if (usernameTaken) {
-      throw Object.assign(new Error("ชื่อผู้ใช้นี้ถูกใช้แล้ว"), { statusCode: 409 });
+      throw httpError(409, "ชื่อผู้ใช้นี้ถูกใช้แล้ว");
     }
   }
 
@@ -197,7 +216,7 @@ export async function updateUser(
       ...(assignment && { roleId: assignment.roleId, role: assignment.enumRole }),
       ...(input.role_id === null && { roleId: null }),
     },
-    include: { assignedRole: { select: { id: true, name: true } } },
+    include: withRole,
   });
 
   return { data: toUserDto(updated) };
@@ -206,20 +225,16 @@ export async function updateUser(
 export async function deactivateUser(id: string, requesterId: string) {
   // Prevent self-deletion
   if (id === requesterId) {
-    throw Object.assign(new Error("Cannot deactivate your own account"), {
-      statusCode: 422,
-    });
+    throw httpError(422, "ปิดใช้งานบัญชีของตัวเองไม่ได้");
   }
 
   const user = await prisma.user.findUnique({ where: { id } });
   if (!user) {
-    throw Object.assign(new Error("User not found"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบผู้ใช้");
   }
 
   if (!user.active) {
-    throw Object.assign(new Error("User is already inactive"), {
-      statusCode: 422,
-    });
+    throw httpError(422, "ผู้ใช้นี้ถูกปิดใช้งานอยู่แล้ว");
   }
 
   // Prevent deactivating the last admin
@@ -228,16 +243,14 @@ export async function deactivateUser(id: string, requesterId: string) {
       where: { role: "admin", active: true },
     });
     if (activeAdminCount <= 1) {
-      throw Object.assign(
-        new Error("Cannot deactivate the last active admin account"),
-        { statusCode: 422 }
-      );
+      throw httpError(422, "ปิดใช้งานไม่ได้ เพราะเป็น Admin คนสุดท้ายที่ใช้งานอยู่");
     }
   }
 
   const updated = await prisma.user.update({
     where: { id },
     data: { active: false },
+    include: withRole,
   });
 
   return { data: toUserDto(updated) };
@@ -246,16 +259,17 @@ export async function deactivateUser(id: string, requesterId: string) {
 export async function reactivateUser(id: string) {
   const user = await prisma.user.findUnique({ where: { id } });
   if (!user) {
-    throw Object.assign(new Error("User not found"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบผู้ใช้");
   }
 
   if (user.active) {
-    throw Object.assign(new Error("User is already active"), { statusCode: 422 });
+    throw httpError(422, "ผู้ใช้นี้ใช้งานอยู่แล้ว");
   }
 
   const updated = await prisma.user.update({
     where: { id },
     data: { active: true },
+    include: withRole,
   });
 
   return { data: toUserDto(updated) };
@@ -264,14 +278,15 @@ export async function reactivateUser(id: string) {
 export async function resetPassword(id: string, input: ResetPasswordInput) {
   const user = await prisma.user.findUnique({ where: { id } });
   if (!user) {
-    throw Object.assign(new Error("User not found"), { statusCode: 404 });
+    throw httpError(404, "ไม่พบผู้ใช้");
   }
 
   const passwordHash = await bcrypt.hash(input.newPassword, 12);
 
   const updated = await prisma.user.update({
     where: { id },
-    data: { passwordHash },
+    data: { passwordHash, tokenVersion: { increment: 1 } }, // ends the sessions already open
+    include: withRole,
   });
 
   return { data: toUserDto(updated) };
