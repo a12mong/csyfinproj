@@ -41,6 +41,7 @@ const ACTION_LABELS: Record<string, string> = {
   view_pii: "เห็นข้อมูลส่วนบุคคลเต็ม",
   edit_schedule: "แก้ตารางค่างวด",
   send_reminder: "ส่งแจ้งเตือน",
+  import: "นำเข้าสัญญาจาก Excel",
   approve_payment: "อนุมัติ/ปฏิเสธการชำระ",
 };
 

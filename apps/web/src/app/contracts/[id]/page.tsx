@@ -316,7 +316,7 @@ export default function ContractDetailPage() {
                   label="คงเหลือ"
                   value={formatPrice(remainingAmount)}
                 />
-                {contract.notes && <InfoRow label="หมายเหตุ" value={contract.notes} />}
+                {contract.notes && <InfoRow label="หมายเหตุ" value={<span className="whitespace-pre-line">{contract.notes}</span>} />}
                 <InfoRow
                   label="สร้างโดย"
                   value={contract.createdBy?.name ?? "—"}
@@ -616,7 +616,10 @@ export default function ContractDetailPage() {
                     <tbody>
                       {contract.payments.map((payment) => (
                         <tr key={payment.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                          <td className="px-5 py-3 text-gray-600">{formatDate(payment.paymentDate)}</td>
+                          <td className="px-5 py-3 text-gray-600">
+                            {formatDate(payment.paymentDate)}
+                            {payment.notes && <p className="text-xs text-gray-400">{payment.notes}</p>}
+                          </td>
                           <td className="px-5 py-3 text-right font-medium text-gray-900">
                             {formatPrice(payment.amount)}
                           </td>

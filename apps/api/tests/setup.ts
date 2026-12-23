@@ -28,6 +28,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   // Clean up test data after each test
+  await testPrisma.taxInvoice.deleteMany({});
   await testPrisma.notificationLog.deleteMany({});
   await testPrisma.taxInvoice.deleteMany({});
   await testPrisma.saleAddon.deleteMany({});

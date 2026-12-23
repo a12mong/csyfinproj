@@ -60,6 +60,7 @@ const ENTITY_LABELS: Record<string, string> = {
   sales: "รายการขาย",
   customers: "ลูกค้า",
   contracts: "สัญญา",
+  "contract-imports": "นำเข้าสัญญาจาก Excel",
   installments: "งวดชำระ",
   payments: "การรับชำระ",
   finance: "การเงิน",

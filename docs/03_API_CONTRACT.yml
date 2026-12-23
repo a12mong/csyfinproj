@@ -295,6 +295,53 @@ endpoints:
         404: "CONTRACT_NOT_FOUND"
 
     - method: GET
+      path: /api/v1/contract-imports/template
+      description: "The Excel workbook the shop fills in with its existing paper contracts"
+      auth: "contracts.import"
+
+    - method: POST
+      path: /api/v1/contract-imports/preview
+      description: "Check a filled workbook against itself and the database; saves nothing"
+      auth: "contracts.import"
+      request:
+        multipart: { file: "xlsx, max 5 MB, max 1000 contracts" }
+      response:
+        200: { data: "{ file_hash, ready_count, error_count, already_imported_count, ready_remaining, ready_paid, file_issues, contracts: [{ row, account_no, customer_name, status, issues, missing, summary }] }" }
+
+    - method: POST
+      path: /api/v1/contract-imports
+      description: |
+        Import every contract in the workbook that passes the checks, each in its own
+        transaction: motorcycle + customer -> sale -> contract -> installments -> payments.
+        The paper account number becomes the contract number; numbers already in are skipped.
+        Amounts come from the paper. Imported payments are approved without tax invoices or
+        customer messages. A card without motorcycle details becomes a contract with no sale.
+      auth: "contracts.import"
+      request:
+        multipart: { file_hash: "from the preview", file: "the same xlsx" }
+      response:
+        201: { data: "{ imported_count, failed_count, error_count, already_imported_count, results }" }
+      errors:
+        409: "The file is not the one that was previewed"
+
+    - method: GET
+      path: /api/v1/contract-imports/incomplete
+      description: "Imported contracts still lacking an ID card, phone, sale or cash price"
+      auth: "contracts.view"
+
+    - method: PATCH
+      path: /api/v1/contract-imports/incomplete/:id
+      description: "Fill in what an imported contract lacks; installment amounts, due dates and payments never change"
+      auth: "contracts.edit"
+      request:
+        body:
+          id_card_number?: string
+          phone?: string
+          address?: string
+          cash_price?: number
+          motorcycle?: "{ brand, model, color, year, chassis_number, engine_number, down_payment }"
+
+    - method: GET
       path: /api/v1/contracts/schedule-preview
       description: "The schedule a new contract would get; saves nothing"
       auth: "contracts.edit"
