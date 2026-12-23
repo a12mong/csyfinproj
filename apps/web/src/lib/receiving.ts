@@ -92,6 +92,8 @@ export interface SupplierDefaultsApi {
 export interface KnownPart {
   part_number: string;
   in_stock: boolean;
+  /** false = switched off for sales; null = not in stock yet */
+  active: boolean | null;
   name: string | null;
   item_type: "part" | "accessory" | null;
   stock_qty: number | null;
