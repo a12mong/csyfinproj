@@ -724,6 +724,12 @@ function StepPreview({
               <span className="font-medium">{saleCount}</span>
             </div>
           )}
+          {form.notes.trim() && (
+            <div className="flex justify-between gap-4">
+              <span className="text-gray-500 shrink-0">หมายเหตุ</span>
+              <span className="font-medium text-right whitespace-pre-line break-words min-w-0">{form.notes.trim()}</span>
+            </div>
+          )}
         </div>
       </div>
 

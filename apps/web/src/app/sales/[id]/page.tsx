@@ -512,7 +512,7 @@ export default function SaleDetailPage() {
                           </td>
                           <td className="px-5 py-3 text-xs text-gray-600">
                             {linkedPayments.length > 0 ? (
-                              <div className="space-y-1.5 max-w-[280px] text-left">
+                              <div className="space-y-1.5 min-w-[220px] max-w-[280px] whitespace-normal text-left">
                                 {linkedPayments.map((p: any) => (
                                   <div key={p.id} className="border-b border-dashed border-gray-100 pb-1 last:border-0 last:pb-0">
                                     <div className="flex justify-between font-medium text-gray-800">
@@ -611,7 +611,7 @@ export default function SaleDetailPage() {
                   <tbody>
                     {sale.addons.map((a: any) => (
                       <tr key={a.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                        <td className="px-5 py-3 font-semibold text-gray-900">{a.name}</td>
+                        <td className="px-5 py-3 font-semibold text-gray-900 whitespace-normal min-w-[12rem]">{a.name}</td>
                         <td className="px-5 py-3 text-gray-600">{ADDON_TYPE_LABELS[a.type] ?? a.type}</td>
                         <td className="px-5 py-3 text-gray-600">
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${

@@ -76,15 +76,7 @@ export function allocate(installments: OpenInstallment[], amount: number): Alloc
   return result;
 }
 
-const REJECTED = "[Rejected] ";
-
-/** The API keeps the reason for a rejection as a last part of the notes. */
-export function splitNotes(notes: string | null | undefined): { note: string; reason: string } {
-  const text = notes ?? "";
-  const at = text.lastIndexOf(REJECTED);
-  if (at < 0) return { note: text, reason: "" };
-  return { note: text.slice(0, at).trim(), reason: text.slice(at + REJECTED.length).trim() };
-}
+export { paymentNoteParts as splitNotes } from "@/lib/paymentNotes";
 
 /** What the money of a row in the list is for. */
 export function itemLabel(p: PaymentRow): string {

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { User } from "@prisma/client";
 import { lockSales } from "../../src/lib/locks";
+import { SHOP } from "../../src/lib/shop";
 import { createTaxInvoice } from "../../src/modules/payments/invoices.service";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
@@ -363,6 +364,7 @@ describe("Payments fix pack", () => {
       const html = await print.text();
       expect(html).toContain("ยอดจัดไฟแนนซ์จาก ไฟแนนซ์ ทดสอบ");
       expect(html).not.toContain("เงินสดเต็มจำนวน");
+      for (const text of [SHOP.name, SHOP.taxId, SHOP.address, SHOP.phone]) expect(html).toContain(text);
     });
 
     it("lets a rejected down payment be received again, up to what is owed", async () => {
