@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ReceiptAction } from "@/components/ReceiptAction";
 import StatusBadge from "@/components/StatusBadge";
 import { API_BASE_URL } from "@/lib/api";
-import { TH, formatDate, formatPrice } from "@/lib/format";
+import { TH, formatDate, formatPrice, toNum } from "@/lib/format";
 import { PAYMENT_STATE_LABELS, paymentState } from "@/lib/paymentStatus";
 import {
   cancelledText,
@@ -272,6 +272,11 @@ function Section({
               )}
               {/* Under the name of the item, not under its checkbox */}
               <div className={isTickable ? "pl-8" : undefined}>
+                {toNum(p.withheldTax) > 0 && (
+                  <p className="text-xs text-gray-500">
+                    หัก ณ ที่จ่าย {formatPrice(toNum(p.withheldTax))} จากยอดเต็ม {formatPrice(toNum(p.amount) + toNum(p.withheldTax))}
+                  </p>
+                )}
                 {!sharesSlip && p.slipImageUrl && <SlipButton path={p.slipImageUrl} onShow={onShowSlip} />}
                 {!sharesDetails && <Details details={details[i]!} />}
                 {p.taxInvoices.map((inv) => (

@@ -353,6 +353,11 @@ describe("Money from a finance company", () => {
     const { html } = await shop.staff.page(`/receipts/${issued.data.id}/print`);
     expect(html).toContain("หัก ภาษี ณ ที่จ่าย");
 
+    // So does the card of the one who approves it
+    const { data: bills } = await shop.manager.done("GET", "/payments/bills?kind=sale");
+    const rows = bills.find((b: any) => b.sale?.id === sale.id).payments;
+    expect(Number(rows.find((p: any) => p.purpose === "commission").withheldTax)).toBe(42.06);
+
     // The invoice is for the whole commission
     await shop.approveAll({ sale_id: sale.id });
     const invoice = await prisma.taxInvoice.findFirstOrThrow({ where: { saleId: sale.id, type: "commission" } });
