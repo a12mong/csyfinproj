@@ -7,6 +7,7 @@ import {
   bikeEvents,
   bikeInvoices,
   bikesInStockSince,
+  inOrder,
   liveSaleOf,
   modelKey,
   partEvents,
@@ -21,8 +22,6 @@ import {
 
 const BIKES = "รถจักรยานยนต์";
 const PARTS = "อะไหล่และอุปกรณ์";
-
-const byDay = (a: { event: StockEvent }, b: { event: StockEvent }) => a.event.day.getTime() - b.event.day.getTime();
 
 /** Stock changed by hand is on record only from this day on. */
 async function historySince(): Promise<Date | null> {
@@ -47,7 +46,7 @@ function movementRows<T extends { event: StockEvent }>(
   buddhist: boolean
 ): Row[] {
   let balance = opening;
-  const lines = [...moves].sort(byDay).map((move): Row => {
+  const lines = [...moves].sort((a, b) => inOrder(a.event, b.event)).map((move): Row => {
     const { day, change, document, what } = move.event;
     balance += change;
     return {

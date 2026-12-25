@@ -69,6 +69,8 @@ describe("Stock reports", () => {
 
     const parts = (await read(admin, "stock_movement")).sheets[1];
     expect(parts.rows[0].text).toBe("หมวก (ยกมา 10)");
+    // In the order it happened, also within one day
+    expect(column(parts, "รายการ")).toEqual(["ปรับยอด", "ขาย"]);
     expect(column(parts, "คงเหลือ").at(-1)).toBe("7");
     expect(summary(parts, "คงเหลือทั้งหมด")).toBe("7 ชิ้น");
 
@@ -227,6 +229,28 @@ describe("Daily cash report", () => {
     expect(cells(sold, "total")).toEqual([["64,200.00", "64,200.00", "0.00"]]);
     expect(cells(income, "total")).toEqual([["65,500.00"]]); // without the 5,000 brought forward
     expect(cells(expenses, "total")).toEqual([["60,500.00"]]);
+  });
+
+  it("takes a cancelled sale off the profit and asks after its money", async () => {
+    await start(admin, 0);
+    const { sale } = await sell(admin);
+    await prisma.sale.update({ where: { id: sale.id }, data: { saleDate: day(daysAgo(3)) } });
+    await cancel(admin, sale.id);
+
+    const before = await read(admin, "daily_cash_flow", oneDay);
+    expect(summary(before.sheets[0], "หักกำไรคืนรถ")).toBe("10,700.00 บาท");
+    expect(summary(before.sheets[0], "กำไรสุทธิขั้นต้นประจำวัน")).toBe("-10,700.00 บาท");
+    expect(before.checks.join()).toContain("การขายที่ยกเลิกแล้ว 64,200.00 บาท");
+
+    await admin.done("POST", "/cash-drawer/entries", {
+      date: today,
+      lines: [{ category: "customer_refund", amount: 64200, description: "ยกเลิกซื้อรถ" }],
+    });
+    const after = await read(admin, "daily_cash_flow", oneDay);
+    expect(summary(after.sheets[0], "เงินสดประจำวัน")).toBe("0.00 บาท");
+    // Money given back is not an expense
+    expect(summary(after.sheets[0], "กำไรสุทธิขั้นต้นประจำวัน")).toBe("-10,700.00 บาท");
+    expect(after.checks.join()).not.toContain("การขายที่ยกเลิกแล้ว");
   });
 
   it("says nothing of profit to who may not see costs", async () => {

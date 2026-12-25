@@ -371,7 +371,19 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
   const waiting = sumOf([...drawer.statement.money_in, ...drawer.statement.money_out], (l) => l.pending);
   if (waiting > 0) checks.push(`มีรายการรออนุมัติรวม ${money(waiting)} บาทอยู่ในยอดนี้แล้ว`);
 
-  const transfers = await transfersIn({ from, to: date });
+  const refunded = drawer.statement.money_out.some((l) => l.key === "customer_refund");
+  const [transfers, ofCancelled] = await Promise.all([
+    transfersIn({ from, to: date }),
+    prisma.payment.findMany({
+      where: { id: { in: drawer.payments.map((p) => p.id) }, sale: { status: "cancelled" } },
+      select: { amount: true },
+    }),
+  ]);
+  if (ofCancelled.length > 0 && !refunded) {
+    checks.push(
+      `เงินสดของการขายที่ยกเลิกแล้ว ${money(sumOf(ofCancelled, (p) => p.amount))} บาทยังนับอยู่ในเก๊ะ ถ้าคืนลูกค้าแล้ว ให้บันทึกเงินออกเป็น "คืนเงินลูกค้า"`
+    );
+  }
   return report(
     [
       summarySheet(drawer, transfers, sold, returned, covered, context),

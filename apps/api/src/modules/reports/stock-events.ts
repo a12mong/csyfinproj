@@ -8,11 +8,16 @@ import { dayOf } from "./format.js";
 export interface StockEvent {
   /** Date-only */
   day: Date;
+  /** When it was recorded: puts the events of one day in order */
+  at: Date;
   what: string;
   document: string;
   /** Pieces into stock, or out of it when negative */
   change: number;
 }
+
+export const inOrder = (a: StockEvent, b: StockEvent) =>
+  a.day.getTime() - b.day.getTime() || a.at.getTime() - b.at.getTime();
 
 export const totalOf = (events: readonly StockEvent[]): number => events.reduce((sum, e) => sum + e.change, 0);
 
@@ -41,7 +46,7 @@ const saleDocument = (sale: SaleDocuments) =>
   bikeInvoices(sale)[0] ?? sale.contractSales[0]?.contract.contractNumber ?? "-";
 
 /** updatedAt: sales cancelled before cancelledAt existed were given it then, so this is only a safeguard */
-const cancelledOn = (sale: { cancelledAt: Date | null; updatedAt: Date }) => dayOf(sale.cancelledAt ?? sale.updatedAt);
+const cancelledAt = (sale: { cancelledAt: Date | null; updatedAt: Date }) => sale.cancelledAt ?? sale.updatedAt;
 
 const earliest = (...days: Date[]) => new Date(Math.min(...days.map((d) => d.getTime())));
 
@@ -80,6 +85,7 @@ export function receiptOf(bike: StockBike) {
   const known = note?.receivedDate ?? dayOf(bike.createdAt);
   return {
     day: earliest(known, ...bike.sales.map((s) => s.saleDate)),
+    at: earliest(note?.verifiedAt ?? bike.createdAt, ...bike.sales.map((s) => s.createdAt)),
     note: note?.noteNumber ?? null,
     // On a scanned note, the supplier's number is that of the delivery note
     supplierInvoice: bike.purchaseInvoiceItems[0]?.purchaseInvoice.invoiceNumber ?? typedIn?.supplierDocNumber ?? null,
@@ -94,6 +100,7 @@ export function bikeEvents(bike: StockBike): StockEvent[] {
   const events: StockEvent[] = [
     {
       day: receipt.day,
+      at: receipt.at,
       what: receipt.note ? "รับเข้า" : "เพิ่มรถเอง",
       document: receipt.note ?? "-",
       change: 1,
@@ -101,9 +108,10 @@ export function bikeEvents(bike: StockBike): StockEvent[] {
   ];
   for (const sale of bike.sales) {
     const document = saleDocument(sale);
-    events.push({ day: sale.saleDate, what: "ขาย", document, change: -1 });
+    events.push({ day: sale.saleDate, at: sale.createdAt, what: "ขาย", document, change: -1 });
     if (sale.status === "cancelled") {
-      events.push({ day: cancelledOn(sale), what: "ยกเลิกขาย", document, change: 1 });
+      const at = cancelledAt(sale);
+      events.push({ day: dayOf(at), at, what: "ยกเลิกขาย", document, change: 1 });
     }
   }
   return events;
@@ -120,7 +128,7 @@ const partInclude = {
   saleAddons: { include: { sale: { include: saleDocuments } } },
   deliveryNoteItems: {
     where: { deliveryNote: { stockPosted: true, status: { not: "cancelled" } } },
-    include: { deliveryNote: { select: { noteNumber: true, receivedDate: true } } },
+    include: { deliveryNote: { select: { noteNumber: true, receivedDate: true, verifiedAt: true, createdAt: true } } },
   },
 } satisfies Prisma.AddonInclude;
 
@@ -138,21 +146,23 @@ export function stockedParts(): Promise<StockPart[]> {
 export function partEvents(part: StockPart): StockEvent[] {
   const events: StockEvent[] = part.deliveryNoteItems.map(({ deliveryNote, quantity }) => ({
     day: deliveryNote.receivedDate,
+    at: deliveryNote.verifiedAt ?? deliveryNote.createdAt,
     what: "รับเข้า",
     document: deliveryNote.noteNumber,
     change: quantity,
   }));
   for (const { sale } of part.saleAddons) {
     const document = saleDocument(sale);
-    events.push({ day: sale.saleDate, what: "ขาย", document, change: -1 });
+    events.push({ day: sale.saleDate, at: sale.createdAt, what: "ขาย", document, change: -1 });
     if (sale.status === "cancelled") {
-      events.push({ day: cancelledOn(sale), what: "ยกเลิกขาย", document, change: 1 });
+      const at = cancelledAt(sale);
+      events.push({ day: dayOf(at), at, what: "ยกเลิกขาย", document, change: 1 });
     }
   }
   for (const { change, createdAt, user } of part.stockAdjustments) {
-    events.push({ day: dayOf(createdAt), what: "ปรับยอด", document: user?.name ?? "-", change });
+    events.push({ day: dayOf(createdAt), at: createdAt, what: "ปรับยอด", document: user?.name ?? "-", change });
   }
-  return events.sort((a, b) => a.day.getTime() - b.day.getTime());
+  return events.sort(inOrder);
 }
 
 /**
