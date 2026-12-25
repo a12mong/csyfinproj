@@ -122,6 +122,15 @@ export async function createSale(
       const exists = await tx.motorcycle.count({ where: { id: input.motorcycle_id } });
       throw exists ? httpError(409, "รถคันนี้ถูกขายไปแล้ว") : httpError(404, "ไม่พบรถจักรยานยนต์");
     }
+    // Contracts and the registration need it. A bike received by scanning gets it
+    // from its purchase tax invoice, or from someone who reads it off the bike.
+    const { engineNumber } = await tx.motorcycle.findUniqueOrThrow({
+      where: { id: input.motorcycle_id },
+      select: { engineNumber: true },
+    });
+    if (!engineNumber) {
+      throw httpError(409, "รถคันนี้ยังไม่มีเลขเครื่องยนต์ กรุณาใส่ในคลังสินค้าก่อนขาย");
+    }
 
     const invoiceCustomerId =
       input.payment_method === "finance_company" && invoiceCustomer.type !== "finance"

@@ -218,12 +218,21 @@ export function splitFrameEngine(cell: string): { chassis: string; engine: strin
   return m ? { chassis: fixFrame(m[1]!), engine: normalizeCode(m[2]!) } : null;
 }
 
+/** A frame number on a line without an engine number behind it: maker, model, serial number. */
+const LONE_FRAME = /^(.*?)(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{10}\d{6})(?![A-Za-z0-9])(.*)$/;
+
 function parseBikes(lines: string[]): ParsedBike[] {
   const bikes: ParsedBike[] = [];
   for (const line of lines) {
-    const m = /^(.*?)([A-Za-z0-9]{17})\s*[/|]\s*([A-Za-z0-9]{3,6}\s?-\s?\d{5,8})(.*)$/.exec(line);
-    if (!m) continue;
-    const numbers = splitFrameEngine(`${m[2]}/${m[3]}`)!;
+    const paired = /^(.*?)([A-Za-z0-9]{17})\s*[/|]\s*([A-Za-z0-9]{3,6}\s?-\s?\d{5,8})(.*)$/.exec(line);
+    // A delivery note may list the frame number alone, or the engine number in a column of its own
+    const lone = paired ? null : LONE_FRAME.exec(line);
+    if (!paired && !lone) continue;
+    const ownColumn = lone && /(?<![A-Za-z0-9])([A-Za-z0-9]{3,6}\s?-\s?\d{5,8})(?!\d)/.exec(`${lone[1]} ${lone[3]}`)?.[1];
+    const numbers = paired
+      ? splitFrameEngine(`${paired[2]}/${paired[3]}`)!
+      : { chassis: fixFrame(lone![2]!), engine: ownColumn ? normalizeCode(ownColumn) : "" };
+    const m = paired ?? ["", lone![1]!.replace(ownColumn ?? "\0", ""), "", "", lone![3]!];
 
     const left = m[1]!
       .replace(/[—–|~]+|\s-+\s*$/g, " ")
@@ -232,7 +241,9 @@ function parseBikes(lines: string[]): ParsedBike[] {
       .trim();
     const readColor = new RegExp(`([${THAI}][${THAI}\\s/-]*)$`).exec(left)?.[1]?.trim() ?? null;
     const rest = (readColor ? left.slice(0, left.length - readColor.length) : left).trim().split(" ");
-    const color = readColor?.replace(/^นำเงิน/, "น้ำเงิน") ?? null; // tone mark often missed
+    // The tone mark is often missed or read twice, and ำ read as า
+    const color =
+      readColor?.replace(/น้*[ำา](?=เงิน|ตาล)/g, "น้ำ").replace(new RegExp(`ดา(?![${THAI}])`, "g"), "ดำ") ?? null;
 
     let code: string | null = null;
     let version: string | null = null;
@@ -384,6 +395,33 @@ function score(doc: ParsedDocument): number {
   return doc.parts.filter((p) => p.check.length === 0).length * 2 + doc.parts.length + doc.bikes.length * 3;
 }
 
+/**
+ * Bikes whose frame numbers start the same are one model, so what most of their
+ * lines say about the model corrects the lines that were read badly.
+ */
+export function settleModels(bikes: ParsedBike[]): ParsedBike[] {
+  const words = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return bikes.map((bike) => {
+    const same = bikes.filter((b) => b.chassis_number.slice(0, 8) === bike.chassis_number.slice(0, 8));
+    // The code ends in a letter, which is easily read as a digit
+    const code = bike.model_code?.replace(/^(\d{3})8$/, "$1B") ?? null;
+    const sure = code && /^\d{3}[A-Z]$/.test(code) ? code : null;
+    if (same.length < 3) return { ...bike, model_code: sure ?? code };
+    const version = vote(same.map((b) => b.model_version)).value;
+    const names = same.map((b) => {
+      const cut = version ? b.description.toUpperCase().indexOf(version) : -1;
+      return (cut > 0 ? b.description.slice(0, cut) : b.description).replace(/^\s*(?:\S{1,2}\s+)*(?=[A-Z][A-Z0-9 .-]{2,}\s*:)/, "").trim();
+    });
+    const usual = vote(names.map(words)).value;
+    return {
+      ...bike,
+      model_code: sure,
+      model_version: version,
+      description: names.find((n) => words(n) === usual) ?? bike.description,
+    };
+  });
+}
+
 /** The value most readings agree on (the earliest on a tie), and whether all do. */
 function vote<T>(values: Array<T | null | undefined>): { value: T | null; unanimous: boolean } {
   const counts = new Map<T, number>();
@@ -447,5 +485,6 @@ export function mergeReadings(readings: ParsedDocument[]): ParsedDocument & { ch
     return out;
   });
 
+  merged.bikes = settleModels(merged.bikes);
   return { ...merged, check };
 }

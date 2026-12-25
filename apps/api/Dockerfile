@@ -35,9 +35,10 @@ RUN npx prisma generate
 
 # ---------- runtime ----------
 FROM base AS runner
-# tesseract reads photos of supplier documents on the receiving screen; it runs
-# in this container, so the photos never leave the server
-RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-tha
+# tesseract reads photos of supplier documents on the receiving screens and
+# poppler-utils reads PDFs; both run in this container, so the documents never
+# leave the server
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-tha poppler-utils
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=4000

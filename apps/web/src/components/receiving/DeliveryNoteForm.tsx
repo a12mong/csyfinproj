@@ -506,6 +506,12 @@ export default function DeliveryNoteForm({ note }: Props) {
   }
 
   function applyDocument(doc: ReadDocumentApi) {
+    if (!note && doc.bikes.length > 0) {
+      alertError(
+        "ใบนี้เป็นใบรถจักรยานยนต์ รถที่เพิ่งมาส่งให้ใช้ปุ่ม รับรถเข้า ส่วนใบกำกับภาษีให้บันทึกในเมนู ใบกำกับภาษีซื้อ"
+      );
+      return;
+    }
     const type = doc.bikes.length > 0 ? "motorcycle" : "parts";
     setMode(type);
     mergeKnown(doc.known);
@@ -789,8 +795,8 @@ export default function DeliveryNoteForm({ note }: Props) {
       onKeyDown={handleKeyDown}
       className="space-y-5"
     >
-      {/* Document type */}
-      <div className="flex bg-gray-100 p-1 rounded-lg w-fit">
+      {/* Document type. New motorcycles are received by scanning, not on this form. */}
+      <div className={`flex bg-gray-100 p-1 rounded-lg w-fit ${note ? "" : "hidden"}`}>
         {(
           [
             ["parts", "ใบอะไหล่ / อุปกรณ์"],

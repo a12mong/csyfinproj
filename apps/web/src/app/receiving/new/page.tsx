@@ -15,9 +15,9 @@ export default function NewReceivingPage() {
             รับสินค้าเข้า
           </Link>
           <span>/</span>
-          <span className="text-gray-900 font-medium">รับของใหม่</span>
+          <span className="text-gray-900 font-medium">รับอะไหล่</span>
         </div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-5">รับของใหม่</h1>
+        <h1 className="text-2xl font-bold text-gray-900 mb-5">รับอะไหล่และอุปกรณ์</h1>
         {canEdit ? (
           <DeliveryNoteForm />
         ) : (
