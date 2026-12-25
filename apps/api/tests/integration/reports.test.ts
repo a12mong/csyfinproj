@@ -65,7 +65,7 @@ describe("Stock reports", () => {
   it("adds up a part's deliveries, sales, cancelled sales and changes by hand", async () => {
     const helmet = await factories.createAddon({ name: "หมวก", type: "accessory", price: 500 as never, stockQty: 10 });
     await admin.done("PATCH", `/addons/${helmet.id}`, { stock_delta: -2 });
-    const { sale } = await sell(admin, { addons: [{ addon_id: helmet.id, billing_option: "pay_separately" }] });
+    const { sale } = await sell(admin, { addons: [{ id: helmet.id, billing_option: "pay_separately" }] });
 
     const parts = (await read(admin, "stock_movement")).sheets[1];
     expect(parts.rows[0].text).toBe("หมวก (ยกมา 10)");
@@ -131,7 +131,7 @@ describe("Stock reports", () => {
 
 describe("VAT reports", () => {
   it("lists the shop's invoices with the tax ID of companies, never a person's ID card", async () => {
-    const company = { name: "บริษัท ทดสอบ จำกัด", type: "corporate" as never, idCardNumber: "0105500000001", taxBranch: "สำนักงานใหญ่" };
+    const company = { name: "บริษัท ทดสอบ จำกัด", type: "personal", idCardNumber: "0105500000001", taxBranch: "สำนักงานใหญ่" };
     await sell(admin, {}, {}, company);
     const person = await sell(admin, {}, {}, { name: "สมหญิง ทดสอบ", idCardNumber: "1100000000001" });
     await cancel(admin, person.sale.id);
