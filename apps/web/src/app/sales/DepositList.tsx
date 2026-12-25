@@ -127,7 +127,7 @@ function DepositCard({
             {bike ? (
               <>
                 {isBooking && "จอง "}
-                {bike.name} {bike.color} <span title={bike.chassis_number}>{shortFrame(bike.chassis_number)}</span>
+                {bike.name} {bike.color} <span title={bike.chassis_number} className="whitespace-nowrap">{shortFrame(bike.chassis_number)}</span>
               </>
             ) : (
               deposit.wanted && `รอรถเข้า: ${deposit.wanted}`
@@ -215,13 +215,15 @@ function Movement({
   receipt: ReactNode;
   onChanged: () => void;
 }) {
-  const { user, hasAction } = useAuth();
+  const { user, hasAction, hasPermission } = useAuth();
   const [saving, setSaving] = useState(false);
   const isIn = m.type === "received";
   const rejected = m.state === "rejected";
-  // Cash is approved in the cash drawer and received money on the payments page: only these wait here
+  // Cash is approved in the cash drawer and received money on the payments page: only the rest waits here
   const isPayout = m.type === "refund" || m.type === "fee_paid" || m.type === "kept";
-  const waitsHere = isPayout && m.state === "pending" && !m.reference;
+  const waits = m.state === "pending";
+  const waitsHere = isPayout && waits && !m.reference;
+  const waitsInDrawer = isPayout && waits && !waitsHere;
   const isOwn = m.recorded_by?.id === user?.id;
   const mayApprove = waitsHere && hasAction("payments", "approve_payment") && (!isOwn || hasAction("payments", "approve_own"));
 
@@ -269,6 +271,14 @@ function Movement({
           </p>
           <p className="text-xs text-gray-500">{details}</p>
           {m.notes && <p className="text-xs text-gray-500">{m.notes}</p>}
+          {waitsInDrawer &&
+            (hasPermission("cash_drawer", "canView") ? (
+              <Link href="/cash-drawer" className="text-xs font-semibold text-primary-600 hover:underline">
+                อนุมัติที่รายการเบ็ดเตล็ด
+              </Link>
+            ) : (
+              <p className="text-xs text-amber-700">รออนุมัติที่รายการเบ็ดเตล็ด</p>
+            ))}
           {m.reject_reason && <p className="text-xs text-red-700">เหตุผลที่ปฏิเสธ: {m.reject_reason}</p>}
           {receipt}
         </div>

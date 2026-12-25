@@ -100,8 +100,8 @@ export interface BillPayment
   verifiedBy?: Person | null;
   rejectedBy?: Person | null;
   taxInvoices: Array<Pick<TaxInvoice, "id" | "invoiceNumber">>;
-  /** Money of this deposit: put in, or used to pay */
-  deposit: { id: string; depositNumber: string } | null;
+  /** Money of this deposit: put in, or used to pay. `waiting`: some that was put in is not approved yet */
+  deposit: { id: string; depositNumber: string; waiting: boolean } | null;
   receipt: ReceiptRef | null;
 }
 

@@ -169,14 +169,15 @@ describe("Wholesale bills", () => {
     await makeOverdue(late.id, 3);
     const paid = await shop.staff.pay({ wholesale_bill_id: late.id, amount: 15000 });
     await shop.manager.verify(paid.body.data.id);
+    expect((await shop.staff.pay({ wholesale_bill_id: soon.id, amount: 4000 })).status).toBe(201);
 
     const open = await shop.staff.done("GET", "/wholesale-bills");
     expect(open.data.map((b: any) => b.id)).toEqual([late.id, soon.id, later.id]);
     expect(open.data[0]).toMatchObject({ days_overdue: 3, days_left: -3 });
     expect(open.summary).toEqual({
-      open: { count: 3, amount: 75000 },
-      overdue: { count: 1, amount: 25000 },
-      due_soon: { count: 1, amount: 30000 },
+      open: { count: 3, amount: 71000, pending: 4000 },
+      overdue: { count: 1, amount: 25000, pending: 0 },
+      due_soon: { count: 1, amount: 26000, pending: 4000 },
     });
     const only = async (query: string) => (await shop.staff.done("GET", `/wholesale-bills?${query}`)).data.map((b: any) => b.id);
     expect(await only("state=overdue")).toEqual([late.id]);

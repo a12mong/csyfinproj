@@ -44,6 +44,9 @@ export function WholesaleList({ version, onOpen }: { version: number; onOpen: (i
             <p className="text-xs text-gray-500">{label}</p>
             <p className={`text-xl font-bold tabular-nums sm:mt-1 ${sum?.amount ? className : "text-gray-400"}`}>
               {sum ? formatPrice(sum.amount) : "…"}
+              {!!sum?.pending && (
+                <span className="block text-right text-xs font-medium text-amber-700 sm:text-left">รออนุมัติ {formatPrice(sum.pending)}</span>
+              )}
             </p>
           </div>
         ))}

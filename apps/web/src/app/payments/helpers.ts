@@ -89,7 +89,7 @@ export function itemLabel(p: BillPayment): string {
     case "down_payment":
       return "เงินดาวน์";
     case "motorcycle":
-      return "ค่ารถ (เงินสด)";
+      return "ค่ารถ";
     case "finance_payout":
       return "ยอดจัดไฟแนนซ์";
     case "commission":
