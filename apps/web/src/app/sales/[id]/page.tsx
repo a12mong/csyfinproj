@@ -161,7 +161,7 @@ export default function SaleDetailPage() {
 
   return (
     <DashboardLayout>
-      <div className="px-8 py-6 max-w-3xl">
+      <div className="px-8 py-6 max-w-4xl">
         {/* Breadcrumb */}
         <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
           <Link href="/sales" className="hover:text-gray-700 transition-colors">
