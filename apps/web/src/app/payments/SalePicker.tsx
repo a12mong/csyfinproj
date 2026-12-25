@@ -172,6 +172,10 @@ export function SalePicker({
           </div>
           {sale.status === "cancelled" ? (
             <Notice tone="error">รายการขายนี้ถูกยกเลิกแล้ว รับชำระไม่ได้</Notice>
+          ) : sale.wholesaleBill ? (
+            <Notice tone="info">
+              รถคันนี้อยู่ในบิลขายส่ง {sale.wholesaleBill.billNumber} ให้เลือกวิธีค้นหา “ขายส่ง” แล้วรับชำระทั้งบิล
+            </Notice>
           ) : !sale.receivables?.length ? (
             <Notice tone="info">รายการขายนี้ไม่มีรายการให้รับชำระนอกจากค่างวด</Notice>
           ) : (

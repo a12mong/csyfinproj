@@ -17,7 +17,8 @@ export default function CancelSale({ sale, onCancelled }: { sale: SaleDetail; on
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  if (sale.status === "cancelled" || !hasAction("sales", "edit")) return null;
+  // Its money is on the bill, and so is the choice of what to cancel
+  if (sale.status === "cancelled" || sale.wholesaleBill || !hasAction("sales", "edit")) return null;
 
   const received = sale.approvedAmount > 0;
   const blocked = sale.linkedContract

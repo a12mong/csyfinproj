@@ -24,6 +24,9 @@ const ENTITY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "", label: "ทุกประเภท" },
   { value: "auth", label: "การเข้าสู่ระบบ" },
   { value: "sales", label: "รายการขาย" },
+  { value: "wholesale-bills", label: "บิลขายส่ง" },
+  { value: "deposits", label: "มัดจำและเงินฝาก" },
+  { value: "receipts", label: "ใบเสร็จรับเงิน" },
   { value: "payments", label: "การรับชำระ" },
   { value: "customers", label: "ลูกค้า" },
   { value: "contracts", label: "สัญญา" },
@@ -45,6 +48,7 @@ const ENTITY_OPTIONS: Array<{ value: string; label: string }> = [
 const RECORD_PAGES: Record<string, string> = {
   contracts: "/contracts/",
   sales: "/sales/",
+  "wholesale-bills": "/sales?tab=wholesale&bill=",
   customers: "/customers/",
   "delivery-notes": "/receiving/",
   "bike-receivings": "/receiving?open=",

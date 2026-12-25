@@ -4,22 +4,26 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ContractLateFees } from "@csyfinproj/shared";
 import { API_BASE_URL, apiErrorFrom } from "@/lib/api";
 import { formatPrice, round2, sumMoney, toNum, todayLocalISO } from "@/lib/format";
+import { receiptFor } from "@/lib/receive";
+import type { ReceiptRef } from "@/lib/sales";
 import { alertError, alertInfo, confirm, toastSuccess } from "@/lib/swal";
 import { usePreview } from "@/lib/usePreview";
 import { ContractPicker, CustomerPicker, InstallmentPicker, type PickerProps } from "./ContractPickers";
 import { SalePicker, buyerOf } from "./SalePicker";
+import { WholesalePicker } from "./WholesalePicker";
 import { AllocationPreview, ContractBalance } from "./TargetSummary";
 import { allocate, owedOn } from "./helpers";
 import type { Target } from "./types";
 import { Label, Notice, inputClass } from "./ui";
 
-export type Mode = "customer" | "installment" | "contract" | "sale";
+export type Mode = "customer" | "installment" | "contract" | "sale" | "wholesale";
 
 const MODES: Record<Mode, { label: string; missing: string }> = {
   customer: { label: "ลูกค้า", missing: "กรุณาค้นหาลูกค้าและเลือกสัญญาก่อน" },
   installment: { label: "งวดชำระ", missing: "กรุณาเลือกงวดที่ต้องการชำระ" },
   contract: { label: "เลขสัญญา", missing: "กรุณาค้นหาและเลือกสัญญาก่อน" },
   sale: { label: "รายการขาย", missing: "กรุณาค้นหารายการขายและเลือกรายการที่รับชำระ" },
+  wholesale: { label: "ขายส่ง", missing: "กรุณาเลือกบิลขายส่ง" },
 };
 
 /** What the address asks for, e.g. /payments?saleId=…&purpose=down_payment */
@@ -35,12 +39,14 @@ const daysAgo = (n: number) => todayLocalISO(new Date(Date.now() - n * 86_400_00
 /** What can go to installments (or the sale item) at most. */
 function balanceOf(target: Target): number {
   if (target.kind === "sale") return target.item.outstanding;
+  if (target.kind === "wholesale") return target.bill.outstanding;
   if (target.kind === "installment") return owedOn(target.installment);
   return sumMoney(target.installments, owedOn);
 }
 
 function payerOf(target: Target): string {
   if (target.kind === "sale") return buyerOf(target.sale)?.name ?? "";
+  if (target.kind === "wholesale") return target.bill.customer.name;
   if (target.kind === "installment") return target.installment.sale?.customer?.name ?? "";
   return target.contract.customer?.name ?? "";
 }
@@ -55,7 +61,7 @@ export function ReceiveForm({
 }: {
   preset: Preset;
   /** `mode` = the way of searching in use, to go on with */
-  onSaved: (message: string, mode: Mode) => void;
+  onSaved: (message: string, mode: Mode, receipt?: ReceiptRef) => void;
 }) {
   const [picker, setPicker] = useState<Preset>(preset);
   const [target, setTarget] = useState<Target | null>(null);
@@ -119,8 +125,7 @@ export function ReceiveForm({
     return null;
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submit(withReceipt: boolean) {
     if (submitting) return;
     const refused = problem();
     setError(refused);
@@ -142,6 +147,8 @@ export function ReceiveForm({
       form.append("sale_id", target.sale.id);
       form.append("purpose", target.item.purpose);
       if (target.item.addon_id) form.append("addon_id", target.item.addon_id);
+    } else if (target.kind === "wholesale") {
+      form.append("wholesale_bill_id", target.bill.id);
     } else if (target.kind === "installment") {
       form.append("installment_id", target.installment.id);
     } else {
@@ -158,11 +165,20 @@ export function ReceiveForm({
     try {
       const res = await fetch(`${API_BASE_URL}/payments`, { method: "POST", credentials: "include", body: form });
       if (!res.ok) throw await apiErrorFrom(res);
-      const { warnings } = (await res.json()) as { warnings?: string[] };
+      const { data, warnings = [] } = (await res.json()) as { data: { batchId: string }; warnings?: string[] };
       const message = `บันทึกรับชำระ ${formatPrice(round2(paid + fee))} จาก ${payerOf(target)} แล้ว รออนุมัติ`;
-      if (warnings?.length) alertInfo("บันทึกการรับชำระแล้ว", warnings.join("\n"));
+      let receipt: ReceiptRef | undefined;
+      if (withReceipt) {
+        try {
+          receipt = await receiptFor(data.batchId);
+        } catch (err) {
+          // The money is recorded: this form must not record it again
+          warnings.push(`ออกใบเสร็จไม่สำเร็จ: ${err instanceof Error ? err.message : ""} กดออกใบเสร็จอีกครั้งได้ที่รายการ`);
+        }
+      }
+      if (warnings.length > 0) alertInfo("บันทึกการรับชำระแล้ว", warnings.join("\n"));
       else toastSuccess("บันทึกการรับชำระแล้ว");
-      onSaved(message, picker.mode);
+      onSaved(message, picker.mode, receipt);
     } catch (err) {
       const message = err instanceof Error ? err.message : "บันทึกการรับชำระไม่สำเร็จ";
       alertError(message);
@@ -175,17 +191,23 @@ export function ReceiveForm({
   const pickerProps: PickerProps = { initialId: picker.id, target, onSelect: select };
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit(true);
+      }}
+      className="space-y-4"
+    >
       <div>
         <Label required>วิธีค้นหารายการ</Label>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
           {(Object.keys(MODES) as Mode[]).map((m) => (
             <button
               key={m}
               type="button"
               aria-pressed={picker.mode === m}
               onClick={() => picker.mode !== m && changePicker({ mode: m })}
-              className={`flex-1 py-1.5 px-2 rounded-md text-sm font-medium border transition-colors ${
+              className={`whitespace-nowrap py-1.5 px-2 rounded-md text-sm font-medium border transition-colors ${
                 picker.mode === m
                   ? "bg-primary-600 text-white border-primary-600"
                   : "bg-white text-gray-600 border-gray-300 hover:border-gray-400"
@@ -200,6 +222,7 @@ export function ReceiveForm({
       {picker.mode === "customer" && <CustomerPicker {...pickerProps} />}
       {picker.mode === "installment" && <InstallmentPicker {...pickerProps} />}
       {picker.mode === "contract" && <ContractPicker {...pickerProps} />}
+      {picker.mode === "wholesale" && <WholesalePicker {...pickerProps} />}
       {picker.mode === "sale" && (
         <SalePicker
           {...pickerProps}
@@ -215,7 +238,11 @@ export function ReceiveForm({
 
       <div>
         <Label required htmlFor="amount">
-          {target?.kind === "sale" ? `จำนวนเงิน ${target.item.label} (บาท)` : "จำนวนเงินค่างวด (บาท)"}
+          {target?.kind === "sale"
+            ? `จำนวนเงิน ${target.item.label} (บาท)`
+            : picker.mode === "wholesale"
+              ? "จำนวนเงินค่ารถขายส่ง (บาท)"
+              : "จำนวนเงินค่างวด (บาท)"}
         </Label>
         <input
           id="amount"
@@ -335,6 +362,7 @@ export function ReceiveForm({
             รับจาก <strong>{payerOf(target)}</strong>
             {target.kind === "contract" && <span className="font-mono"> · {target.contract.contractNumber}</span>}
             {target.kind === "sale" && ` · ${target.item.label}`}
+            {target.kind === "wholesale" && ` · บิลขายส่ง ${target.bill.bill_number}`}
           </p>
           <p className="font-semibold">
             รวมรับเงิน {formatPrice(round2(paid + fee))}
@@ -349,7 +377,15 @@ export function ReceiveForm({
         disabled={submitting || lateFees.loading}
         className="w-full py-2.5 px-4 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
       >
-        {submitting ? "กำลังบันทึก…" : "บันทึกการรับชำระ"}
+        {submitting ? "กำลังบันทึก…" : "บันทึกและออกใบเสร็จ"}
+      </button>
+      <button
+        type="button"
+        onClick={() => submit(false)}
+        disabled={submitting || lateFees.loading}
+        className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50"
+      >
+        บันทึกอย่างเดียว
       </button>
     </form>
   );

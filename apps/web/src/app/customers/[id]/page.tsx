@@ -8,7 +8,7 @@ import FormModal from "@/components/FormModal";
 import { API_BASE_URL, ApiError, apiErrorFrom, apiFetch } from "@/lib/api";
 import { confirm as swalConfirm, toastSuccess, alertError } from "@/lib/swal";
 import { useAuth } from "@/contexts/AuthContext";
-import { formatPrice, formatDate, formatDateTime, TH } from "@/lib/format";
+import { formatPrice, formatDate, formatDateTime, saleStatusLabel, TH } from "@/lib/format";
 import type { Sale, PaginatedResponse } from "@csyfinproj/shared";
 import EditCustomerForm from "./EditCustomerForm";
 import QrImage from "./QrImage";
@@ -739,7 +739,7 @@ export default function CustomerDetailPage() {
                               SALE_STATUS_STYLES[sale.status] ?? "bg-gray-100 text-gray-500"
                             }`}
                           >
-                            {TH.saleStatus[sale.status] ?? sale.status}
+                            {saleStatusLabel(sale)}
                           </span>
                         </td>
                         <td className="px-5 py-3 text-right">

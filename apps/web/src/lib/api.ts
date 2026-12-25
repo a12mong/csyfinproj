@@ -48,6 +48,7 @@ const FIELD_LABELS: Record<string, string> = {
   discount_amount: "ส่วนลด",
   down_payment: "เงินดาวน์",
   commission_amount: "ค่าคอมมิชชัน",
+  transfer_fee: "ฝากค่าโอนเล่ม",
   finance_company_name: "บริษัทไฟแนนซ์",
   start_date: "วันที่เริ่มสัญญา",
   first_due_date: "วันครบกำหนดงวดแรก",
@@ -106,6 +107,20 @@ export async function apiErrorFrom(res: Response): Promise<ApiError> {
   if (res.status === 401) endSession();
   const message = body.error || res.statusText || "เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่";
   return new ApiError(errorMessage(message, res.status, body.details), res.status, body.details);
+}
+
+/**
+ * POST a form that can carry a slip. The API reads the same fields from JSON, or
+ * with a slip from the part `data` of a multipart body.
+ */
+export async function postWithSlip<T>(path: string, data: unknown, slip: File | null): Promise<T> {
+  if (!slip) return apiFetch<T>(path, { method: "POST", body: JSON.stringify(data) });
+  const form = new FormData();
+  form.append("data", JSON.stringify(data));
+  form.append("slip_image", slip);
+  const res = await fetch(`${API_BASE_URL}${path}`, { method: "POST", credentials: "include", body: form });
+  if (!res.ok) throw await apiErrorFrom(res);
+  return res.json();
 }
 
 export async function apiFetch<T>(

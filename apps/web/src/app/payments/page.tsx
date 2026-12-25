@@ -4,7 +4,9 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
+import { ReceiptLink } from "@/components/ReceiptAction";
 import { useAuth } from "@/contexts/AuthContext";
+import type { ReceiptRef } from "@/lib/sales";
 import { BillList } from "./BillList";
 import { ReceiveForm, type Mode, type Preset } from "./ReceiveForm";
 import { Notice } from "./ui";
@@ -30,7 +32,7 @@ function PaymentsContent() {
   const [form, setForm] = useState<Preset | null>(null);
   /** The way of searching used last, to go on with for the next customer */
   const [mode, setMode] = useState<Mode>("customer");
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ message: string; receipt?: ReceiptRef } | null>(null);
   const canRecord = hasAction("payments", "edit");
 
   useEffect(() => {
@@ -63,12 +65,15 @@ function PaymentsContent() {
       </div>
       {saved && (
         <div className="mb-4" role="status">
-          <Notice tone="success">{saved}</Notice>
+          <Notice tone="success">
+            {saved.message} {saved.receipt && <ReceiptLink receipt={saved.receipt} className="font-semibold underline" />}
+          </Notice>
         </div>
       )}
       {hasAction("payments", "view") ? (
         <BillList
           canApprove={hasAction("payments", "approve_payment")}
+          canIssue={canRecord || hasAction("sales", "edit")}
           // Without the right, what this user recorded waits for someone else
           ownEntriesOf={hasAction("payments", "approve_own") ? undefined : user?.id}
           version={version}
@@ -85,8 +90,8 @@ function PaymentsContent() {
         <FormModal open onClose={closeForm} title="บันทึกการรับชำระ" maxWidth="max-w-xl" fullOnPhone>
           <ReceiveForm
             preset={form}
-            onSaved={(message, usedMode) => {
-              setSaved(message);
+            onSaved={(message, usedMode, receipt) => {
+              setSaved({ message, receipt });
               setMode(usedMode);
               closeForm();
               setVersion((v) => v + 1);

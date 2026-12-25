@@ -145,14 +145,16 @@ export const TH = {
     partially_paid: "ชำระบางส่วน",
   } as Record<string, string>,
   paymentMethod: {
-    cash: "เงินสด",
+    cash: "ขายสด",
     installment: "ผ่อนกับร้าน",
     finance_company: "ไฟแนนซ์",
+    wholesale: "ขายส่ง",
   } as Record<string, string>,
   paymentChannel: {
     cash: "เงินสด",
     bank_transfer: "โอนธนาคาร",
     line: "LINE",
+    deposit: "หักจากมัดจำ",
   } as Record<string, string>,
   motorcycleStatus: {
     in_stock: "พร้อมขาย",
@@ -175,6 +177,12 @@ export const TH = {
     pending: "รอส่ง",
   } as Record<string, string>,
 } as const;
+
+/** "Active" means something else for each kind of sale: installments still running, or a wholesale bill not paid yet. */
+export const saleStatusLabel = (sale: { status: string; paymentMethod: string }): string =>
+  sale.paymentMethod === "wholesale" && sale.status === "active"
+    ? "ค้างชำระ"
+    : (TH.saleStatus[sale.status] ?? sale.status);
 
 /** Rate with its unit: the same number means very different things per month and per year. */
 export function interestRateLabel(method: string | null | undefined, rate: unknown): string {

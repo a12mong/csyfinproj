@@ -1,18 +1,20 @@
 import { TH, formatDate, formatPrice, formatTime, sumMoney, todayLocalISO } from "@/lib/format";
 import { paymentState } from "@/lib/paymentStatus";
 import { buyerOf } from "./SalePicker";
-import { itemLabel, splitNotes } from "./helpers";
+import type { Receiptable } from "@/components/ReceiptAction";
+import { isExpected, itemLabel, splitNotes } from "./helpers";
 import type { BillPayment, BillSale, PaymentBill } from "./types";
 
 export const totalOf = (payments: BillPayment[]) => sumMoney(payments, (p) => p.amount);
 
 /** The customer behind a bill, also when a finance company pays part of it. */
 export const customerOf = (bill: PaymentBill): string =>
-  (bill.sale ? buyerOf(bill.sale)?.name : bill.contract?.customer?.name) ?? "—";
+  (bill.sale ? buyerOf(bill.sale) : (bill.contract ?? bill.wholesale ?? bill.deposit)?.customer)?.name ?? "—";
 
 /** Why nothing on this bill can be approved any more. */
 export function cancelledText(bill: PaymentBill): string | null {
   if (bill.contract?.status === "cancelled") return "สัญญาถูกยกเลิกแล้ว";
+  if (bill.wholesale?.status === "cancelled") return "บิลถูกยกเลิกแล้ว";
   return bill.sale?.status === "cancelled" ? "การขายถูกยกเลิกแล้ว" : null;
 }
 
@@ -35,7 +37,8 @@ export interface BillSection {
 
 /**
  * A sale's bill: what the buyer pays at the counter, apart from what the finance
- * company transfers days later. Installments: one section for each slip.
+ * company transferred and what it still has to transfer. Everything that is paid bit by bit over time:
+ * one section for each slip.
  */
 export function sectionsOf(bill: PaymentBill): BillSection[] {
   const sections = new Map<string, BillSection>();
@@ -43,21 +46,39 @@ export function sectionsOf(bill: PaymentBill): BillSection[] {
     const isFinance =
       bill.sale?.paymentMethod === "finance_company" && (p.purpose === "finance_payout" || p.purpose === "commission");
     const isInstallment = p.purpose === "installment" || p.purpose === "late_fee";
-    const key = isFinance ? "finance" : isInstallment ? `slip:${p.batchId ?? p.id}` : "buyer";
+    const bySlip = isInstallment || bill.kind === "wholesale" || bill.kind === "deposit";
+    // Not here yet: never approved in one go with what has arrived
+    const isWaiting = isFinance && isExpected(p);
+    const key = isWaiting ? "finance-expected" : isFinance ? "finance" : bySlip ? `slip:${p.batchId ?? p.id}` : "buyer";
     const section = sections.get(key);
     if (section) {
       section.payments.push(p);
       continue;
     }
     const title = isFinance
-      ? ["ไฟแนนซ์จ่าย", bill.sale?.financeCompanyName].filter(Boolean).join(" · ")
-      : isInstallment
+      ? [isWaiting ? "รอไฟแนนซ์โอน" : "ไฟแนนซ์จ่าย", bill.sale?.financeCompanyName].filter(Boolean).join(" · ")
+      : bySlip
         ? `รับวันที่ ${formatDate(p.paymentDate)}`
         : "ลูกค้าจ่าย";
     sections.set(key, { key, title, isFinance, payments: [p] });
   }
   return [...sections.values()];
 }
+
+/** Payments of a bill as receipts see them. What a finance company has not sent yet is no money received. */
+export const receiptablesOf = (payments: BillPayment[]): Receiptable[] =>
+  payments
+    .filter((p) => !isExpected(p))
+    .map((p) => ({
+      id: p.id,
+      date: p.paymentDate.slice(0, 10),
+      payer: p.purpose === "finance_payout" || p.purpose === "commission" ? "finance" : "buyer",
+      amount: Number(p.amount),
+      channel: p.paymentChannel,
+      state: paymentState(p),
+      receipt: p.receipt,
+      invoiced: p.taxInvoices.length > 0,
+    }));
 
 export interface PaymentDetails {
   /** Day, channel and people */
@@ -71,8 +92,13 @@ export function detailsOf(p: BillPayment, bill: PaymentBill): PaymentDetails {
   const state = paymentState(p);
   return {
     line: [
-      `ชำระ ${formatDate(p.paymentDate)}`,
-      TH.paymentChannel[p.paymentChannel] ?? p.paymentChannel,
+      ...(isExpected(p)
+        ? ["รอไฟแนนซ์โอน ยังไม่ได้บันทึกวันที่เงินเข้า"]
+        : [
+            `ชำระ ${formatDate(p.paymentDate)}`,
+            (TH.paymentChannel[p.paymentChannel] ?? p.paymentChannel) +
+              (p.paymentChannel === "deposit" && p.deposit ? ` ${p.deposit.depositNumber}` : ""),
+          ]),
       p.recordedBy && `บันทึกโดย ${p.recordedBy.name}`,
       state === "approved" && p.verifiedBy && `อนุมัติโดย ${p.verifiedBy.name}`,
     ]

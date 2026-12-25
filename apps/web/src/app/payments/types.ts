@@ -1,5 +1,6 @@
 import type { Installment, Payment, TaxInvoice } from "@csyfinproj/shared";
 import type { PaymentState } from "@/lib/paymentStatus";
+import type { DepositKind, ReceiptRef, WholesaleBill } from "@/lib/sales";
 
 export type PaymentPurpose =
   | "installment"
@@ -8,7 +9,10 @@ export type PaymentPurpose =
   | "motorcycle"
   | "finance_payout"
   | "commission"
-  | "addon";
+  | "addon"
+  | "wholesale"
+  | "booking_deposit"
+  | "transfer_fee";
 
 export interface Bike {
   brand: string;
@@ -62,6 +66,7 @@ export interface SaleRow {
 export interface SaleDetail extends SaleRow {
   receivables?: Receivable[];
   linkedContract?: { id: string; contractNumber: string; status: string } | null;
+  wholesaleBill?: { id: string; billNumber: string } | null;
 }
 
 /** What the money typed into the form goes to. Null = nothing chosen: nothing can be saved. */
@@ -74,7 +79,8 @@ export type Target =
     }
   /** An installment of an old sale that has no contract */
   | { kind: "installment"; installment: OpenInstallment }
-  | { kind: "sale"; sale: SaleDetail; item: Receivable };
+  | { kind: "sale"; sale: SaleDetail; item: Receivable }
+  | { kind: "wholesale"; bill: WholesaleBill };
 
 /** One payment inside a bill of GET /payments/bills */
 export interface BillPayment
@@ -94,6 +100,9 @@ export interface BillPayment
   verifiedBy?: Person | null;
   rejectedBy?: Person | null;
   taxInvoices: Array<Pick<TaxInvoice, "id" | "invoiceNumber">>;
+  /** Money of this deposit: put in, or used to pay */
+  deposit: { id: string; depositNumber: string } | null;
+  receipt: ReceiptRef | null;
 }
 
 export interface BillSale extends SaleRow {
@@ -105,13 +114,38 @@ export interface BillContract extends Omit<ContractRow, "contractSales"> {
   contractSales: Array<{ sale: { id: string; motorcycle?: Bike | null } | null }>;
 }
 
-/** What one sale or one contract brought in: the payments the list asked for, and a count of the rest. */
+export interface WholesaleSummary {
+  id: string;
+  billNumber: string;
+  billDate: string;
+  dueDate: string;
+  status: "open" | "paid" | "cancelled";
+  customer: Person;
+  total: number;
+  approved: number;
+  pending: number;
+  outstanding: number;
+  sales: Array<{ id: string; motorcycle: Bike | null }>;
+}
+
+export interface DepositSummary {
+  id: string;
+  depositNumber: string;
+  kind: DepositKind;
+  wanted: string | null;
+  customer: Person;
+  motorcycle: Bike | null;
+}
+
+/** What one sale, contract, wholesale bill or deposit brought in: the payments the list asked for, and a count of the rest. */
 export interface PaymentBill {
-  /** "other" = a payment that belongs to neither */
-  kind: "sale" | "contract" | "other";
+  /** "other" = a payment that belongs to none of them */
+  kind: "sale" | "contract" | "wholesale" | "deposit" | "other";
   id: string;
   sale: BillSale | null;
   contract: BillContract | null;
+  wholesale: WholesaleSummary | null;
+  deposit: DepositSummary | null;
   payments: BillPayment[];
   others: Record<PaymentState, { count: number; amount: number }> | null;
 }
@@ -120,5 +154,5 @@ export interface BillsResponse {
   data: PaymentBill[];
   /** Bills, not payments */
   total: number;
-  counts: { all: number; sale: number; contract: number };
+  counts: Record<"all" | Exclude<PaymentBill["kind"], "other">, number>;
 }

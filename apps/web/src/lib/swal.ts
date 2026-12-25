@@ -124,3 +124,21 @@ export async function promptAmount(options: {
   if (!result.isConfirmed) return null;
   return Math.round(Number(result.value) * 100) / 100;
 }
+
+/** Ask why, before something is undone. Null = changed their mind. */
+export async function promptReason(options: { title: string; text?: string; confirmText: string; placeholder?: string }): Promise<string | null> {
+  const result = await base.fire({
+    titleText: options.title,
+    text: options.text,
+    input: "text",
+    inputPlaceholder: options.placeholder,
+    inputAttributes: { maxlength: "500", "aria-label": "เหตุผล" },
+    showCancelButton: true,
+    confirmButtonText: options.confirmText,
+    confirmButtonColor: "#dc2626", // red-600
+    cancelButtonText: "กลับ",
+    reverseButtons: true,
+    inputValidator: (value) => (value.trim().length < 3 ? "กรุณาระบุเหตุผลอย่างน้อย 3 ตัวอักษร" : null),
+  });
+  return result.isConfirmed ? String(result.value).trim() : null;
+}

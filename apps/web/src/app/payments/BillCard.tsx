@@ -1,20 +1,22 @@
 import { useState } from "react";
 import Link from "next/link";
+import { ReceiptAction } from "@/components/ReceiptAction";
 import StatusBadge from "@/components/StatusBadge";
 import { API_BASE_URL } from "@/lib/api";
-import { TH, formatPrice } from "@/lib/format";
+import { TH, formatDate, formatPrice } from "@/lib/format";
 import { PAYMENT_STATE_LABELS, paymentState } from "@/lib/paymentStatus";
 import {
   cancelledText,
   customerOf,
   detailsOf,
+  receiptablesOf,
   sectionsOf,
   soldAt,
   totalOf,
   type BillSection,
   type PaymentDetails,
 } from "./bills";
-import { isWithoutAmount, itemLabel } from "./helpers";
+import { isExpected, isWithoutAmount, itemLabel } from "./helpers";
 import type { Bike, BillPayment, PaymentBill } from "./types";
 
 // Slip images are served by the API host, not the web host
@@ -24,6 +26,8 @@ const slipUrl = (path: string) => (path.startsWith("http") ? path : `${API_ORIGI
 const KINDS: Record<PaymentBill["kind"], { label: string; className: string }> = {
   sale: { label: "บิลขายรถ", className: "bg-primary-50 text-primary-700" },
   contract: { label: "ค่างวด", className: "bg-amber-100 text-amber-800" },
+  wholesale: { label: "ขายส่ง", className: "bg-emerald-100 text-emerald-800" },
+  deposit: { label: "เงินฝาก", className: "bg-sky-100 text-sky-800" },
   other: { label: "ไม่มีบิล", className: "bg-gray-200 text-gray-700" },
 };
 
@@ -43,16 +47,19 @@ interface CardProps {
   ownEntriesOf?: string;
   saving: Saving | null;
   onShowSlip: (url: string) => void;
+  canIssue: boolean;
+  /** A receipt was written */
+  onReceipt: () => void;
   /** Left out when the user may not approve */
   onApprove?: (bill: PaymentBill, payments: BillPayment[]) => void;
   onReject?: (bill: PaymentBill, payments: BillPayment[]) => void;
 }
 
-/** Everything that came in on one sale or one contract, in one box. */
+/** Everything that came in on one sale, contract, wholesale bill or deposit, in one box. */
 export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) {
   const [showAll, setShowAll] = useState(false);
-  const { sale, contract, payments, others } = bill;
-  const kind = KINDS[bill.kind];
+  const { sale, contract, wholesale, deposit, payments, others } = bill;
+  const kind = deposit?.kind === "booking" ? { ...KINDS.deposit, label: "มัดจำจองรถ" } : KINDS[bill.kind];
   const cancelled = cancelledText(bill);
   const sections = sectionsOf(bill);
   const visible = showAll ? sections : sections.slice(0, MAX_SECTIONS);
@@ -77,12 +84,33 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
               </Link>
             )}
             {sale && <span>{soldAt(sale)}</span>}
+            {wholesale && (
+              <>
+                <Link href={`/sales?tab=wholesale&bill=${wholesale.id}`} className="font-semibold text-primary-600 hover:underline">
+                  {wholesale.billNumber}
+                </Link>
+                <span>ครบกำหนด {formatDate(wholesale.dueDate)}</span>
+              </>
+            )}
+            {deposit && (
+              <Link href="/sales?tab=deposits" className="font-semibold text-primary-600 hover:underline">
+                {deposit.depositNumber}
+              </Link>
+            )}
             {cancelled && <span className="font-semibold text-red-700">{cancelled}</span>}
           </p>
           <h2 className="mt-1 text-base font-bold text-gray-900">{customerOf(bill)}</h2>
           {sales.map(({ id, motorcycle }) =>
             motorcycle ? <BikeLine key={id} bike={motorcycle} method={sale?.paymentMethod} /> : null
           )}
+          {wholesale && (
+            <p className="mt-0.5">
+              {wholesale.sales.length} คัน รวม {formatPrice(wholesale.total)}
+              {wholesale.status === "open" && ` · ค้างชำระ ${formatPrice(wholesale.outstanding)}`}
+            </p>
+          )}
+          {deposit?.motorcycle && <BikeLine bike={deposit.motorcycle} />}
+          {deposit && !deposit.motorcycle && deposit.wanted && <p className="mt-0.5">รอรถเข้า: {deposit.wanted}</p>}
         </div>
         <div className="shrink-0 text-right text-xs text-gray-500">
           <p className="text-lg font-bold leading-7 tabular-nums text-gray-900">{formatPrice(totalOf(payments))}</p>
@@ -151,10 +179,13 @@ function Section({
   ownEntriesOf,
   saving,
   onShowSlip,
+  canIssue,
+  onReceipt,
   onApprove,
   onReject,
 }: CardProps & { bill: PaymentBill; section: BillSection; showTitle: boolean; cancelled: boolean }) {
   const { payments } = section;
+  const receiptables = receiptablesOf(bill.payments);
   /** Everything is ticked until someone takes it out */
   const [leftOut, setLeftOut] = useState<string[]>([]);
 
@@ -170,16 +201,30 @@ function Section({
   const ticked = open.filter((p) => !leftOut.includes(p.id));
   const toApprove = ticked.filter((p) => !isOwn(p));
   const canApprove = !!onApprove && !cancelled && own.length < open.length;
+  // The finance company still owes it: there is nothing to refuse until it comes in
+  const canReject = cancelled || !ticked.some((p) => isExpected(p) && p.purpose === "finance_payout");
   const isSaving = !!saving && open.some((p) => saving.ids.includes(p.id));
 
   const { batchCount, batchTotal } = payments[0]!;
   const isPartOfSlip = section.key.startsWith("slip:") && batchCount > payments.length;
+
+  // One button for each receipt that can be written, not one for each row on it
+  const receipts = payments.flatMap((p) => receiptables.find((r) => r.id === p.id) ?? []);
+  const seen = new Set<string>();
+  const receiptRows = receipts.filter((r) => {
+    if (!r.receipt && !canIssue) return false;
+    const key = r.receipt?.id ?? `${r.date}:${r.payer}`;
+    if (seen.has(key) || (!r.receipt && r.channel === "deposit")) return false;
+    seen.add(key);
+    return true;
+  });
 
   function approveLabel(): string {
     if (isSaving) return saving.ids.length > 1 ? `กำลังบันทึก ${saving.done + 1}/${saving.ids.length}…` : "กำลังบันทึก…";
     if (toApprove.length === 0) return "อนุมัติ";
     if (toApprove.some(isWithoutAmount)) return "กรอกยอดและอนุมัติ";
     const total = formatPrice(totalOf(toApprove));
+    if (toApprove.every(isExpected)) return `เงินเข้าแล้ว อนุมัติ ${total}`;
     if (open.length === 1) return `อนุมัติ ${total}`;
     return `อนุมัติ${toApprove.length === open.length ? "ทั้ง" : ""} ${toApprove.length} รายการ ${total}`;
   }
@@ -253,6 +298,14 @@ function Section({
         </div>
       )}
 
+      {receiptRows.length > 0 && !cancelled && (
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          {receiptRows.map((r) => (
+            <ReceiptAction key={r.id} payment={r} all={receiptables} onIssued={onReceipt} />
+          ))}
+        </div>
+      )}
+
       {own.length > 0 && !cancelled && (
         <p className="mt-2 text-xs font-medium text-amber-700">
           {own.length === open.length
@@ -262,14 +315,16 @@ function Section({
       )}
       {open.length > 0 && (
         <div className="mt-3 flex gap-2.5">
-          <button
-            type="button"
-            onClick={() => onReject!(bill, ticked)}
-            disabled={!!saving || ticked.length === 0}
-            className="shrink-0 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:opacity-50"
-          >
-            ปฏิเสธ
-          </button>
+          {canReject && (
+            <button
+              type="button"
+              onClick={() => onReject!(bill, ticked)}
+              disabled={!!saving || ticked.length === 0}
+              className="shrink-0 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:opacity-50"
+            >
+              ปฏิเสธ
+            </button>
+          )}
           {canApprove && (
             <button
               type="button"

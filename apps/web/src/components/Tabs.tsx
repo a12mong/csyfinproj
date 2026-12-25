@@ -52,3 +52,42 @@ export function Pills({ tabs, value, onChange }: TabsProps) {
     </div>
   );
 }
+
+/** A choice that shapes the form below it, as wide as the form. */
+export function Segments<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  /** For screen readers */
+  label: string;
+  options: Array<{ value: T; label: string; /** Instead of the label on a phone */ short?: string }>;
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex rounded-lg bg-gray-100 p-1">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+          className={`flex-1 rounded-md px-2 py-2 text-sm font-semibold transition-colors ${
+            option.value === value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
+          }`}
+        >
+          {option.short ? (
+            <>
+              <span className="sm:hidden">{option.short}</span>
+              <span className="hidden sm:inline">{option.label}</span>
+            </>
+          ) : (
+            option.label
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}

@@ -1,4 +1,5 @@
 import type { SaleWithInstallments } from "@csyfinproj/shared";
+import type { ReceiptRef } from "@/lib/sales";
 
 type Person = { id: string; name: string } | null;
 
@@ -29,6 +30,11 @@ export interface SalePayment {
   verifiedBy: Person;
   rejectedBy: Person;
   taxInvoices: Array<{ id: string; invoiceNumber: string }>;
+  slipImageUrl: string | null;
+  /** Listed when the sale was made, and not here yet: the finance company still has to send it */
+  expected: boolean;
+  deposit: { id: string; depositNumber: string } | null;
+  receipt: ReceiptRef | null;
 }
 
 export interface SaleDetail extends SaleWithInstallments {

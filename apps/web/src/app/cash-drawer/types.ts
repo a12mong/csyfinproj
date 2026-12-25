@@ -3,6 +3,8 @@ export type EntryStatus = "pending" | "approved" | "rejected";
 export type CountStatus = "submitted" | "approved" | "returned";
 
 export const PARTS_SALES = "parts_sales";
+/** Paid out of a customer's deposit: made on the deposits page, and only decided here */
+export const FROM_DEPOSITS = ["deposit_refund", "held_fee_paid"];
 
 export interface Person {
   id: string;
@@ -65,6 +67,8 @@ export interface CashPayment {
   item: string | null;
   installment_number: number | null;
   contract_number: string | null;
+  /** Number of the contract, wholesale bill or deposit it was paid for */
+  document: string | null;
   customer_name: string | null;
   recorded_by: Person | null;
 }
