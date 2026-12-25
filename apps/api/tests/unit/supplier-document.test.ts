@@ -254,6 +254,20 @@ describe("Supplier document parser", () => {
     expect(doc.parts[0]!.description).toBe("สกรูเกลียว");
   });
 
+  it("keeps every bike that one of the readings saw, and lets them correct each other", () => {
+    const frames = [1, 2, 3, 4, 5].map((n) => `MLETS12311123456${n}`);
+    const reading = (...numbers: string[]) => parseDocumentText(numbers.map((f) => `TESTER125 TS1200 010A ${f} 1`).join("\n"));
+    const [a, b, c, d, e] = frames as [string, string, string, string, string];
+    const merged = mergeReadings([
+      reading(a, b, d, e), // lost a line
+      reading(a, c.replace("123111", "128111"), d, e), // lost another, and misread one
+      reading(b, c, d.replace("TS", "T5"), e),
+      reading(a, b, c, d),
+      reading(a, `${b.slice(1)}7`, c), // out of step: the first letter is missing
+    ]);
+    expect(merged.bikes.map((bike) => bike.chassis_number)).toEqual(frames);
+  });
+
   it("marks what several readings disagree on", () => {
     const a = parseDocumentText(partsText);
     const b = parseDocumentText(partsText.replace("90000-000J9", "90000-00049"));

@@ -1,6 +1,7 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { brandOf, codeFits, differingCharacters, frameModel, parseBikeCode } from "../../src/modules/bike-receiving/bike-code";
+import { brandOf, codeFits, frameModel, parseBikeCode } from "../../src/modules/bike-receiving/bike-code";
+import { differingCharacters, matchMisread, readAgain } from "../../src/modules/bike-receiving/misread";
 import { parseDocumentText, settleModels } from "../../src/modules/grn/document-parser";
 
 // Laid out like the label of a real motorcycle; the numbers are made up
@@ -38,9 +39,7 @@ describe("Barcodes on a motorcycle's label", () => {
     expect(parseBikeCode(`${FRAME};MLETS123111234568`)).toBeNull();
   });
 
-  it("counts differing characters and groups models", () => {
-    expect(differingCharacters("MLEAB456111000005", "MLEAB456111000007")).toBe(1);
-    expect(differingCharacters("ABC", "ABCD")).toBe(Infinity);
+  it("groups models", () => {
     expect(frameModel(FRAME)).toBe("MLETS123");
   });
 
@@ -54,6 +53,44 @@ describe("Barcodes on a motorcycle's label", () => {
   it("has the same copy in the web app", () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
     expect(read("../../../web/src/lib/bike-code.ts")).toBe(read("../../src/modules/bike-receiving/bike-code.ts"));
+  });
+});
+
+describe("Numbers read wrongly from a photo", () => {
+  const f = (serial: string) => `MLETS123111${serial}`;
+  const pairs = (read: string[], real: string[]) => Object.fromEntries(matchMisread(read.map(f), real.map(f)));
+
+  it("counts differing characters", () => {
+    expect(differingCharacters(f("000005"), f("000007"))).toBe(1);
+    expect(differingCharacters("ABC", "ABCD")).toBe(Infinity);
+  });
+
+  it("finds the bike a wrong number belongs to", () => {
+    expect(pairs(["234587", "200000"], ["234567", "911111"])).toEqual({ [f("234587")]: f("234567") });
+    expect(pairs(["234999"], ["234567"])).toEqual({}); // too far off
+  });
+
+  it("doesn't choose between two bikes that are equally close", () => {
+    expect(pairs(["234569"], ["234567", "234568"])).toEqual({});
+  });
+
+  it("takes the closest first, which leaves one candidate for the others", () => {
+    // The second is two digits from both bikes, until the first has taken one of them
+    expect(pairs(["234577", "234598"], ["234567", "234568"])).toEqual({
+      [f("234577")]: f("234567"),
+      [f("234598")]: f("234568"),
+    });
+  });
+});
+
+describe("A page photographed twice", () => {
+  const f = (serial: string) => `MLETS123111${serial}`;
+  it("doesn't list a bike twice when its number is read differently", () => {
+    expect([...readAgain([f("234567"), f("234588")], [f("234567"), f("234568")])]).toEqual([f("234588")]);
+  });
+
+  it("keeps the bikes of another page, however close their numbers are", () => {
+    expect([...readAgain([f("234569"), f("234570")], [f("234567"), f("234568")])]).toEqual([]);
   });
 });
 

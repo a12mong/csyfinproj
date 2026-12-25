@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
+import { printOnly, straighten } from "./document-image.js";
 import { mergeReadings, parseDocumentText, settleModels, withoutThaiFields } from "./document-parser.js";
 
 /**
@@ -54,34 +55,44 @@ let queue: Promise<unknown> = Promise.resolve();
 
 export function readDocumentPhoto(photo: Buffer) {
   const job = queue.then(async () => {
-    let original: Buffer, enlarged: Buffer, contrasted: Buffer;
+    let original: Buffer, contrasted: Buffer, sharpened: Buffer, print: Buffer;
     try {
       const png = { compressionLevel: 1 };
-      original = await sharp(photo, { limitInputPixels: 60_000_000 })
-        .rotate() // follow the phone's orientation tag
-        .resize({ width: 2600, height: 2600, fit: "inside", withoutEnlargement: true })
-        .png(png)
-        .toBuffer();
-      const grey = sharp(original).grayscale();
-      [enlarged, contrasted] = await Promise.all([
-        grey.clone().resize({ width: 2600 }).sharpen().png(png).toBuffer(),
-        grey.clone().normalise().png(png).toBuffer(),
+      original = await straighten(
+        await sharp(photo, { limitInputPixels: 60_000_000 })
+          .rotate() // follow the phone's orientation tag
+          .resize({ width: 2600, height: 2600, fit: "inside", withoutEnlargement: true })
+          .png(png)
+          .toBuffer()
+      );
+      [contrasted, sharpened, print] = await Promise.all([
+        sharp(original).grayscale().normalise().png(png).toBuffer(),
+        sharp(original).grayscale().resize({ width: 2600 }).sharpen().png(png).toBuffer(),
+        printOnly(original, 2600),
       ]);
     } catch {
       throw Object.assign(new Error("เปิดไฟล์รูปไม่ได้ รองรับเฉพาะ JPG และ PNG"), { statusCode: 400 });
     }
 
-    // The photo is read four ways. Each brings out different details and makes
-    // different mistakes, so the readings can check each other.
-    const [columns, block, dim, latin] = await Promise.all([
-      runTesseract(original, "4", "eng+tha"),
-      runTesseract(original, "6", "eng+tha"),
-      runTesseract(contrasted, "4", "eng+tha"),
-      runTesseract(enlarged, "6", "eng"),
+    // The photo is read several ways. Each brings out different details and makes
+    // different mistakes, so the readings can check each other. Without the Thai
+    // alphabet, codes and numbers come out best.
+    const [thai, latin] = await Promise.all([
+      Promise.all([
+        runTesseract(original, "4", "eng+tha"),
+        runTesseract(original, "6", "eng+tha"),
+        runTesseract(contrasted, "4", "eng+tha"),
+        runTesseract(print, "6", "eng+tha"),
+      ]),
+      Promise.all([
+        runTesseract(sharpened, "6", "eng"),
+        runTesseract(print, "4", "eng"),
+        runTesseract(print, "6", "eng"),
+      ]),
     ]);
     const merged = mergeReadings([
-      ...[columns, block, dim].map(parseDocumentText),
-      withoutThaiFields(parseDocumentText(latin)),
+      ...thai.map(parseDocumentText),
+      ...latin.map((text) => withoutThaiFields(parseDocumentText(text))),
     ]);
     if (merged.document_total !== null) return merged;
     // On a page with much white space the totals at the bottom right get lost

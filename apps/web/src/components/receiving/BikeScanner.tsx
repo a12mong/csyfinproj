@@ -87,11 +87,9 @@ function cameraProblem(err: unknown): string {
 interface Props {
   /** Called once per code that was read. The next one is read after it resolves. */
   onCode: (text: string) => Promise<void>;
-  /** Don't read while something waits for an answer */
-  paused?: boolean;
 }
 
-export default function BikeScanner({ onCode, paused = false }: Props) {
+export default function BikeScanner({ onCode }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const [state, setState] = useState<"off" | "starting" | "on">("off");
@@ -99,9 +97,9 @@ export default function BikeScanner({ onCode, paused = false }: Props) {
   const [torch, setTorch] = useState<boolean | null>(null); // null: this camera has none
   const [readingPhoto, setReadingPhoto] = useState(false);
 
-  // The reading loop always uses the newest of these without starting over
-  const latest = useRef({ onCode, paused });
-  latest.current = { onCode, paused };
+  // The reading loop always uses the newest one without starting over
+  const latest = useRef(onCode);
+  latest.current = onCode;
 
   const stop = useCallback(() => {
     stream.current?.getTracks().forEach((track) => track.stop());
@@ -163,7 +161,7 @@ export default function BikeScanner({ onCode, paused = false }: Props) {
 
     async function readOnce() {
       if (ended) return;
-      if (context && player && player.videoWidth > 0 && !latest.current.paused && !document.hidden) {
+      if (context && player && player.videoWidth > 0 && !document.hidden) {
         // The box shows only the middle of the camera's picture. A label outside
         // it belongs to another bike.
         const { videoWidth, videoHeight, clientWidth, clientHeight } = player;
@@ -182,7 +180,7 @@ export default function BikeScanner({ onCode, paused = false }: Props) {
         // Code 39 has no check of its own: a code counts when two pictures agree on it
         if (text && text === before && !ended) {
           before = "";
-          await latest.current.onCode(text);
+          await latest.current(text);
         } else {
           before = text ?? "";
         }
@@ -202,7 +200,7 @@ export default function BikeScanner({ onCode, paused = false }: Props) {
     setReadingPhoto(true);
     try {
       const [text] = await findCodes(file);
-      if (text) await latest.current.onCode(text);
+      if (text) await latest.current(text);
       else {
         signal("error");
         setProblem("ไม่พบบาร์โค้ดเลขตัวถังในรูป ถ่ายป้ายให้ชัดและเต็มกรอบ แล้วลองใหม่");
@@ -221,7 +219,7 @@ export default function BikeScanner({ onCode, paused = false }: Props) {
           <video ref={video} muted playsInline autoPlay className="block h-56 w-full object-cover sm:h-64" />
           <div className="pointer-events-none absolute inset-x-6 inset-y-10 rounded-lg border-2 border-white/80" />
           <p className="absolute inset-x-0 bottom-2 text-center text-xs font-medium text-white">
-            {paused ? "หยุดอ่านชั่วคราว" : "เล็งบาร์โค้ดเลขตัวถังให้อยู่ในกรอบ (ป้ายยามาฮ่าอยู่แถบล่าง)"}
+            เล็งบาร์โค้ดเลขตัวถังให้อยู่ในกรอบ (ป้ายยามาฮ่าอยู่แถบล่าง)
           </p>
           <div className="absolute right-2 top-2 flex gap-2">
             {torch !== null && (

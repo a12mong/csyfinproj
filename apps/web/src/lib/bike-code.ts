@@ -67,11 +67,3 @@ const MAKERS: Record<string, string> = {
 
 /** The brand a frame number belongs to. The shop sells Yamaha, so that is the guess for others. */
 export const brandOf = (chassis: string): string => MAKERS[chassis.slice(0, 3)] ?? "Yamaha";
-
-/** How many characters differ between two frame numbers of the same length; otherwise Infinity. */
-export function differingCharacters(a: string, b: string): number {
-  if (a.length !== b.length) return Infinity;
-  let count = 0;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) count++;
-  return count;
-}

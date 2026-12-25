@@ -430,6 +430,80 @@ function vote<T>(values: Array<T | null | undefined>): { value: T | null; unanim
   return { value: winner?.[0] ?? null, unanimous: counts.size <= 1 };
 }
 
+/** How many characters have to be changed, added or left out to turn one text into the other. */
+function edits(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next.push(Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    }
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+/**
+ * One frame number from several readings of it: what most of them see at each
+ * position. A reading that lost a character is out of step, and doesn't count.
+ */
+function voteByCharacter(numbers: string[]): string {
+  const differs = (a: string, b: string) => [...a].filter((c, i) => c !== b[i]).length;
+  const total = (n: string) => numbers.reduce((sum, other) => sum + differs(n, other), 0);
+  const usual = numbers.reduce((best, n) => (total(n) < total(best) ? n : best));
+  const inStep = numbers.filter((n) => differs(n, usual) <= LEFT_OUT);
+  return [...usual].map((_, i) => vote(inStep.map((n) => n[i])).value).join("");
+}
+
+/** As far apart as two lines are when only one of the readings has them */
+const LEFT_OUT = 3;
+
+/**
+ * Which lines of several readings are the same bike, in the order of the paper.
+ * A reading can leave lines out and get characters wrong, and bikes made on one
+ * day have numbers that look alike, so whole lists are laid side by side in the
+ * way that differs least. Two numbers that one reading has on two lines are
+ * never the same bike.
+ */
+function sameBikes(readings: ParsedBike[][]): ParsedBike[][] {
+  const neighbours = new Map<string, Set<string>>();
+  for (const bikes of readings) {
+    const numbers = bikes.map((b) => b.chassis_number);
+    for (const n of numbers) neighbours.set(n, new Set([...(neighbours.get(n) ?? []), ...numbers.filter((o) => o !== n)]));
+  }
+  let rows: ParsedBike[][] = [];
+  for (const bikes of readings) {
+    const apart = (row: ParsedBike[], { chassis_number: number }: ParsedBike) =>
+      row.some((b) => neighbours.get(number)!.has(b.chassis_number))
+        ? Infinity
+        : Math.min(...row.map((b) => edits(b.chassis_number, number)));
+    // cost[i][j]: the least difference between the rows from i on and the bikes from j on
+    const cost = Array.from({ length: rows.length + 1 }, () => Array<number>(bikes.length + 1).fill(0));
+    for (let i = rows.length; i >= 0; i--) {
+      for (let j = bikes.length; j >= 0; j--) {
+        if (i === rows.length || j === bikes.length) cost[i]![j] = (rows.length - i + bikes.length - j) * LEFT_OUT;
+        else {
+          cost[i]![j] = Math.min(
+            apart(rows[i]!, bikes[j]!) + cost[i + 1]![j + 1]!,
+            LEFT_OUT + cost[i + 1]![j]!,
+            LEFT_OUT + cost[i]![j + 1]!
+          );
+        }
+      }
+    }
+    const next: ParsedBike[][] = [];
+    for (let i = 0, j = 0; i < rows.length || j < bikes.length; ) {
+      const here = cost[i]![j]!;
+      if (i < rows.length && j < bikes.length && here === apart(rows[i]!, bikes[j]!) + cost[i + 1]![j + 1]!) {
+        next.push([...rows[i++]!, bikes[j++]!]);
+      } else if (i < rows.length && here === LEFT_OUT + cost[i + 1]![j]!) next.push(rows[i++]!);
+      else next.push([bikes[j++]!]);
+    }
+    rows = next;
+  }
+  return rows;
+}
+
 /**
  * Combine several readings of the same photo: the readings vote on each field,
  * and a field they disagree on is marked for checking.
@@ -473,8 +547,8 @@ export function mergeReadings(readings: ParsedDocument[]): ParsedDocument & { ch
   // A line only some readings saw may be missing here
   if (others.some((r) => r.parts.length > best.parts.length)) check.push("items");
 
-  merged.bikes = best.bikes.map((bike, i) => {
-    const all = ordered.filter((r) => r.bikes.length === best.bikes.length).map((r) => r.bikes[i]!);
+  merged.bikes = sameBikes(ordered.map((r) => r.bikes)).map((all) => {
+    const bike = all[0]!;
     const out = { ...bike, check: [...bike.check] };
     for (const key of Object.keys(bike) as Array<keyof ParsedBike>) {
       if (key === "check") continue;
@@ -482,6 +556,7 @@ export function mergeReadings(readings: ParsedDocument[]): ParsedDocument & { ch
       (out as Record<string, unknown>)[key] = value ?? bike[key];
       if (!unanimous && !out.check.includes(key)) out.check.push(key);
     }
+    out.chassis_number = voteByCharacter(all.map((b) => b.chassis_number));
     return out;
   });
 
