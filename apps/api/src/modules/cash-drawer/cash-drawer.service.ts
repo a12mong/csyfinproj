@@ -573,10 +573,10 @@ export async function decideEntries(input: DecideEntriesInput, user: DrawerUser)
       }
       await tx.cashEntry.updateMany({ where: { id: { in: ids } }, data: { ...decided, status: "approved" } });
     } else {
+      if (rows.some((r) => r.status === "rejected")) throw httpError(409, "รายการนี้ถูกปฏิเสธไปแล้ว กรุณารีเฟรช");
       // Taking back one's own row needs no right to approve, as long as nobody has approved it
       const ownPending = rows.every((r) => r.recordedByUserId === user.id && r.status === "pending");
       if (!user.canApprove && !ownPending) throw httpError(403, "ไม่มีสิทธิ์ปฏิเสธรายการนี้");
-      if (rows.some((r) => r.status === "rejected")) throw httpError(409, "รายการนี้ถูกปฏิเสธไปแล้ว กรุณารีเฟรช");
       if (!ownPending && (input.reason ?? "").length < 3) {
         throw httpError(400, "กรุณาระบุเหตุผลที่ปฏิเสธ (อย่างน้อย 3 ตัวอักษร)");
       }

@@ -32,6 +32,7 @@ const PAGE_LABELS: Record<string, string> = {
   contracts: "สัญญา",
   finance: "การเงิน",
   payments: "รับชำระ",
+  cash_drawer: "เงินในเก๊ะ",
   settings: "ตั้งค่า",
 };
 
@@ -46,6 +47,8 @@ const ACTION_LABELS: Record<string, string> = {
   import: "นำเข้าสัญญาจาก Excel",
   late_fee: "ตั้งและยกเว้นค่าปรับ",
   approve_payment: "อนุมัติ/ปฏิเสธการชำระ",
+  approve_cash: "อนุมัติเงินเข้าออกและยอดนับ",
+  approve_own: "อนุมัติรายการที่ตัวเองบันทึกได้",
 };
 
 // ─── Name dialog ──────────────────────────────────────────────────────────────
@@ -284,6 +287,8 @@ export default function RolesSettingsPage() {
     "late_fee",
     "send_reminder",
     "approve_payment",
+    "approve_cash",
+    "approve_own",
   ]);
 
   return (

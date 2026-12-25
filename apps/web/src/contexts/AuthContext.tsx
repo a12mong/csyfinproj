@@ -34,7 +34,8 @@ export type PermissionPage =
   | "contracts"
   | "finance"
   | "payments"
-  | "settings";
+  | "settings"
+  | "cash_drawer";
 
 export interface PagePermission {
   canView: boolean;
