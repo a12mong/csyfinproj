@@ -53,6 +53,8 @@ export interface ParsedDocument {
   document_total: number | null;
   parts: ParsedPart[];
   bikes: ParsedBike[];
+  /** The supplier's delivery note, which has product codes but no names of models or prices */
+  delivery_note: true | null;
 }
 
 const THAI = "\\u0E00-\\u0E7F";
@@ -212,6 +214,45 @@ const fixFrame = (s: string) => s.toUpperCase().replace(/[OQ]/g, "0").replace(/I
 /** Codes are printed in capitals, so a small i or l is really a 1. */
 const fixCode = (s: string) => s.replace(/[il|]/g, "1").replace(/o/g, "0").toUpperCase();
 
+/** Digits that were read as the letter they look like. A U is a 0 that lost its top to a line. */
+const LOOKS_LIKE: Record<string, string> = { O: "0", Q: "0", D: "0", U: "0", I: "1", L: "1", Z: "2", S: "5", G: "6", B: "8" };
+export const likelyDigits = (s: string) => s.replace(/[A-Z]/g, (c) => LOOKS_LIKE[c] ?? c);
+
+/** A product code is the SKU, on invoices called Version, and the code of the colour: ABC100 + 010A */
+export function splitProductCode(text: string): { version: string; code: string } | null {
+  const m = /^\W*([A-Z][A-Z0-9]{5})([A-Z0-9]{3})([A-Z0-9])\W*$/.exec(text.toUpperCase());
+  if (!m || (m[2]!.match(/\d/g)?.length ?? 0) < 2) return null;
+  const number = likelyDigits(m[2]!);
+  const letter = m[3]!.replace("8", "B").replace("0", "D");
+  if (!/^\d{3}$/.test(number) || !/[A-Z]/.test(letter)) return null;
+  return { version: m[1]!.slice(0, 4) + likelyDigits(m[1]!.slice(4)), code: number + letter };
+}
+
+// Colours as Yamaha prints them; names of two colours have both of these words
+const COLORS = [
+  "ดำ", "แดง", "ขาว", "เทา", "เงิน", "ทอง", "ฟ้า", "ส้ม", "ม่วง", "ครีม", "เขียว", "ชมพู", "เหลือง", "น้ำเงิน", "น้ำตาล", "บรอนซ์", "ด้าน",
+];
+/** Leaves only what is still sure when small Thai letters are read badly: marks get lost, and ด looks like ค or ต. */
+const outline = (s: string) =>
+  s.replace(/\u0E33/g, "\u0E32").replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, "").replace(/[คตศ]/g, "ด").replace(/[ชซ]/g, "ข").replace(/เเ/g, "แ");
+const OUTLINES = COLORS.map((name) => ({ name, outline: outline(name) })).sort((a, b) => b.outline.length - a.outline.length);
+
+/**
+ * The colour a misread name must be, such as น้ำตาล for "นําตาล", or null when it
+ * could be anything. Up to `stray` characters may be dirt or parts of table lines.
+ */
+export function knownColor(read: string, stray = 0): string | null {
+  const names: string[] = [];
+  let left = outline(read.replace(/[\s/-]+/g, ""));
+  while (left) {
+    const next = OUTLINES.find((c) => left.startsWith(c.outline));
+    if (next) names.push(next.name);
+    else if (--stray < 0) return null;
+    left = left.slice(next?.outline.length ?? 1);
+  }
+  return names.join("-") || null;
+}
+
 /** Split a pasted "frame/engine" cell into its two numbers. */
 export function splitFrameEngine(cell: string): { chassis: string; engine: string } | null {
   const m = /([A-Za-z0-9]{17})\s*[/|]\s*([A-Za-z0-9]{3,6}\s?-\s?\d{5,8})/.exec(cell);
@@ -243,11 +284,13 @@ function parseBikes(lines: string[]): ParsedBike[] {
     const rest = (readColor ? left.slice(0, left.length - readColor.length) : left).trim().split(" ");
     // The tone mark is often missed or read twice, and ำ read as า
     const color =
+      (readColor && knownColor(readColor)) ??
       readColor?.replace(/น้*[ำา](?=เงิน|ตาล)/g, "น้ำ").replace(new RegExp(`ดา(?![${THAI}])`, "g"), "ดำ") ?? null;
 
-    let code: string | null = null;
-    let version: string | null = null;
-    if (rest.length >= 3 && /^[A-Za-z0-9|]{3,5}$/.test(rest.at(-1)!)) {
+    const product = rest.map(splitProductCode).find(Boolean);
+    let code = product?.code ?? null;
+    let version = product?.version ?? null;
+    if (!product && rest.length >= 3 && /^[A-Za-z0-9|]{3,5}$/.test(rest.at(-1)!)) {
       code = fixCode(rest.pop()!);
       if (/^[A-Za-z0-9|]{5,7}$/.test(rest.at(-1)!)) {
         // Three characters and three digits, e.g. ABC100
@@ -264,7 +307,7 @@ function parseBikes(lines: string[]): ParsedBike[] {
 
     bikes.push({
       // drop a version that was read as "81 ง 900"
-      description: rest.join(" ").replace(new RegExp(` [A-Za-z0-9]{1,2} [${THAI}]{1,2} \\d{3}$`), ""),
+      description: product ? "" : rest.join(" ").replace(new RegExp(` [A-Za-z0-9]{1,2} [${THAI}]{1,2} \\d{3}$`), ""),
       model_version: version,
       model_code: code,
       color,
@@ -344,18 +387,31 @@ export function parseDocumentText(raw: string): ParsedDocument {
     }
   }
 
+  const delivery_note = /Delivery ?Note|Product ?Code|แจ้งรายการขนส่ง/i.test(all) || null;
+  if (delivery_note) {
+    for (const bike of bikes) {
+      bike.description = "";
+      bike.color = bike.color && knownColor(bike.color);
+    }
+  }
+  // A delivery note has the number of the transport job instead
+  const trip = delivery_note && /(?<![A-Z0-9])T[L1I|](\d{8})(?!\d)/.exec(all)?.[1];
+
   return {
     document_type,
+    delivery_note,
     supplier_name,
     supplier_tax_id: first(/\b(\d{13})\b/, topText),
     supplier_branch:
       first(/สาขาที่?\s*(\d{3,5})/, topText) ??
       (/สำนักงานใหญ่/.test(topText) ? "สำนักงานใหญ่" : null),
     supplier_account_code: first(/(?:\bCODE\s+|ผู.?สั.?ง ?: ?)(\d{5,10})\b/i),
-    supplier_doc_number: first(
-      /(?<!SLIP |Order |Frame |Engine |Part )\bNO[.,]?\s*:?\s*(\d{6,12})\b/i,
-      top.filter((l) => !isOrderLine(l)).join("\n")
-    ),
+    supplier_doc_number: delivery_note
+      ? trip ? `TL${trip}` : null
+      : first(
+          /(?<!SLIP |Order |Frame |Engine |Part )\bNO[.,]?\s*:?\s*(\d{6,12})\b/i,
+          top.filter((l) => !isOrderLine(l)).join("\n")
+        ),
     document_date: firstDate(top),
     due_date: firstDate(middle),
     payment_terms: first(/\b(NET ?\d{1,3})\b/i)?.replace(" ", "").toUpperCase() ?? null,
@@ -397,29 +453,90 @@ function score(doc: ParsedDocument): number {
 
 /**
  * Bikes whose frame numbers start the same are one model, so what most of their
- * lines say about the model corrects the lines that were read badly.
+ * lines say about the model corrects the lines that were read badly. One model
+ * has several SKUs that look alike, so an SKU that is `sure` stays as it is.
+ * Without `sure` nothing was misread, and only what is missing is filled in.
  */
-export function settleModels(bikes: ParsedBike[]): ParsedBike[] {
+export function settleModels(bikes: ParsedBike[], sure?: (index: number) => boolean): ParsedBike[] {
   const words = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return bikes.map((bike) => {
-    const same = bikes.filter((b) => b.chassis_number.slice(0, 8) === bike.chassis_number.slice(0, 8));
+  const family = (b: ParsedBike) => b.chassis_number.slice(0, 8);
+  const settled = bikes.map((bike, i) => {
+    const same = bikes.filter((b) => family(b) === family(bike));
     // The code ends in a letter, which is easily read as a digit
     const code = bike.model_code?.replace(/^(\d{3})8$/, "$1B") ?? null;
-    const sure = code && /^\d{3}[A-Z]$/.test(code) ? code : null;
-    if (same.length < 3) return { ...bike, model_code: sure ?? code };
-    const version = vote(same.map((b) => b.model_version)).value;
+    const goodCode = code && /^\d{3}[A-Z]$/.test(code) ? code : null;
+    const version = bike.model_version;
+    const alike = version && sure ? vote(same.map((b) => b.model_version).filter((v) => v && lookOf(v) === lookOf(version))).value : version;
+    const usual = same.length >= 3 && !(version && (!sure || sure(i)));
+    return {
+      ...bike,
+      model_code: same.length < 3 ? (goodCode ?? code) : goodCode,
+      model_version: usual ? vote(same.map((b) => b.model_version)).value : alike,
+      engine_number: sure ? likeFamily(bike.engine_number, same.map((b) => b.engine_number)) : bike.engine_number,
+    };
+  });
+  return settled.map((bike) => {
+    const same = settled.filter((b) => family(b) === family(bike) && b.model_version === bike.model_version);
+    // On a delivery note the code of the colour says which colour it is
+    const twins = same.filter((b) => b.model_code && b.model_code === bike.model_code);
+    const color = bike.color ?? (bike.model_version ? vote(twins.map((b) => b.color)).value : null);
+    const alike = color ? same.filter((b) => b.color === color) : [];
+    const model_code = alike.length >= 3 ? vote(alike.map((b) => b.model_code)).value : bike.model_code;
+    if (same.length < 3) return { ...bike, color };
     const names = same.map((b) => {
-      const cut = version ? b.description.toUpperCase().indexOf(version) : -1;
+      const cut = b.model_version ? b.description.toUpperCase().indexOf(b.model_version) : -1;
       return (cut > 0 ? b.description.slice(0, cut) : b.description).replace(/^\s*(?:\S{1,2}\s+)*(?=[A-Z][A-Z0-9 .-]{2,}\s*:)/, "").trim();
     });
     const usual = vote(names.map(words)).value;
-    return {
-      ...bike,
-      model_code: sure,
-      model_version: version,
-      description: names.find((n) => words(n) === usual) ?? bike.description,
-    };
+    return { ...bike, color, model_code, description: names.find((n) => words(n) === usual) ?? bike.description };
   });
+}
+
+/** The part of a frame number that all bikes of one model and year share */
+const START = 11;
+
+/** Characters that are easily taken for each other, above all when a line hides their tops, look the same here. */
+const faint = (s: string) =>
+  s.replace(/[OQDUC]/g, "0").replace(/[ILT]/g, "1").replace(/Z/g, "2").replace(/S/g, "5").replace(/G/g, "6").replace(/B/g, "8");
+
+/**
+ * One bike's frame number can start wrongly in most of its readings, when a line
+ * of the table runs through it. It gets the start of the other bikes, if that
+ * looks nearly the same or some of its own readings saw it.
+ */
+function settleStarts(bikes: ParsedBike[], readings: ParsedBike[][]) {
+  const start = (b: ParsedBike) => b.chassis_number.slice(0, START);
+  const seen = new Map<string, number>();
+  for (const b of readings.flat()) seen.set(start(b), (seen.get(start(b)) ?? 0) + 1);
+  const known = [...new Set(bikes.map(start))].sort((a, b) => (seen.get(b) ?? 0) - (seen.get(a) ?? 0));
+  bikes.forEach((bike, i) => {
+    const own = start(bike);
+    const better = known.slice(0, known.indexOf(own)).find((other) => {
+      if (faint(other) === faint(own)) return true;
+      const wrong = [...other].flatMap((c, at) => (c === own[at] ? [] : [at]));
+      return (
+        wrong.length <= 2 &&
+        seen.get(other)! >= 2 * (seen.get(own) ?? 0) &&
+        wrong.every((at) => readings[i]!.filter((b) => b.chassis_number[at] === other[at]).length >= readings[i]!.length / 4)
+      );
+    });
+    if (better) bike.chassis_number = better + bike.chassis_number.slice(START);
+  });
+}
+
+/** What a code looks like when 6 and G, 8 and B and the like can't be told apart. */
+const lookOf = (code: string) => code.replace(/[A-Z]/g, (c) => LOOKS_LIKE[c] ?? c);
+
+/** Engine numbers of one model start the same and are equally long: E3S5E-012345. */
+function likeFamily(engine: string, family: string[]): string {
+  const split = family.filter((e) => e.includes("-")).map((e) => e.split("-") as [string, string]);
+  const [start, serial] = engine.split("-") as [string, string | undefined];
+  if (!serial) return engine;
+  const long = vote(split.map(([s]) => s.length)).value!;
+  const usual = voteByCharacter(split.map(([s]) => s).filter((s) => s.length === long)).replace(/^([EG])[SJB8]/, "$13");
+  const digits = vote(split.map(([, n]) => n.length)).value!;
+  if (split.length < 3) return `${start.replace(/^([EG])[SJB8]/, "$13")}-${serial}`;
+  return `${usual}-${serial.slice(0, digits)}`;
 }
 
 /** The value most readings agree on (the earliest on a tie), and whether all do. */
@@ -463,15 +580,20 @@ const LEFT_OUT = 3;
  * A reading can leave lines out and get characters wrong, and bikes made on one
  * day have numbers that look alike, so whole lists are laid side by side in the
  * way that differs least. Two numbers that one reading has on two lines are
- * never the same bike.
+ * never the same bike. `rows` are the lines that are told apart already.
  */
-function sameBikes(readings: ParsedBike[][]): ParsedBike[][] {
+function sameBikes(readings: ParsedBike[][], rows: ParsedBike[][]): ParsedBike[][] {
   const neighbours = new Map<string, Set<string>>();
+  const apartFrom = (n: string, others: string[]) =>
+    neighbours.set(n, new Set([...(neighbours.get(n) ?? []), ...others.filter((o) => o !== n)]));
   for (const bikes of readings) {
     const numbers = bikes.map((b) => b.chassis_number);
-    for (const n of numbers) neighbours.set(n, new Set([...(neighbours.get(n) ?? []), ...numbers.filter((o) => o !== n)]));
+    for (const n of numbers) apartFrom(n, numbers);
   }
-  let rows: ParsedBike[][] = [];
+  for (const row of rows) {
+    const others = rows.filter((r) => r !== row).flatMap((r) => r.map((b) => b.chassis_number));
+    for (const b of row) apartFrom(b.chassis_number, others);
+  }
   for (const bikes of readings) {
     const apart = (row: ParsedBike[], { chassis_number: number }: ParsedBike) =>
       row.some((b) => neighbours.get(number)!.has(b.chassis_number))
@@ -506,9 +628,10 @@ function sameBikes(readings: ParsedBike[][]): ParsedBike[][] {
 
 /**
  * Combine several readings of the same photo: the readings vote on each field,
- * and a field they disagree on is marked for checking.
+ * and a field they disagree on is marked for checking. `table` has more readings
+ * of each line with a motorcycle.
  */
-export function mergeReadings(readings: ParsedDocument[]): ParsedDocument & { check: string[] } {
+export function mergeReadings(readings: ParsedDocument[], table: ParsedBike[][] = []): ParsedDocument & { check: string[] } {
   const ordered = [...readings].sort((a, b) => score(b) - score(a));
   const best = ordered[0]!;
   const others = ordered.slice(1);
@@ -547,19 +670,31 @@ export function mergeReadings(readings: ParsedDocument[]): ParsedDocument & { ch
   // A line only some readings saw may be missing here
   if (others.some((r) => r.parts.length > best.parts.length)) check.push("items");
 
-  merged.bikes = sameBikes(ordered.map((r) => r.bikes)).map((all) => {
+  const agreed: boolean[] = [];
+  const rows = sameBikes(ordered.map((r) => r.bikes), table);
+  merged.bikes = rows.map((all) => {
     const bike = all[0]!;
-    const out = { ...bike, check: [...bike.check] };
+    const out = { ...bike, check: [...new Set(all.flatMap((b) => b.check))] };
     for (const key of Object.keys(bike) as Array<keyof ParsedBike>) {
       if (key === "check") continue;
       const { value, unanimous } = vote(all.map((b) => b[key] as string | number | null));
       (out as Record<string, unknown>)[key] = value ?? bike[key];
+      // Marked by a reading that didn't see it, but another did
+      if (value !== null && (key === "color" || key === "unit_cost")) out.check = out.check.filter((c) => c !== key);
       if (!unanimous && !out.check.includes(key)) out.check.push(key);
     }
     out.chassis_number = voteByCharacter(all.map((b) => b.chassis_number));
+    const engines = all.map((b) => b.engine_number).filter(Boolean);
+    if (engines.length > 0) {
+      const long = vote(engines.map((e) => e.length)).value;
+      out.engine_number = voteByCharacter(engines.filter((e) => e.length === long));
+    }
+    const versions = all.map((b) => b.model_version).filter(Boolean);
+    agreed.push(versions.length >= 3 && versions.filter((v) => v === out.model_version).length >= versions.length * 0.6);
     return out;
   });
 
-  merged.bikes = settleModels(merged.bikes);
+  settleStarts(merged.bikes, rows);
+  merged.bikes = settleModels(merged.bikes, (i) => agreed[i]!);
   return { ...merged, check };
 }

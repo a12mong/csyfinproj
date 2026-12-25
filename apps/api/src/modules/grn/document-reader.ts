@@ -1,10 +1,11 @@
 import { spawn } from "child_process";
 import sharp from "sharp";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "fs/promises";
-import { tmpdir } from "os";
+import { availableParallelism, tmpdir } from "os";
 import { join } from "path";
 import { printOnly, straighten } from "./document-image.js";
 import { mergeReadings, parseDocumentText, settleModels, withoutThaiFields } from "./document-parser.js";
+import { findBikeTable, readBikeTable, textOf, wordsOf, type Word } from "./document-table.js";
 
 /**
  * Reads a photo or PDF of a supplier's document with Tesseract and Poppler,
@@ -19,11 +20,34 @@ export class ReaderUnavailableError extends Error {
   statusCode = 503;
 }
 
-function runTesseract(image: Buffer, pageMode: "4" | "6", language: string): Promise<string> {
+// Each run takes up to 150 MB, and the server is small and does more than this
+const AT_ONCE = Math.min(3, availableParallelism());
+let running = 0;
+const waiting: Array<() => void> = [];
+
+/** Read a picture as soon as fewer than AT_ONCE others are being read. */
+async function runTesseract(image: Buffer, pageMode: "4" | "6", language: string, characters?: string): Promise<Word[]> {
+  if (running >= AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve));
+  else running++;
+  try {
+    return wordsOf(await tesseract(image, pageMode, language, characters));
+  } finally {
+    // Hand the place on, or give it up
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
+function tesseract(image: Buffer, pageMode: string, language: string, characters?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.env.TESSERACT_PATH ?? "tesseract",
-      ["stdin", "stdout", "--oem", "1", "--psm", pageMode, "-l", language],
+      [
+        ...["stdin", "stdout", "--oem", "1", "--psm", pageMode, "-l", language],
+        ...(characters ? ["-c", `tessedit_char_whitelist=${characters}`] : []),
+        "tsv",
+      ],
       {
         env: { ...process.env, OMP_THREAD_LIMIT: "1" },
         stdio: ["pipe", "pipe", "ignore"],
@@ -50,51 +74,65 @@ function runTesseract(image: Buffer, pageMode: "4" | "6", language: string): Pro
   });
 }
 
+/** The photo the right way up. Phones often save a page that lies on a table sideways. */
+async function upright(photo: Buffer): Promise<Buffer> {
+  /** How much of the photo can be read, this way up */
+  const readable = async (turn: number) => {
+    const picture = await sharp(photo).rotate(turn).resize({ width: 1500, height: 1500, fit: "inside" }).png({ compressionLevel: 1 }).toBuffer();
+    return (await runTesseract(picture, "6", "eng")).filter((w) => w.sure > 70 && /^\W*[A-Za-z0-9-]{4,}\W*$/.test(w.text)).length;
+  };
+  const now = await readable(0);
+  if (now >= 15) return photo;
+  const turns = [90, 270, 180];
+  const others = await Promise.all(turns.map(readable));
+  const best = Math.max(...others);
+  return best > now * 2 + 2 ? sharp(photo).rotate(turns[others.indexOf(best)]!).png({ compressionLevel: 1 }).toBuffer() : photo;
+}
+
 // One photo at a time: reading is CPU-heavy and must not slow the shop down
 let queue: Promise<unknown> = Promise.resolve();
 
 export function readDocumentPhoto(photo: Buffer) {
   const job = queue.then(async () => {
-    let original: Buffer, contrasted: Buffer, sharpened: Buffer, print: Buffer;
-    try {
-      const png = { compressionLevel: 1 };
-      original = await straighten(
-        await sharp(photo, { limitInputPixels: 60_000_000 })
-          .rotate() // follow the phone's orientation tag
-          .resize({ width: 2600, height: 2600, fit: "inside", withoutEnlargement: true })
-          .png(png)
-          .toBuffer()
-      );
-      [contrasted, sharpened, print] = await Promise.all([
-        sharp(original).grayscale().normalise().png(png).toBuffer(),
-        sharp(original).grayscale().resize({ width: 2600 }).sharpen().png(png).toBuffer(),
-        printOnly(original, 2600),
-      ]);
-    } catch {
-      throw Object.assign(new Error("เปิดไฟล์รูปไม่ได้ รองรับเฉพาะ JPG และ PNG"), { statusCode: 400 });
-    }
+    const png = { compressionLevel: 1 };
+    const opened = await sharp(photo, { limitInputPixels: 60_000_000 })
+      .rotate() // follow the phone's orientation tag
+      .resize({ width: 2600, height: 2600, fit: "inside", withoutEnlargement: true })
+      .png(png)
+      .toBuffer()
+      .catch(() => {
+        throw Object.assign(new Error("เปิดไฟล์รูปไม่ได้ รองรับเฉพาะ JPG และ PNG"), { statusCode: 400 });
+      });
+    const original = await straighten(await upright(opened));
+    const print = await printOnly(original, 2600);
 
     // The photo is read several ways. Each brings out different details and makes
     // different mistakes, so the readings can check each other. Without the Thai
     // alphabet, codes and numbers come out best.
-    const [thai, latin] = await Promise.all([
-      Promise.all([
-        runTesseract(original, "4", "eng+tha"),
-        runTesseract(original, "6", "eng+tha"),
-        runTesseract(contrasted, "4", "eng+tha"),
-        runTesseract(print, "6", "eng+tha"),
-      ]),
-      Promise.all([
-        runTesseract(sharpened, "6", "eng"),
-        runTesseract(print, "4", "eng"),
-        runTesseract(print, "6", "eng"),
-      ]),
+    const thai = [runTesseract(original, "4", "eng+tha"), runTesseract(print, "6", "eng+tha")];
+    const latin = [runTesseract(print, "4", "eng")];
+    const first = await Promise.all([...thai, ...latin]);
+    const table = findBikeTable(first);
+    // All that a delivery note says is in its table, which is read again by itself
+    if (!table || !first.some((words) => parseDocumentText(textOf(words)).delivery_note)) {
+      const [contrasted, sharpened] = await Promise.all([
+        sharp(original).grayscale().normalise().png(png).toBuffer(),
+        sharp(original).grayscale().resize({ width: 2600 }).sharpen().png(png).toBuffer(),
+      ]);
+      thai.push(runTesseract(original, "6", "eng+tha"), runTesseract(contrasted, "4", "eng+tha"));
+      latin.push(runTesseract(sharpened, "6", "eng"), runTesseract(print, "6", "eng"));
+    }
+    const tables = table
+      ? readBikeTable(original, table, (picture, language, characters) => runTesseract(picture, "6", language, characters))
+      : [];
+    const parsed = async (reading: Promise<Word[]>) => parseDocumentText(textOf(await reading));
+    const [thaiRead, latinRead, tablesRead] = await Promise.all([
+      Promise.all(thai.map(parsed)),
+      Promise.all(latin.map(parsed)),
+      tables,
     ]);
-    const merged = mergeReadings([
-      ...thai.map(parseDocumentText),
-      ...latin.map((text) => withoutThaiFields(parseDocumentText(text))),
-    ]);
-    if (merged.document_total !== null) return merged;
+    const merged = mergeReadings([...thaiRead, ...latinRead.map(withoutThaiFields)], tablesRead);
+    if (merged.document_total !== null || merged.delivery_note) return merged;
     // On a page with much white space the totals at the bottom right get lost
     // among the rest, and are read well on their own
     const { width, height } = await sharp(original).metadata();
@@ -107,9 +145,7 @@ export function readDocumentPhoto(photo: Buffer) {
       })
       .png()
       .toBuffer();
-    const { vat_rate, document_subtotal, document_vat, document_total } = parseDocumentText(
-      await runTesseract(corner, "6", "eng")
-    );
+    const { vat_rate, document_subtotal, document_vat, document_total } = await parsed(runTesseract(corner, "6", "eng"));
     if (document_total === null) return merged;
     return { ...merged, vat_rate, document_subtotal, document_vat, document_total };
   });

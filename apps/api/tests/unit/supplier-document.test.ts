@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { discountedUnitCost, gregorianDate, priceDocument, shareVat, splitVat } from "../../src/modules/grn/document-math";
-import { mergeReadings, parseDocumentText, withoutThaiFields } from "../../src/modules/grn/document-parser";
+import { knownColor, mergeReadings, parseDocumentText, settleModels, withoutThaiFields } from "../../src/modules/grn/document-parser";
 
 // Quantities, prices and amounts follow a real parts invoice; every number that
 // identifies someone or something is made up.
@@ -282,5 +282,77 @@ describe("Supplier document parser", () => {
     expect(mergeReadings([bike, bike]).bikes[0]!.check).toEqual(
       expect.arrayContaining(["chassis_number", "engine_number"])
     );
+  });
+
+  it("reads a delivery note, which has a product code and no names or prices", () => {
+    const note = parseDocumentText(`
+ผู้ขายสินค้า Trip No TL99120001
+บริษัท ไทยยามาฮ่ามอเตอร์ จำกัด (สำนักงานใหญ่) 3PL: Trip No 990000000000001
+วันที่ 17/12/2026
+ใบแจ้งรายการขนส่งสินค้า (Delivery Noted)
+ลำดับ ใบสั่งขาย เลขที่ใบสั่งซื้อ แบบ/รุ่น สี หมายเลขตัวถัง หมายเลขเครื่อง
+(No) (SI & Line) (Customer Order) (Product Code) (Color) (Frame No) (Engine No)
+1 99122337-0002 00999999/T99999 TS1200010C เทา MLETS123111234567 T35NE-012345
+2 99122337-0001 00999999/T99999 | TS1200010D นําตาล MLETS123111234568 | T35NE-012346 /
+`);
+    expect(note).toMatchObject({
+      delivery_note: true,
+      document_type: "motorcycle",
+      supplier_doc_number: "TL99120001",
+      document_date: "2026-12-17",
+    });
+    expect(note.bikes).toMatchObject([
+      { description: "", model_version: "TS1200", model_code: "010C", color: "เทา", chassis_number: "MLETS123111234567", engine_number: "T35NE-012345" },
+      { description: "", model_version: "TS1200", model_code: "010D", color: "น้ำตาล", chassis_number: "MLETS123111234568", engine_number: "T35NE-012346" },
+    ]);
+    expect(parseDocumentText(bikeText).delivery_note).toBeNull();
+  });
+
+  it("knows the names of colours, however badly they were read", () => {
+    for (const [read, color] of [
+      ["ดํา", "ดำ"], ["ค่า", "ดำ"], ["แตง", "แดง"], ["นําตาล", "น้ำตาล"], ["ชาว - เทา", "ขาว-เทา"], ["ด้า - สัม", "ดำ-ส้ม"], ["ฟ้า", "ฟ้า"], ["ขาวน้ำเงิน", "ขาว-น้ำเงิน"],
+    ]) expect(knownColor(read!)).toBe(color);
+    expect(knownColor("กซี")).toBeNull();
+    expect(knownColor("ยเทาย")).toBeNull();
+    expect(knownColor("ยเทาย", 2)).toBe("เทา");
+  });
+
+  it("corrects the lines of one model with each other, but keeps an SKU that is surely another", () => {
+    const bike = (n: number, model_version: string | null, engine_number: string, more = {}) => ({
+      ...parseDocumentText(`MLETS12311123456${n} 1`).bikes[0]!,
+      model_version,
+      model_code: "010A",
+      color: "ดำ",
+      engine_number,
+      ...more,
+    });
+    const bikes = [
+      bike(1, "TA6300", "E3T9E-012341"),
+      bike(2, "TAG300", "EST9E-012342"), // 6 looks like G, and 3 like S
+      bike(3, "TA6300", "E3ST9E-0123437", { model_code: "108A", color: null }), // a tick mark behind it
+      bike(4, "TA6500", "E3T9E-012344"),
+      bike(5, null, "", { model_code: null }),
+    ];
+    const settled = settleModels(bikes, () => true);
+    expect(settled.map((b) => b.model_version)).toEqual(["TA6300", "TA6300", "TA6300", "TA6500", "TA6300"]);
+    expect(settled.map((b) => b.engine_number)).toEqual(["E3T9E-012341", "E3T9E-012342", "E3T9E-012343", "E3T9E-012344", ""]);
+    expect(settled[4]!.model_code).toBe("010A");
+    // In a PDF with text nothing is misread
+    expect(settleModels(bikes).map((b) => [b.model_version, b.engine_number])).toEqual([
+      ...bikes.slice(0, 4).map((b) => [b.model_version, b.engine_number]),
+      ["TA6300", ""],
+    ]);
+  });
+
+  it("gives a line that is hard to read the start of the other frame numbers", () => {
+    const reading = (...numbers: string[]) => parseDocumentText(numbers.map((f) => `${f} 1`).join("\n"));
+    const merged = mergeReadings([
+      reading("MLETS123111234567", "MLETS123111234568"),
+      reading("MLUTS123111234567", "MLETS123111234568"),
+      reading("MLUTS123111234567", "MLETS123111234568"),
+      reading("MLUTS123111234567", "MLETS123111234568"),
+      reading("MLETS123111234568", "MLETS123111234569"),
+    ]);
+    expect(merged.bikes.map((b) => b.chassis_number)).toEqual(["MLETS123111234567", "MLETS123111234568", "MLETS123111234569"]);
   });
 });

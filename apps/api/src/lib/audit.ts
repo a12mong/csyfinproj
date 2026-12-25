@@ -183,16 +183,16 @@ function actionText({ method, segments, body }: AuditCall): string {
   if (route === "payments/:id/verify" && typeof sent.verified === "boolean") {
     return sent.verified ? "อนุมัติการรับชำระ" : "ปฏิเสธการรับชำระ";
   }
+  if (entity === "cash-drawer" && segments.at(-1) === "decide" && typeof sent.approved === "boolean") {
+    const what = segments[1] === "counts" ? "ยอดนับเงินในเก๊ะ" : "รายการเงินในเก๊ะ";
+    return `${sent.approved ? "อนุมัติ" : segments[1] === "counts" ? "ตีกลับ" : "ปฏิเสธ"}${what}`;
+  }
   if (route === "bike-receivings/:id/scan") return `สแกนรับรถ ${textOf(sent.code)}`;
   if (route === "bike-receivings/:id/bikes/:id/received") {
     return sent.received === true ? "รับรถด้วยมือ" : "ยกเลิกการรับรถหนึ่งคัน";
   }
   if (entity === "purchase-invoices" && (method === "PUT" || route === entity) && sent.confirm === true) {
     return "ยืนยันใบกำกับภาษีซื้อและบันทึกต้นทุนรถ";
-  }
-  if (entity === "cash-drawer" && segments.at(-1) === "decide" && typeof sent.approved === "boolean") {
-    const what = segments[1] === "counts" ? "ยอดนับเงินในเก๊ะ" : "รายการเงินในเก๊ะ";
-    return `${sent.approved ? "อนุมัติ" : segments[1] === "counts" ? "ตีกลับ" : "ปฏิเสธ"}${what}`;
   }
   if (route === "addons/:id" && method === "PATCH") {
     const { stock_delta: delta, stock_qty: counted, expected_stock_qty: before } = sent;

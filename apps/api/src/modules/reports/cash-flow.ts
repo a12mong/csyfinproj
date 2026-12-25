@@ -361,7 +361,7 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
   const [drawer, { sold, returned, checks }] = await Promise.all([getDrawerDay(date), bikesSold(date, context.seesCost)]);
   const covered = periodText(period, buddhist);
   if (!drawer) {
-    const why = "วันนี้ไม่มีการนับเงินในเก๊ะ: ระบบเงินในเก๊ะยังไม่เริ่มใช้ หรือยอดไปรวมกับการนับครั้งถัดไป";
+    const why = "วันนี้ไม่มีการนับเงินในเก๊ะ: ยังไม่เคยเริ่มนับเงินในระบบ หรือยอดไปรวมกับการนับครั้งถัดไป";
     const missing: Sheet = { title: TITLE, tab: SUMMARY, period: covered, orientation: "portrait", columns: [{ label: "รายการ", width: 1 }], rows: [], empty: why };
     return report([missing, soldSheet(sold, covered, context)], [why, ...checks]);
   }
