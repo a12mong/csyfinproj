@@ -47,6 +47,8 @@ const ACTION_LABELS: Record<string, string> = {
   late_fee: "ตั้งและยกเว้นค่าปรับ",
   approve_payment: "อนุมัติ/ปฏิเสธการชำระ",
   approve_own: "อนุมัติรายการที่ตัวเองบันทึกได้",
+  approve: "อนุมัติรับรถเข้าสต็อก",
+  purchase_invoice: "ทำใบกำกับภาษีซื้อ (เห็นราคาทุน)",
 };
 
 // ─── Name dialog ──────────────────────────────────────────────────────────────
@@ -286,6 +288,8 @@ export default function RolesSettingsPage() {
     "send_reminder",
     "approve_payment",
     "approve_own",
+    "approve",
+    "purchase_invoice",
   ]);
 
   return (

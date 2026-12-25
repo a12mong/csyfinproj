@@ -33,6 +33,8 @@ export interface DeliveryNoteHeaderApi {
   grand_total?: number | null;
   document_total?: number | null;
   stock_posted: boolean;
+  /** Motorcycles received by scanning; shown in the window of the receiving page */
+  bike_scan: boolean;
   /** Sent back when verifying, so a note edited meanwhile is not received unseen */
   updated_at: string;
   received_by?: { id: string; name: string; email: string };

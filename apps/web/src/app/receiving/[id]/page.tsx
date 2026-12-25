@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
@@ -41,6 +41,7 @@ const ITEM_TYPE_TH: Record<string, string> = {
 
 export default function ReceivingDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const mayEdit = useAuth().hasPermission("receiving", "canEdit");
   const [note, setNote] = useState<DeliveryNoteDetailApi | null>(null);
   const [loading, setLoading] = useState(true);
@@ -50,19 +51,25 @@ export default function ReceivingDetailPage() {
   const fetchNote = useCallback(async () => {
     setLoading(true);
     setError(null);
+    let moved = false;
     try {
       const res = await apiFetch<{ data: DeliveryNoteDetailApi }>(
         `/delivery-notes/${params.id}`
       );
+      if (res.data.bike_scan) {
+        moved = true;
+        router.replace(`/receiving?open=${params.id}`);
+        return;
+      }
       setNote(res.data);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "โหลดใบรับสินค้าไม่สำเร็จ"
       );
     } finally {
-      setLoading(false);
+      if (!moved) setLoading(false);
     }
-  }, [params.id]);
+  }, [params.id, router]);
 
   useEffect(() => {
     fetchNote();

@@ -169,6 +169,8 @@ export function CostCells({
         {/* Added by someone who may not see costs, so nobody gave one yet */}
         {before === 0 && vat === null ? (
           <span className="text-xs text-gray-400">ไม่ได้ระบุ</span>
+        ) : before === null ? (
+          <span className="whitespace-nowrap text-xs text-amber-700">รอใบกำกับ</span>
         ) : (
           amountText(before)
         )}
