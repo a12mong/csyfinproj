@@ -34,6 +34,7 @@ export type PermissionPage =
   | "contracts"
   | "finance"
   | "payments"
+  | "cash_drawer"
   | "settings";
 
 export interface PagePermission {

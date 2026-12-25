@@ -76,7 +76,7 @@ function ReportPanel({ info }: { info: ReportInfo }) {
 export default function ReportsPage() {
   const { hasPermission, isLoading } = useAuth();
   const router = useRouter();
-  const allowed = hasPermission("inventory", "canView") || hasPermission("finance", "canView");
+  const allowed = (["inventory", "finance", "cash_drawer"] as const).some((page) => hasPermission(page, "canView"));
   const canEditSets = hasPermission("finance", "canEdit");
 
   const [catalog, setCatalog] = useState<Catalog | null>(null);

@@ -52,7 +52,7 @@ const navItems: NavItem[] = [
   { href: "/contracts", label: "สัญญา", exact: false, page: "contracts" },
   { href: "/finance", label: "การเงิน", exact: false, page: "finance" },
   { href: "/payments", label: "รับชำระ", exact: false, page: "payments" },
-  { href: "/reports", label: "รายงาน", exact: false, page: ["inventory", "finance"] },
+  { href: "/reports", label: "รายงาน", exact: false, page: ["inventory", "finance", "cash_drawer"] },
 ];
 
 const adminNavItems: NavItem[] = [
