@@ -191,6 +191,8 @@ endpoints:
       path: /api/v1/sales
       description: |
         Create new sale. For cash sales, marks motorcycle as sold immediately.
+        The cash is approved at once, with its tax invoice, only for a seller with
+        payments.approve_payment and payments.approve_own; otherwise it waits for approval.
         For installment/finance_company, sale is created but contract and
         installment schedule are created separately via /contracts endpoints.
       auth: required
@@ -210,7 +212,7 @@ endpoints:
           addon_ids?: string[]
           notes?: string
       response:
-        201: { data: SaleWithDetails }
+        201: { data: "SaleWithDetails & { cashApproved: boolean | null } — whether the cash is approved, null for other sales" }
       errors:
         400: "VALIDATION_ERROR — missing required fields or invalid values"
         400: "FINANCE_COMPANY_REQUIRED — finance_company_name required when payment_method is finance_company"
@@ -639,6 +641,7 @@ endpoints:
       response:
         200: { data: Payment }
       errors:
+        403: "Approving a payment you recorded yourself without payments.approve_own"
         409: "Decided the other way already, or the contract or sale is cancelled (it can still be rejected)"
 
   # --- Notifications ---

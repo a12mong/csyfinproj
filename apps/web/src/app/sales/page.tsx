@@ -940,6 +940,12 @@ function collectToday(
   return round2(pricingFigures(pricing).down + sumMoney(separately, (a) => a.price));
 }
 
+/** Whether money this user records needs no one else to approve it. */
+function useApprovesOwn(): boolean {
+  const { hasAction } = useAuth();
+  return hasAction("payments", "approve_payment") && hasAction("payments", "approve_own");
+}
+
 function StepConfirm({
   invoiceCustomer,
   buyerCustomer,
@@ -957,6 +963,7 @@ function StepConfirm({
   addonIds: string[];
   addonBillingOptions: Record<string, BillingOption>;
 }) {
+  const approvesOwn = useApprovesOwn();
   const {
     total: totalPrice,
     discount: discountAmount,
@@ -979,6 +986,7 @@ function StepConfirm({
           <span className="text-green-600 text-sm">✓</span>
           <p className="text-sm text-green-700">
             รายการขายเงินสดนี้จะมีสถานะ <strong>เสร็จสิ้น</strong> ทันที
+            {!approvesOwn && " ส่วนเงินค่ารถจะรอผู้มีสิทธิ์คนอื่นอนุมัติ แล้วระบบจึงออกใบกำกับภาษี"}
           </p>
         </div>
       )}
@@ -1143,6 +1151,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
   const [buyerCustomerError, setBuyerCustomerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const approvesOwn = useApprovesOwn();
   const [createdSale, setCreatedSale] = useState<SaleWithInstallments | null>(null);
   const summaryShown = useSummaryShown(step === 5);
 
@@ -1354,7 +1363,11 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
     // The parts of collectToday(), and which of them are not recorded as received yet
     const todayParts = [
       ...(isCash
-        ? [{ key: "bike", label: "ค่ารถ", amount: net, waiting: false, state: "บันทึกรับแล้ว ออกใบกำกับแล้ว" }]
+        ? [
+            createdSale.cashApproved === false
+              ? { key: "bike", label: "ค่ารถ", amount: net, waiting: true, state: "รออนุมัติ" }
+              : { key: "bike", label: "ค่ารถ", amount: net, waiting: false, state: "บันทึกรับแล้ว ออกใบกำกับแล้ว" },
+          ]
         : down > 0
           ? [{ key: "down", label: "เงินดาวน์", amount: down, waiting: true, state: "รอรับเงิน" }]
           : []),
@@ -1432,7 +1445,8 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
         </div>
         {todayParts.some((part) => part.waiting) && (
           <p className="text-xs text-gray-600 max-w-md mx-auto -mt-3 mb-6">
-            รายการที่รอรับเงินถูกบันทึกเป็น &quot;รออนุมัติ&quot; แล้ว เมื่อรับเงินจริงให้กดอนุมัติที่หน้ารับชำระ
+            รายการที่รอถูกบันทึกเป็น &quot;รออนุมัติ&quot; แล้ว เมื่อรับเงินจริงให้
+            {approvesOwn ? "กดอนุมัติ" : "ผู้มีสิทธิ์คนอื่นกดอนุมัติ"}ที่หน้ารับชำระ ระบบจึงจะออกใบกำกับภาษี
           </p>
         )}
 

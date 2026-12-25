@@ -46,6 +46,7 @@ const ACTION_LABELS: Record<string, string> = {
   import: "นำเข้าสัญญาจาก Excel",
   late_fee: "ตั้งและยกเว้นค่าปรับ",
   approve_payment: "อนุมัติ/ปฏิเสธการชำระ",
+  approve_own: "อนุมัติรายการที่ตัวเองบันทึกได้",
 };
 
 // ─── Name dialog ──────────────────────────────────────────────────────────────
@@ -284,6 +285,7 @@ export default function RolesSettingsPage() {
     "late_fee",
     "send_reminder",
     "approve_payment",
+    "approve_own",
   ]);
 
   return (
@@ -435,6 +437,8 @@ export default function RolesSettingsPage() {
                                 <span className="block min-w-[12rem] max-w-xs whitespace-normal text-[11px] font-normal text-gray-500">
                                   บทบาทรับชำระต้องมีสิทธิ์ &quot;ดูลูกค้า&quot; และ &quot;ดูสัญญา&quot; ด้วย
                                   จึงจะค้นหาในหน้ารับชำระได้
+                                  ถ้าไม่ติ๊ก &quot;อนุมัติรายการที่ตัวเองบันทึกได้&quot;
+                                  ผู้อื่นที่มีสิทธิ์ต้องเป็นผู้อนุมัติ รวมถึงเงินจากการขายเงินสด
                                 </span>
                               )}
                             </td>

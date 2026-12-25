@@ -59,7 +59,7 @@ function ReceivePanel({ params, version, onChanged }: { params: string; version:
 }
 
 function PaymentsContent() {
-  const { hasAction } = useAuth();
+  const { user, hasAction } = useAuth();
   const params = useSearchParams().toString();
   // Raised by every change made on this page: list and balances are read again
   const [version, setVersion] = useState(0);
@@ -79,6 +79,8 @@ function PaymentsContent() {
           {canRecord && <ReceivePanel key={params} params={params} version={version} onChanged={changed} />}
           <PaymentQueue
             canApprove={hasAction("payments", "approve_payment")}
+            // Without the right, what this user recorded waits for someone else
+            ownEntriesOf={hasAction("payments", "approve_own") ? undefined : user?.id}
             version={version}
             onChanged={changed}
           />

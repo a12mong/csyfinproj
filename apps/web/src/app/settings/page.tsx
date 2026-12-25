@@ -112,7 +112,7 @@ export default function SettingsPage() {
               </div>
               <h2 className="text-sm font-semibold text-gray-900 mb-1">ตั้งค่าระบบ</h2>
               <p className="text-sm text-gray-500">
-                รูปแบบวันที่ และนโยบายเก็บข้อมูล (PDPA)
+                ข้อมูลร้านบนใบกำกับภาษีและสัญญา รูปแบบวันที่ และนโยบายเก็บข้อมูล (PDPA)
               </p>
               <span className="mt-4 inline-flex items-center text-xs font-medium text-slate-600 group-hover:text-slate-700">
                 ตั้งค่า

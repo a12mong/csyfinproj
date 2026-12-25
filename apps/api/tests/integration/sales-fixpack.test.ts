@@ -9,6 +9,9 @@ type Body = Record<string, any>;
 let admin: string;
 let staff: string;
 let staffId: string;
+/** Staff whose role may approve what they recorded themselves */
+let trusted: string;
+let trustedId: string;
 
 beforeEach(async () => {
   const adminUser = await factories.createAdmin();
@@ -16,6 +19,10 @@ beforeEach(async () => {
   staffId = staffUser.id;
   admin = generateToken({ email: adminUser.email, role: "admin" }, adminUser.id);
   staff = generateToken({ email: staffUser.email, role: "staff" }, staffUser.id);
+  const role = await factories.createRole(["sales.view", "sales.edit", "payments.approve_payment", "payments.approve_own"]);
+  const trustedUser = await factories.createUser({ roleId: role.id });
+  trustedId = trustedUser.id;
+  trusted = generateToken({ email: trustedUser.email, role: "staff" }, trustedUser.id);
 });
 
 async function call(method: string, path: string, token: string, body?: Body) {
@@ -57,14 +64,14 @@ describe("Creating a sale", () => {
         motorcycle: await factories.createMotorcycle(),
       }))
     );
-    const results = await parallel(3, (i) => sell(staff, { payment_method: "cash" }, pairs[i]));
+    const results = await parallel(3, (i) => sell(trusted, { payment_method: "cash" }, pairs[i]));
     expect(results.map((r) => r.status)).toEqual([201, 201, 201]);
     const invoices = await prisma.taxInvoice.findMany();
     expect(new Set(invoices.map((i) => i.invoiceNumber)).size).toBe(3);
   });
 
   it("takes the net price for a cash sale, whatever down payment is sent", async () => {
-    const r = await sell(staff, { payment_method: "cash", discount_amount: 1670.5, down_payment: 25000 });
+    const r = await sell(trusted, { payment_method: "cash", discount_amount: 1670.5, down_payment: 25000 });
     expect(r.status).toBe(201);
     expect(Number(r.sale.downPayment)).toBe(23329.5);
     expect(Number(r.sale.financeAmount)).toBe(0);
@@ -72,10 +79,33 @@ describe("Creating a sale", () => {
 
     const [payment, ...others] = await paymentsOf(r.sale.id);
     expect(others).toEqual([]);
-    expect(payment).toMatchObject({ purpose: "motorcycle", verified: true, recordedByUserId: staffId });
+    expect(payment).toMatchObject({ purpose: "motorcycle", verified: true, recordedByUserId: trustedId, verifiedByUserId: trustedId });
     expect(Number(payment!.amount)).toBe(23329.5);
     const invoice = await prisma.taxInvoice.findFirstOrThrow({ where: { saleId: r.sale.id } });
     expect(Number(invoice.totalAmount)).toBe(23329.5);
+    expect(r.sale.cashApproved).toBe(true);
+  });
+
+  it("leaves the cash of a seller who may not approve their own entries to someone else", async () => {
+    const r = await sell(staff, { payment_method: "cash" });
+    expect([r.status, r.sale.cashApproved, r.sale.status]).toEqual([201, false, "completed"]);
+    const [payment] = await paymentsOf(r.sale.id);
+    expect(payment).toMatchObject({ purpose: "motorcycle", verified: false, verifiedByUserId: null, recordedByUserId: staffId });
+    expect(await prisma.taxInvoice.count()).toBe(0);
+    expect((await prisma.motorcycle.findUniqueOrThrow({ where: { id: r.motorcycle.id } })).status).toBe("sold");
+
+    const verify = (token: string) => call("PATCH", `/payments/${payment!.id}/verify`, token, { verified: true });
+    expect((await verify(staff)).status).toBe(403);
+    expect((await verify(trusted)).status).toBe(200);
+    const invoices = await prisma.taxInvoice.findMany({ where: { saleId: r.sale.id } });
+    expect(invoices.map((i) => [i.type, Number(i.totalAmount)])).toEqual([["motorcycle", 25000]]);
+    const { body } = await call("GET", `/sales/${r.sale.id}`, staff);
+    expect(body.data.receivables).toMatchObject([{ purpose: "motorcycle", approved: 25000, outstanding: 0 }]);
+    // approve_own alone, without approve_payment, approves nothing
+    const half = await factories.createRole(["sales.edit", "payments.approve_own"]);
+    const user = await factories.createUser({ roleId: half.id });
+    const other = await sell(generateToken({ email: user.email, role: "staff" }, user.id), { payment_method: "cash" });
+    expect(other.sale.cashApproved).toBe(false);
   });
 
   it("refuses a financed add-on on a cash sale and leaves the stock alone", async () => {
@@ -214,7 +244,7 @@ describe("Cancelling a sale", () => {
   });
 
   it("is for the admin only once money was approved, and keeps that money", async () => {
-    const r = await sell(staff, { payment_method: "cash" });
+    const r = await sell(trusted, { payment_method: "cash" });
     const refused = await cancel(staff, r.sale.id);
     expect([refused.status, refused.body.error]).toEqual([403, "รายการขายนี้รับเงินแล้ว ยกเลิกได้เฉพาะผู้ดูแลระบบ"]);
 

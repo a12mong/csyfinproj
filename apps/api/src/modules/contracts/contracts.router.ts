@@ -21,6 +21,7 @@ import { parsePaging, sendError } from "../../lib/http-error.js";
 import { esc } from "../../lib/html.js";
 import { prisma } from "../../lib/prisma.js";
 import { saleReceivables } from "../../lib/sale-receivables.js";
+import { getShop } from "../../lib/shop.js";
 import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
 
 export const contractsRouter: IRouter = Router();
@@ -129,7 +130,7 @@ function print(render: typeof generateCoverPageHtml) {
       const fullId = (await userCan(req, "customers.view_pii")) || (await userCan(req, "contracts.edit"));
       const receivables = await Promise.all(data.contractSales.map((cs) => saleReceivables(prisma, cs.saleId)));
       const downPaid = receivables.flat().reduce((sum, r) => sum + (r.purpose === "down_payment" ? r.approved : 0), 0);
-      res.send(render(data, { maskId: !fullId, downPaid }));
+      res.send(render(data, { maskId: !fullId, downPaid, shop: await getShop() }));
     } catch (err: unknown) {
       const { statusCode, message } = err as { statusCode?: number; message?: string };
       if (!statusCode) console.error("[contracts] print:", err);

@@ -55,7 +55,11 @@ async function findOrCreateFinanceCompany(tx: Tx, name: string) {
 
 // ─── Create ───────────────────────────────────────────────────────────────────
 
-export async function createSale(input: CreateSaleInput, userId: string) {
+export async function createSale(
+  input: CreateSaleInput,
+  /** approvesOwn: may approve payments they recorded themselves */
+  { id: userId, approvesOwn }: { id: string; approvesOwn: boolean }
+) {
   const effectiveInvoiceCustomerId = input.invoice_customer_id ?? input.customer_id!;
 
   // Load invoice customer to determine type for conditional validation
@@ -236,23 +240,25 @@ export async function createSale(input: CreateSaleInput, userId: string) {
       });
     }
 
-    // Cash is taken on the spot: approved at once, with its tax invoice. The
-    // invoice number is locked until the end, so nothing may come after it.
+    // Cash is taken on the spot. A seller who may approve their own entries has it
+    // approved at once, with its tax invoice; anyone else's waits for an approver.
+    // The invoice number is locked until the end, so nothing may come after it.
     if (isCash) {
       const payment = await addPayment("motorcycle", {
         amount: netPrice,
         paymentChannel: "cash",
-        verified: true,
-        verifiedByUserId: userId,
         notes: "Cash payment for motorcycle sale",
+        ...(approvesOwn && { verified: true, verifiedByUserId: userId }),
       });
-      await createTaxInvoice(tx, {
-        saleId: sale.id,
-        paymentId: payment.id,
-        customerId: buyerCustomerId,
-        type: "motorcycle",
-        totalAmount: netPrice,
-      });
+      if (approvesOwn) {
+        await createTaxInvoice(tx, {
+          saleId: sale.id,
+          paymentId: payment.id,
+          customerId: buyerCustomerId,
+          type: "motorcycle",
+          totalAmount: netPrice,
+        });
+      }
     }
 
     return { sale, addons };
@@ -261,6 +267,8 @@ export async function createSale(input: CreateSaleInput, userId: string) {
   return {
     data: {
       ...result.sale,
+      /** Cash sales only: false = the money waits for someone else to approve it */
+      cashApproved: isCash ? approvesOwn : null,
       installments: [],
       addons: result.addons,
     },

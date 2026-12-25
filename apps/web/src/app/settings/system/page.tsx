@@ -6,6 +6,7 @@ import PermissionGuard from "@/components/PermissionGuard";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
+import { ShopCard } from "./ShopCard";
 
 interface SettingRow {
   key: string;
@@ -107,9 +108,11 @@ export default function SystemSettingsPage() {
             </div>
             <h1 className="text-2xl font-bold text-gray-900">ตั้งค่าระบบ</h1>
             <p className="text-sm text-gray-500 mt-1">
-              รูปแบบการแสดงผล และนโยบายการเก็บข้อมูล (PDPA)
+              ข้อมูลร้าน รูปแบบการแสดงผล และนโยบายการเก็บข้อมูล (PDPA)
             </p>
           </div>
+
+          <ShopCard canEdit={isAdmin} />
 
           {loading ? (
             <div className="bg-white rounded-xl border border-gray-200 p-6 text-sm text-gray-400">

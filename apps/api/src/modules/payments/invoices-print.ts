@@ -2,7 +2,7 @@ import { maskIdCard } from "../../lib/audit.js";
 import { formatThaiDate, formatThaiDateTime } from "../../lib/dates.js";
 import { esc } from "../../lib/html.js";
 import { effectivePurpose } from "../../lib/sale-receivables.js";
-import { SHOP } from "../../lib/shop.js";
+import { sampleFields, type Shop } from "../../lib/shop.js";
 
 function formatCurrency(val: number) {
   return new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2 }).format(val);
@@ -41,7 +41,8 @@ function describe(invoice: any, bikeName: string): string {
   }
 }
 
-export function generateInvoiceHtml(invoice: any, options: { maskId: boolean }): string {
+export function generateInvoiceHtml(invoice: any, options: { maskId: boolean; shop: Shop }): string {
+  const { shop } = options;
   const customer = invoice.customer;
   const sale = invoice.sale;
   const payment = invoice.payment;
@@ -111,7 +112,12 @@ export function generateInvoiceHtml(invoice: any, options: { maskId: boolean }):
     <body>
       <div class="no-print" style="margin-bottom: 20px; text-align: right;">
         <button type="button" data-print style="padding: 10px 20px; background: #0284c7; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">พิมพ์เอกสาร (Print)</button>
-      </div>
+      </div>${
+        sampleFields(shop).length > 0
+          ? `
+      <div class="no-print" style="border: 1px solid #d97706; background: #fffbeb; color: #92400e; padding: 8px 12px; margin-bottom: 15px;">ข้อมูลร้านบนใบนี้ยังเป็นข้อมูลตัวอย่าง ให้ผู้ดูแลระบบแก้ที่หน้าตั้งค่าระบบก่อนใช้จริง</div>`
+          : ""
+      }
 ${cancelled
   .map(
     (text) =>
@@ -122,11 +128,11 @@ ${cancelled
       <table class="header-table">
         <tr>
           <td class="company-info">
-            <div style="font-weight: bold; font-size: 16px; color: #000;">${esc(SHOP.name)}</div>
+            <div style="font-weight: bold; font-size: 16px; color: #000;">${esc(shop.name)} (${esc(shop.branch)})</div>
             <div style="font-size: 12px; color: #555; margin-top: 3px;">
-              เลขประจำตัวผู้เสียภาษี: ${esc(SHOP.taxId)}<br/>
-              ที่อยู่: ${esc(SHOP.address)}<br/>
-              โทรศัพท์: ${esc(SHOP.phone)}
+              เลขประจำตัวผู้เสียภาษี: ${esc(shop.tax_id)}<br/>
+              ที่อยู่: ${esc(shop.address)}<br/>
+              โทรศัพท์: ${esc(shop.phone)}
             </div>
           </td>
           <td class="doc-info">
@@ -204,7 +210,7 @@ ${cancelled
         <div class="signature-col">
           <div class="sig-line"></div>
           <p>ลงชื่อ..........................................................ผู้รับเงิน</p>
-          <p>( ผู้มีอำนาจลงนาม หจก. ประเสริฐยนต์มหาราช )</p>
+          <p>( ผู้มีอำนาจลงนาม ${esc(shop.short_name)} )</p>
         </div>
       </div>
       <script src="/api/v1/static/print.js"></script>

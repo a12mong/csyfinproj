@@ -163,6 +163,7 @@ async function main() {
   staffPerms["contracts.import"] = false;
   staffPerms["finance.send_reminder"] = true;
   staffPerms["payments.approve_payment"] = true;
+  staffPerms["payments.approve_own"] = false;
 
   const viewerPerms: Record<string, boolean> = {};
   for (const p of PAGES) {
@@ -177,6 +178,7 @@ async function main() {
   viewerPerms["contracts.import"] = false;
   viewerPerms["finance.send_reminder"] = false;
   viewerPerms["payments.approve_payment"] = false;
+  viewerPerms["payments.approve_own"] = false;
 
   // Manager สืบทอดจาก Staff แต่เห็นราคาทุน + ข้อมูลส่วนบุคคลเต็ม และแก้ตารางค่างวดได้
   const managerPerms: Record<string, boolean> = {

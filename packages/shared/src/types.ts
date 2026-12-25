@@ -85,6 +85,8 @@ export interface SaleWithInstallments extends Sale {
   installments: (Installment & { payments?: (Payment & { taxInvoices?: any[] })[] })[];
   addons: (Addon & { priceAtSale?: number; billingOption?: string })[];
   taxInvoices?: any[];
+  /** Answer of creating a cash sale: false = the money waits for someone else to approve it */
+  cashApproved?: boolean | null;
   linkedContract?:
     | (Pick<
         Contract,

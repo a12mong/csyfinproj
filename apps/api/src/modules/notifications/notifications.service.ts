@@ -3,13 +3,14 @@ import { prisma } from "../../lib/prisma.js";
 import { formatThaiDate, todayInBangkok } from "../../lib/dates.js";
 import { httpError } from "../../lib/http-error.js";
 import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
+import { getShop } from "../../lib/shop.js";
 import { overdueInstallment, remainingOf } from "../finance/money.js";
 import type { SendRemindersInput, GetLogsQuery, SendGreetingInput } from "./notifications.schemas.js";
 
 const PAGE_SIZE = 20;
 
 /** Messages come from the shop, not from the system */
-const SHOP_NAME = "หจก. ประเสริฐยนต์มหาราช (CSY)";
+const shopName = async () => (await getShop()).short_name;
 
 const baht = (n: number) => n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -164,7 +165,7 @@ const reminderInclude = {
 
 type RemindableInstallment = Prisma.InstallmentGetPayload<{ include: typeof reminderInclude }>;
 
-function reminderMessage(inst: RemindableInstallment, customerName: string): string {
+function reminderMessage(inst: RemindableInstallment, customerName: string, shop: string): string {
   const reference = inst.contract
     ? `สัญญาเลขที่ ${inst.contract.contractNumber}`
     : `การซื้อรถ ${inst.sale?.motorcycle.brand ?? ""} ${inst.sale?.motorcycle.model ?? ""}`.trim();
@@ -173,14 +174,14 @@ function reminderMessage(inst: RemindableInstallment, customerName: string): str
   const dueDate = formatThaiDate(inst.dueDate);
   // Nobody is in arrears before the due date
   return inst.dueDate > todayInBangkok()
-    ? `แจ้งเตือนค่างวดที่จะถึงกำหนด: ${what} จำนวนเงิน ${amount} จะครบกำหนดชำระวันที่ ${dueDate} — ${SHOP_NAME}`
-    : `แจ้งยอดค้างชำระ: ${what} ยอดค้างชำระ ${amount} ครบกำหนดชำระวันที่ ${dueDate} หากชำระแล้วขออภัยมา ณ ที่นี้ — ${SHOP_NAME}`;
+    ? `แจ้งเตือนค่างวดที่จะถึงกำหนด: ${what} จำนวนเงิน ${amount} จะครบกำหนดชำระวันที่ ${dueDate} — ${shop}`
+    : `แจ้งยอดค้างชำระ: ${what} ยอดค้างชำระ ${amount} ครบกำหนดชำระวันที่ ${dueDate} หากชำระแล้วขออภัยมา ณ ที่นี้ — ${shop}`;
 }
 
 async function remind(inst: RemindableInstallment, preferred?: NotificationChannel): Promise<Delivery> {
   const customer = inst.contract?.customer ?? inst.sale?.customer;
   if (!customer) throw httpError(404, "ไม่พบลูกค้าของงวดนี้");
-  return deliver(customer, reminderMessage(inst, customer.name), { preferred, installmentId: inst.id });
+  return deliver(customer, reminderMessage(inst, customer.name, await shopName()), { preferred, installmentId: inst.id });
 }
 
 export async function sendInstallmentReminder(installmentId: string, preferredChannel?: NotificationChannel) {
@@ -269,7 +270,7 @@ export async function sendGreetingMessage(input: SendGreetingInput) {
   if (!customer) throw httpError(404, "ไม่พบลูกค้า");
   if (!linkedLineId(customer)) throw httpError(400, "ลูกค้ายังไม่ได้เชื่อมบัญชี LINE");
 
-  const message = `สวัสดีคุณ ${customer.name}! ขอบคุณที่เชื่อมต่อบัญชี LINE กับ${SHOP_NAME} ยินดีที่ได้ให้บริการครับ 🏍️`;
+  const message = `สวัสดีคุณ ${customer.name}! ขอบคุณที่เชื่อมต่อบัญชี LINE กับ${await shopName()} ยินดีที่ได้ให้บริการครับ 🏍️`;
   const result = await deliver(customer, message, { preferred: "line" });
   if (!result.success) throw httpError(502, `ส่งข้อความไม่สำเร็จ (${result.error})`);
 
@@ -302,7 +303,7 @@ export async function sendPaymentConfirmation(paymentId: string) {
   const message =
     `ใบเสร็จรับเงิน/ใบกำกับภาษี${invoice ? `เลขที่ ${invoice.invoiceNumber}` : ""}: เรียนคุณ ${customer.name} ` +
     `ร้านได้รับชำระเงินสำหรับ${reference} จำนวนเงิน ${baht(Number(payment.amount))} บาท ` +
-    `วันที่ ${formatThaiDate(payment.paymentDate)} เรียบร้อยแล้ว ขอบคุณที่ใช้บริการครับ 🏍️ — ${SHOP_NAME}`;
+    `วันที่ ${formatThaiDate(payment.paymentDate)} เรียบร้อยแล้ว ขอบคุณที่ใช้บริการครับ 🏍️ — ${await shopName()}`;
 
   await deliver(customer, message, { preferred: "line" });
 }
