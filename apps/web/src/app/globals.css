@@ -35,12 +35,17 @@
   }
 }
 
-/* Phones. Outside the layer, so that Tailwind makes no sm: or lg: copies of these. */
-@media (max-width: 639px) {
+/* Phones and laptops: a list of nine columns then fits a 1366 px screen. These rules stay
+   outside the layer, so that Tailwind makes no sm: or lg: copies of them. */
+@media (max-width: 1535px) {
   main table :is(th, td):is(.px-5, .px-4) {
     padding-left: 0.625rem;
     padding-right: 0.625rem;
   }
+}
+
+/* Phones */
+@media (max-width: 639px) {
   /* "Nothing found" in the middle of a wide table would start off the screen */
   main table td[colspan].text-center {
     text-align: left;

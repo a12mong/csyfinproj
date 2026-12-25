@@ -391,10 +391,10 @@ export default function ContractDetailPage() {
         </div>
 
         {/* Header */}
-        <div className="flex items-start justify-between mb-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
           <div>
             <div className="flex items-center gap-3 mb-1">
-              <h1 className="text-2xl font-bold text-gray-900 font-mono">
+              <h1 className="text-2xl font-bold text-gray-900 font-mono whitespace-nowrap">
                 {contract.contractNumber}
               </h1>
               <span
@@ -411,7 +411,7 @@ export default function ContractDetailPage() {
               {contract.customer.phone}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => handlePrint("full")}
               className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
