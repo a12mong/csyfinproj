@@ -9,7 +9,7 @@ import PeriodPicker from "./PeriodPicker";
 import ReportView from "./ReportView";
 import SetManager from "./SetManager";
 import SetPrinter from "./SetPrinter";
-import { NavTabs, Pills } from "./Tabs";
+import { NavTabs, Pills } from "@/components/Tabs";
 import { defaultPeriod, printReports } from "./period";
 import type { Period, Report, ReportInfo, ReportSet } from "./types";
 

@@ -598,10 +598,27 @@ endpoints:
         installment_id?: string
         sale_id?: string
         payment_channel?: PaymentChannel
+        q?: "string — part of the customer's name or phone, the contract number or the frame number"
         page?: number
         limit?: number
       response:
         200: { data: "Payment[] — with batchTotal and batchCount of the same receipt", total: number }
+
+    - method: GET
+      path: /api/v1/payments/bills
+      description: |
+        The same payments, put together by what they belong to: the contract for installments
+        and late fees, the sale for everything else. The bill with the newest payment comes
+        first and a bill is never split over two pages.
+      auth: "payments.view"
+      query:
+        kind?: "sale | contract"
+        "...": "everything GET /payments takes; page and limit count bills"
+      response:
+        200:
+          data: "Bill[] — { kind: sale | contract | other, id, sale, contract, payments, others }. payments = what the filter asked for; others = count and amount per state of the rest of a sale's bill"
+          total: number
+          counts: "{ all, sale, contract } — bills, whatever kind was asked for"
 
     - method: POST
       path: /api/v1/payments

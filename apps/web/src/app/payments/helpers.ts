@@ -2,7 +2,7 @@ import { useCallback, useRef } from "react";
 import type { PaginatedResponse } from "@csyfinproj/shared";
 import { ApiError, apiFetch } from "@/lib/api";
 import { outstanding, round2, toNum } from "@/lib/format";
-import type { Bike, ContractRow, OpenInstallment, PaymentRow } from "./types";
+import type { Bike, BillPayment, ContractRow, OpenInstallment } from "./types";
 
 /** Contracts that still take money */
 export const isLive = (status: string) => status === "active" || status === "defaulted";
@@ -79,7 +79,7 @@ export function allocate(installments: OpenInstallment[], amount: number): Alloc
 export { paymentNoteParts as splitNotes } from "@/lib/paymentNotes";
 
 /** What the money of a row in the list is for. */
-export function itemLabel(p: PaymentRow): string {
+export function itemLabel(p: BillPayment): string {
   const number = p.installment?.installmentNumber;
   switch (p.purpose) {
     case "installment":
@@ -91,12 +91,12 @@ export function itemLabel(p: PaymentRow): string {
     case "motorcycle":
       return "ค่ารถ (เงินสด)";
     case "finance_payout":
-      return `ยอดจัดไฟแนนซ์${p.sale?.financeCompanyName ? ` · ${p.sale.financeCompanyName}` : ""}`;
+      return "ยอดจัดไฟแนนซ์";
     case "commission":
-      return `ค่าคอม${p.sale?.financeCompanyName ? ` · ${p.sale.financeCompanyName}` : ""}`;
+      return "ค่าคอม";
     case "addon":
       return p.addon?.name ?? "สินค้า/บริการเสริม";
   }
 }
 
-export const isWithoutAmount = (p: PaymentRow) => toNum(p.amount) === 0;
+export const isWithoutAmount = (p: BillPayment) => toNum(p.amount) === 0;

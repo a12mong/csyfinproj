@@ -1,0 +1,311 @@
+import { useState } from "react";
+import Link from "next/link";
+import StatusBadge from "@/components/StatusBadge";
+import { API_BASE_URL } from "@/lib/api";
+import { TH, formatPrice } from "@/lib/format";
+import { PAYMENT_STATE_LABELS, paymentState } from "@/lib/paymentStatus";
+import {
+  cancelledText,
+  customerOf,
+  detailsOf,
+  sectionsOf,
+  soldAt,
+  totalOf,
+  type BillSection,
+  type PaymentDetails,
+} from "./bills";
+import { isWithoutAmount, itemLabel } from "./helpers";
+import type { Bike, BillPayment, PaymentBill } from "./types";
+
+// Slip images are served by the API host, not the web host
+const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
+const slipUrl = (path: string) => (path.startsWith("http") ? path : `${API_ORIGIN}${path}`);
+
+const KINDS: Record<PaymentBill["kind"], { label: string; className: string }> = {
+  sale: { label: "บิลขายรถ", className: "bg-primary-50 text-primary-700" },
+  contract: { label: "ค่างวด", className: "bg-amber-100 text-amber-800" },
+  other: { label: "ไม่มีบิล", className: "bg-gray-200 text-gray-700" },
+};
+
+/** A contract can have a year of slips; the newest are enough to start with */
+const MAX_SECTIONS = 5;
+
+/** A decision that is being saved, payment by payment */
+export interface Saving {
+  ids: string[];
+  done: number;
+}
+
+interface CardProps {
+  /** The list mixes approved, waiting and rejected payments: say which is which */
+  showState: boolean;
+  /** This user may not approve what they recorded themselves */
+  ownEntriesOf?: string;
+  saving: Saving | null;
+  onShowSlip: (url: string) => void;
+  /** Left out when the user may not approve */
+  onApprove?: (bill: PaymentBill, payments: BillPayment[]) => void;
+  onReject?: (bill: PaymentBill, payments: BillPayment[]) => void;
+}
+
+/** Everything that came in on one sale or one contract, in one box. */
+export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) {
+  const [showAll, setShowAll] = useState(false);
+  const { sale, contract, payments, others } = bill;
+  const kind = KINDS[bill.kind];
+  const cancelled = cancelledText(bill);
+  const sections = sectionsOf(bill);
+  const visible = showAll ? sections : sections.slice(0, MAX_SECTIONS);
+  const sales = contract ? contract.contractSales.flatMap((cs) => cs.sale ?? []) : sale ? [sale] : [];
+  const rest = others
+    ? (["approved", "pending", "rejected"] as const).flatMap((state) =>
+        others[state].count > 0
+          ? `${PAYMENT_STATE_LABELS[state]} ${others[state].count} รายการ ${formatPrice(others[state].amount)}`
+          : []
+      )
+    : [];
+
+  return (
+    <article className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+      <header className="flex items-start justify-between gap-3 border-b border-gray-100 bg-gray-50 px-4 py-3">
+        <div className="min-w-0 text-xs text-gray-600">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className={`rounded-full px-2.5 py-0.5 font-semibold ${kind.className}`}>{kind.label}</span>
+            {contract && (
+              <Link href={`/contracts/${contract.id}`} className="font-mono font-semibold text-primary-600 hover:underline">
+                {contract.contractNumber}
+              </Link>
+            )}
+            {sale && <span>{soldAt(sale)}</span>}
+            {cancelled && <span className="font-semibold text-red-700">{cancelled}</span>}
+          </p>
+          <h2 className="mt-1 text-base font-bold text-gray-900">{customerOf(bill)}</h2>
+          {sales.map(({ id, motorcycle }) =>
+            motorcycle ? <BikeLine key={id} bike={motorcycle} method={sale?.paymentMethod} /> : null
+          )}
+        </div>
+        <div className="shrink-0 text-right text-xs text-gray-500">
+          <p className="text-lg font-bold leading-7 tabular-nums text-gray-900">{formatPrice(totalOf(payments))}</p>
+          <p>{payments.length} รายการ</p>
+          {sales.length === 1 && (
+            <Link href={`/sales/${sales[0]!.id}`} className="mt-1 inline-block font-semibold text-primary-600 hover:underline">
+              ดูบิลขาย
+            </Link>
+          )}
+        </div>
+      </header>
+
+      <div className="divide-y divide-gray-200">
+        {visible.map((section) => (
+          <Section
+            // Once some of it is decided the rest starts over, ticked again
+            key={[section.key, ...section.payments.filter((p) => paymentState(p) === "pending").map((p) => p.id)].join()}
+            bill={bill}
+            section={section}
+            showTitle={sections.length > 1 || section.isFinance}
+            cancelled={cancelled !== null}
+            {...props}
+          />
+        ))}
+      </div>
+
+      {visible.length < sections.length && (
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="w-full border-t border-gray-100 px-4 py-2.5 text-xs font-semibold text-primary-600 hover:bg-gray-50"
+        >
+          ดูอีก {sections.length - visible.length} ครั้งที่รับเงิน
+        </button>
+      )}
+      {rest.length > 0 && (
+        <p className="border-t border-gray-100 bg-gray-50 px-4 py-2 text-xs text-gray-600">
+          รายการอื่นในบิลนี้: {rest.join(" · ")}
+        </p>
+      )}
+    </article>
+  );
+}
+
+function BikeLine({ bike, method }: { bike: Bike; method?: string }) {
+  return (
+    <p className="mt-0.5">
+      {bike.brand} {bike.model}
+      {bike.color && ` (${bike.color})`}
+      {method && ` · ${TH.paymentMethod[method] ?? method}`}
+      <span className="block" title={bike.chassisNumber}>
+        ตัวถัง <span className="font-mono">…{bike.chassisNumber.slice(-6)}</span>
+      </span>
+    </p>
+  );
+}
+
+// ─── One payer, or one slip ───────────────────────────────────────────────────
+
+function Section({
+  bill,
+  section,
+  showTitle,
+  cancelled,
+  showState,
+  ownEntriesOf,
+  saving,
+  onShowSlip,
+  onApprove,
+  onReject,
+}: CardProps & { bill: PaymentBill; section: BillSection; showTitle: boolean; cancelled: boolean }) {
+  const { payments } = section;
+  /** Everything is ticked until someone takes it out */
+  const [leftOut, setLeftOut] = useState<string[]>([]);
+
+  // Said once for the whole section when it is the same for every row
+  const details = payments.map((p) => detailsOf(p, bill));
+  const sharesDetails = details.every((d) => JSON.stringify(d) === JSON.stringify(details[0]));
+  const slip = payments[0]!.slipImageUrl;
+  const sharesSlip = payments.every((p) => p.slipImageUrl === slip);
+
+  const open = onReject ? payments.filter((p) => paymentState(p) === "pending") : [];
+  const isOwn = (p: BillPayment) => !!ownEntriesOf && p.recordedBy?.id === ownEntriesOf;
+  const own = open.filter(isOwn);
+  const ticked = open.filter((p) => !leftOut.includes(p.id));
+  const toApprove = ticked.filter((p) => !isOwn(p));
+  const canApprove = !!onApprove && !cancelled && own.length < open.length;
+  const isSaving = !!saving && open.some((p) => saving.ids.includes(p.id));
+
+  const { batchCount, batchTotal } = payments[0]!;
+  const isPartOfSlip = section.key.startsWith("slip:") && batchCount > payments.length;
+
+  function approveLabel(): string {
+    if (isSaving) return saving.ids.length > 1 ? `กำลังบันทึก ${saving.done + 1}/${saving.ids.length}…` : "กำลังบันทึก…";
+    if (toApprove.length === 0) return "อนุมัติ";
+    if (toApprove.some(isWithoutAmount)) return "กรอกยอดและอนุมัติ";
+    const total = formatPrice(totalOf(toApprove));
+    if (open.length === 1) return `อนุมัติ ${total}`;
+    return `อนุมัติ${toApprove.length === open.length ? "ทั้ง" : ""} ${toApprove.length} รายการ ${total}`;
+  }
+
+  return (
+    <section className="px-4 pb-3 pt-2">
+      {showTitle && (
+        <h3 className="flex justify-between gap-3 pt-1 text-xs font-semibold text-gray-700">
+          <span>{section.title}</span>
+          <span className="tabular-nums">{formatPrice(totalOf(payments))}</span>
+        </h3>
+      )}
+      <ul className="divide-y divide-gray-100">
+        {payments.map((p, i) => {
+          const isTickable = open.length > 1 && open.includes(p);
+          const item = (
+            <>
+              <span className="min-w-0 flex-1 text-gray-900">{itemLabel(p)}</span>
+              {showState && <StatusBadge status={paymentState(p)} />}
+              <span className="font-semibold tabular-nums text-gray-900">
+                {isWithoutAmount(p) ? "ยังไม่กรอกยอด" : formatPrice(p.amount)}
+              </span>
+            </>
+          );
+          return (
+            <li key={p.id} className="py-2.5 text-sm">
+              {isTickable ? (
+                <label className="flex cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={!leftOut.includes(p.id)}
+                    disabled={!!saving}
+                    onChange={(e) =>
+                      setLeftOut((ids) => (e.target.checked ? ids.filter((id) => id !== p.id) : [...ids, p.id]))
+                    }
+                    className="h-5 w-5 shrink-0 rounded border-gray-300 accent-primary-600"
+                  />
+                  {item}
+                </label>
+              ) : (
+                <div className="flex items-center gap-3">{item}</div>
+              )}
+              {!sharesSlip && p.slipImageUrl && <SlipButton path={p.slipImageUrl} onShow={onShowSlip} />}
+              {!sharesDetails && <Details details={details[i]!} />}
+              {p.taxInvoices.map((inv) => (
+                <button
+                  key={inv.id}
+                  type="button"
+                  onClick={() => window.open(`${API_BASE_URL}/payments/invoices/${inv.id}/print`, "_blank")}
+                  className="mt-1 mr-3 text-xs font-medium text-primary-600 hover:underline"
+                >
+                  พิมพ์ใบกำกับ {inv.invoiceNumber}
+                </button>
+              ))}
+            </li>
+          );
+        })}
+      </ul>
+
+      {((sharesSlip && slip) || sharesDetails || isPartOfSlip) && (
+        <div className="flex items-center gap-3 border-t border-gray-100 pt-2">
+          {sharesSlip && slip && <SlipButton path={slip} onShow={onShowSlip} />}
+          <div>
+            {isPartOfSlip && batchTotal !== null && (
+              <p className="text-xs font-semibold text-amber-700">
+                รับเงินครั้งเดียวกัน {batchCount} รายการ รวม {formatPrice(batchTotal)}
+              </p>
+            )}
+            {sharesDetails && <Details details={details[0]!} />}
+          </div>
+        </div>
+      )}
+
+      {own.length > 0 && !cancelled && (
+        <p className="mt-2 text-xs font-medium text-amber-700">
+          {own.length === open.length
+            ? "คุณเป็นผู้บันทึกรายการนี้ ต้องให้ผู้อื่นเป็นผู้อนุมัติ"
+            : `${own.map(itemLabel).join(", ")} คุณเป็นผู้บันทึก ต้องให้ผู้อื่นเป็นผู้อนุมัติ`}
+        </p>
+      )}
+      {open.length > 0 && (
+        <div className="mt-3 flex gap-2.5">
+          <button
+            type="button"
+            onClick={() => onReject!(bill, ticked)}
+            disabled={!!saving || ticked.length === 0}
+            className="shrink-0 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:opacity-50"
+          >
+            ปฏิเสธ
+          </button>
+          {canApprove && (
+            <button
+              type="button"
+              onClick={() => onApprove!(bill, toApprove)}
+              disabled={!!saving || toApprove.length === 0}
+              className="flex-1 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-green-700 disabled:opacity-50"
+            >
+              {approveLabel()}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Details({ details }: { details: PaymentDetails }) {
+  return (
+    <div className="space-y-0.5 text-xs text-gray-500">
+      <p>{details.line}</p>
+      {details.rejection && <p className="text-red-700">{details.rejection}</p>}
+      {details.note && <p className="whitespace-pre-line">หมายเหตุ: {details.note}</p>}
+    </div>
+  );
+}
+
+function SlipButton({ path, onShow }: { path: string; onShow: (url: string) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onShow(slipUrl(path))}
+      className="shrink-0 cursor-zoom-in transition-opacity hover:opacity-80"
+      title="ดูสลิปขนาดใหญ่"
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={slipUrl(path)} alt="สลิปโอนเงิน" className="h-16 rounded border border-gray-200 object-contain" />
+    </button>
+  );
+}

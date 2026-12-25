@@ -2,15 +2,20 @@
 
 import { useState } from "react";
 import FormModal from "@/components/FormModal";
+import { formatPrice } from "@/lib/format";
+import { isWithoutAmount, itemLabel } from "./helpers";
+import type { BillPayment } from "./types";
 import { Label, Notice, inputClass } from "./ui";
 
-/** Ask why a payment is rejected; the person who recorded it reads the answer in the list. */
+/** Ask why payments are rejected; the person who recorded them reads the answer in the list. */
 export function RejectDialog({
-  summary,
+  customer,
+  payments,
   onClose,
   onReject,
 }: {
-  summary: string;
+  customer: string;
+  payments: BillPayment[];
   onClose: () => void;
   onReject: (reason: string) => Promise<void>;
 }) {
@@ -31,9 +36,19 @@ export function RejectDialog({
   }
 
   return (
-    <FormModal open onClose={onClose} title="ปฏิเสธการรับชำระ">
+    <FormModal open onClose={onClose} title={`ปฏิเสธการรับชำระ ${payments.length} รายการ`}>
       <form onSubmit={submit} className="space-y-4">
-        <p className="text-sm text-gray-700">{summary}</p>
+        <div className="text-sm text-gray-700">
+          <p className="font-semibold text-gray-900">{customer}</p>
+          <ul>
+            {payments.map((p) => (
+              <li key={p.id} className="flex justify-between gap-4 py-0.5">
+                <span>{itemLabel(p)}</span>
+                <span className="tabular-nums">{isWithoutAmount(p) ? "ยังไม่กรอกยอด" : formatPrice(p.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
         <div>
           <Label required htmlFor="reject-reason">
             เหตุผล

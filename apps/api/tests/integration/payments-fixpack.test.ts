@@ -500,6 +500,164 @@ describe("Payments fix pack", () => {
     });
   });
 
+  describe("the list by bill", () => {
+    const bills = async (q = "", token = admin) => (await call("GET", `/payments/bills?${q}`, undefined, token)).body;
+    /** What a sale records by itself: a down payment and two add-ons, or the finance company's part as well */
+    async function sell(body: Record<string, unknown> = {}, customerName = "ผู้ซื้อ ทดสอบ") {
+      const customer = await factories.createCustomer({ name: customerName });
+      const motorcycle = await factories.createMotorcycle();
+      const helmet = await factories.createAddon({ name: "หมวกกันน็อก", price: 350 as never });
+      const basket = await factories.createAddon({ name: "ตะกร้า", price: 450 as never });
+      const made = await call("POST", "/sales", {
+        invoice_customer_id: customer.id,
+        buyer_customer_id: customer.id,
+        motorcycle_id: motorcycle.id,
+        total_price: 25000,
+        down_payment: 5000,
+        payment_method: "installment",
+        addons: [helmet, basket].map(({ id }) => ({ id, billing_option: "pay_separately" })),
+        ...body,
+      });
+      expect(made.status).toBe(201);
+      return { id: made.body.data.id as string, customer, motorcycle };
+    }
+    const purposes = (bill: any) => bill.payments.map((p: any) => p.purpose);
+
+    it("puts what one sale brought in together, and says how the rest of the bill stands", async () => {
+      const sale = await sell();
+      let list = await bills("verified=false");
+      expect(list).toMatchObject({ total: 1, counts: { all: 1, sale: 1, contract: 0 } });
+      const [bill] = list.data;
+      expect(bill).toMatchObject({
+        kind: "sale",
+        id: sale.id,
+        contract: null,
+        sale: { customer: { name: sale.customer.name }, motorcycle: { chassisNumber: sale.motorcycle.chassisNumber } },
+        others: { approved: { count: 0 }, pending: { count: 0 }, rejected: { count: 0 } },
+      });
+      expect(purposes(bill)).toEqual(["down_payment", "addon", "addon"]);
+      expect(bill.payments[1].addon.name).toBeTruthy();
+
+      await verify(bill.payments[0].id, { verified: true });
+      await verify(bill.payments[1].id, { verified: false, notes: "ยังไม่ได้จ่าย" });
+      list = await bills("verified=false");
+      expect(list.data[0].payments.map((p: any) => p.id)).toEqual([bill.payments[2].id]);
+      expect(list.data[0].others).toMatchObject({
+        approved: { count: 1, amount: 5000 },
+        pending: { count: 0, amount: 0 },
+        rejected: { count: 1, amount: Number(bill.payments[1].amount) },
+      });
+      const approved = (await bills("verified=true")).data[0];
+      expect(approved.payments).toHaveLength(1);
+      expect(approved.payments[0].taxInvoices).toHaveLength(1);
+      expect((await bills()).data[0].payments).toHaveLength(3);
+    });
+
+    it("lists what the buyer pays before what the finance company pays", async () => {
+      await sell({ payment_method: "finance_company", finance_company_name: "ทดสอบลีสซิ่ง", commission_amount: 1000 });
+      expect(purposes((await bills("verified=false")).data[0])).toEqual([
+        "down_payment",
+        "addon",
+        "addon",
+        "finance_payout",
+        "commission",
+      ]);
+    });
+
+    it("keeps the money of a contract apart from its sale, one slip after the other", async () => {
+      const { contract, sale } = await factories.createContractDeal(admin, { sale: { down_payment: 5000 } });
+      await pay({ contract_id: contract.id, amount: 2000, payment_date: dayFromNow(-1) }); // installments of 2,000
+      await pay({ contract_id: contract.id, amount: 3000 });
+      const list = await bills("verified=false");
+      expect(list.counts).toEqual({ all: 2, sale: 1, contract: 1 });
+      const [ofContract] = (await bills("verified=false&kind=contract")).data;
+      expect(ofContract).toMatchObject({
+        kind: "contract",
+        sale: null,
+        others: null,
+        contract: { contractNumber: contract.contractNumber, contractSales: [{ sale: { id: sale.id } }] },
+      });
+      expect(ofContract.payments.map((p: any) => [p.installment.installmentNumber, Number(p.amount), p.batchTotal])).toEqual([
+        [2, 2000, 3000],
+        [3, 1000, 3000],
+        [1, 2000, 2000],
+      ]);
+      const ofSale = await bills("verified=false&kind=sale");
+      expect(ofSale).toMatchObject({ total: 1, counts: { all: 2 } });
+      expect(ofSale.data[0].id).toBe(sale.id);
+    });
+
+    it("finds the bill of rows from before contracts and slips were kept on the payment", async () => {
+      const { contract } = await factories.createContractDeal(admin);
+      const installment = await prisma.installment.findFirstOrThrow({ where: { contractId: contract.id } });
+      const old = { amount: 100, paymentDate: new Date(todayIso()), verified: true };
+      await prisma.payment.create({ data: { ...old, installmentId: installment.id } });
+
+      // A sale whose installments never had a contract
+      const customer = await factories.createCustomer();
+      const loose = await factories.createSale(customer.id, (await factories.createMotorcycle()).id, adminUser.id);
+      const own = await prisma.installment.create({
+        data: { saleId: loose.id, installmentNumber: 1, dueDate: new Date(todayIso()), amountDue: 100 },
+      });
+      await prisma.payment.create({ data: { ...old, installmentId: own.id } });
+      await prisma.payment.create({ data: { ...old, saleId: loose.id } });
+      // And a row that belongs to nothing still shows
+      const lost = await prisma.payment.create({ data: old });
+
+      const { data, counts } = await bills("verified=true");
+      expect(counts).toEqual({ all: 3, sale: 1, contract: 1 });
+      expect(data.find((b: any) => b.kind === "contract")).toMatchObject({ id: contract.id, payments: [{ purpose: "installment" }] });
+      expect(purposes(data.find((b: any) => b.kind === "sale"))).toEqual(["down_payment", "installment"]);
+      expect(data.find((b: any) => b.kind === "other")).toMatchObject({ id: lost.id, sale: null, contract: null });
+    });
+
+    it("pages by bill, never splits one, and has the newest bill first", async () => {
+      const made = [];
+      for (let i = 0; i < 3; i++) made.push((await sell()).id);
+      const pages = await Promise.all([1, 2].map((page) => bills(`verified=false&limit=2&page=${page}`)));
+      expect(pages.map((p) => p.total)).toEqual([3, 3]);
+      expect(pages.flatMap((p) => p.data.map((b: any) => b.id))).toEqual(made.reverse());
+      expect(pages.flatMap((p) => p.data.map((b: any) => b.payments.length))).toEqual([3, 3, 3]);
+    });
+
+    it("holds the same payments as the plain list, whatever the filter", async () => {
+      const { contract } = await factories.createContractDeal(admin, { sale: { down_payment: 5000 } });
+      const slip = (await pay({ contract_id: contract.id, amount: 3000 })).body.data.id;
+      await verify(slip, { verified: true });
+      await sell();
+      const today = todayIso();
+      for (const q of ["", "verified=false", "verified=true", "rejected=true", `date=${today}`, `verified=true&decided_on=${today}`]) {
+        const plain = (await call("GET", `/payments?limit=100&${q}`)).body.data.map((p: any) => p.id);
+        const grouped = (await bills(q)).data.flatMap((b: any) => b.payments.map((p: any) => p.id));
+        expect(grouped.sort()).toEqual(plain.sort());
+      }
+    });
+
+    it("searches by customer, contract number and frame number", async () => {
+      const { contract, customer, motorcycle } = await factories.createContractDeal(admin, {
+        customer: await factories.createCustomer({ name: "สมหญิง ค้นหา", phone: "0800000001" }),
+      });
+      await pay({ contract_id: contract.id, amount: 2000 });
+      const other = await sell({}, "สมชาย อื่น");
+      const found = async (q: string) =>
+        (await bills(`verified=false&q=${encodeURIComponent(q)}`)).data.map((b: any) => b.id);
+      for (const q of [customer.name, "0800000001", contract.contractNumber, motorcycle.chassisNumber]) {
+        expect(await found(q)).toEqual([contract.id]);
+      }
+      expect(await found(other.motorcycle.chassisNumber)).toEqual([other.id]);
+      expect(await found("ไม่มีใครชื่อนี้")).toEqual([]);
+      expect(await found("  ")).toHaveLength(2);
+    });
+
+    it("needs the right to see payments, and a filter that makes sense", async () => {
+      const token = tokenOf(await factories.createUser({ roleId: (await factories.createRole(["sales.view"])).id }));
+      expect((await call("GET", "/payments/bills", undefined, token)).status).toBe(403);
+      for (const bad of ["kind=other", "page=0", "limit=101", `decided_on=${todayIso()}`]) {
+        expect((await call("GET", `/payments/bills?${bad}`)).status).toBe(400);
+      }
+    });
+  });
+
   describe("the list by day of decision", () => {
     it("shows a back-dated payment on the day it was rejected or approved", async () => {
       const { contract } = await factories.createContractDeal(admin);
