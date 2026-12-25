@@ -144,6 +144,7 @@ export async function stockMovement({ period, buddhist }: ReportContext): Promis
   const sheets: Sheet[] = [
     {
       title: `${title}: ${BIKES}`,
+      tab: BIKES,
       period: covered,
       orientation: "landscape",
       columns: [
@@ -162,6 +163,7 @@ export async function stockMovement({ period, buddhist }: ReportContext): Promis
     },
     {
       title: `${title}: ${PARTS}`,
+      tab: PARTS,
       period: covered,
       orientation: "portrait",
       columns: [
@@ -269,6 +271,7 @@ function bikesOnHand(bikes: StockBike[], { period, buddhist, seesCost }: ReportC
   return {
     sheet: {
       title: `รายงานสต็อกคงเหลือ: ${BIKES}`,
+      tab: BIKES,
       period: `ณ วันที่ ${longDate(to, buddhist)}`,
       orientation: "landscape",
       columns: visible([
@@ -288,7 +291,9 @@ function bikesOnHand(bikes: StockBike[], { period, buddhist, seesCost }: ReportC
       ]),
       rows,
       empty: "ไม่มีรถในสต็อก ณ วันนี้",
-      footnotes: ["รถที่อยู่ในสต็อก ณ วันที่ของรายงาน และรถที่ขายไปในเดือนเดียวกัน ราคาซื้อและราคาขายเป็นราคาก่อน VAT"],
+      footnotes: [
+        `รถที่อยู่ในสต็อก ณ วันที่ของรายงาน และรถที่ขายไปในเดือนเดียวกัน ${seesCost ? "ราคาซื้อและราคาขาย" : "ราคาขาย"}เป็นราคาก่อน VAT`,
+      ],
     },
     checks,
   };
@@ -335,6 +340,7 @@ export async function stockOnHand(context: ReportContext): Promise<Report> {
       bikeSheet,
       {
         title: `${title}: ${PARTS}`,
+        tab: PARTS,
         period: `ณ วันที่ ${longDate(period.to, buddhist)}`,
         orientation: "portrait",
         columns: visible([

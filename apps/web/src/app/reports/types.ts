@@ -34,6 +34,8 @@ export type ReportRow =
 
 export interface ReportSheet {
   title: string;
+  /** Its short name among the sheets of the same report */
+  tab?: string;
   period: string;
   heading?: string[];
   columns: ReportColumn[];

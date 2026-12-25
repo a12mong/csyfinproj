@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess } from "@/lib/swal";
+import { Pills } from "./Tabs";
 import type { ReportInfo, ReportSet } from "./types";
 
 interface SetFormProps {
@@ -14,9 +15,9 @@ interface SetFormProps {
 }
 
 const PERIODS = [
-  { value: "day", label: "รายวัน", hint: "เลือกวันที่ตอนพิมพ์" },
-  { value: "month", label: "รายเดือน", hint: "เลือกเดือนตอนพิมพ์" },
-] as const;
+  { value: "day", label: "รายวัน" },
+  { value: "month", label: "รายเดือน" },
+];
 
 export default function SetForm({ set, reports, onSaved, onCancel }: SetFormProps) {
   const [name, setName] = useState(set?.name ?? "");
@@ -55,10 +56,10 @@ export default function SetForm({ set, reports, onSaved, onCancel }: SetFormProp
     }
   }
 
-  const small = "px-2 py-1 text-xs rounded border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-40";
+  const small = "h-7 w-7 rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-30";
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
@@ -77,17 +78,10 @@ export default function SetForm({ set, reports, onSaved, onCancel }: SetFormProp
         />
       </div>
 
-      <fieldset>
-        <legend className="block text-sm font-medium text-gray-700 mb-1">พิมพ์เป็น</legend>
-        <div className="flex gap-6">
-          {PERIODS.map((p) => (
-            <label key={p.value} className="flex items-center gap-2 text-sm text-gray-700">
-              <input type="radio" name="set-period" checked={period === p.value} onChange={() => setPeriod(p.value)} />
-              {p.label} <span className="text-xs text-gray-400">{p.hint}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <div>
+        <p className="text-sm font-medium text-gray-700 mb-1">พิมพ์เป็น</p>
+        <Pills tabs={PERIODS} value={period} onChange={(value) => setPeriod(value as ReportSet["period"])} />
+      </div>
 
       <div>
         <p className="text-sm font-medium text-gray-700 mb-1">รายงานในชุด เรียงตามลำดับที่พิมพ์</p>
@@ -96,12 +90,12 @@ export default function SetForm({ set, reports, onSaved, onCancel }: SetFormProp
           {chosen.map((key, i) => {
             const label = nameOf(key) ?? "รายงานที่บัญชีนี้ไม่มีสิทธิ์ดู";
             return (
-              <li key={key} className="flex items-center gap-2 px-3 py-2 text-sm">
+              <li key={key} className="flex items-center gap-1 px-3 py-1.5 text-sm">
                 <span className="flex-1 text-gray-900">
                   {i + 1}. {label}
                 </span>
                 <button type="button" aria-label={`เลื่อน${label}ขึ้น`} disabled={i === 0} onClick={() => move(i, -1)} className={small}>
-                  ขึ้น
+                  ↑
                 </button>
                 <button
                   type="button"
@@ -110,7 +104,7 @@ export default function SetForm({ set, reports, onSaved, onCancel }: SetFormProp
                   onClick={() => move(i, 1)}
                   className={small}
                 >
-                  ลง
+                  ↓
                 </button>
                 <button
                   type="button"
@@ -118,7 +112,7 @@ export default function SetForm({ set, reports, onSaved, onCancel }: SetFormProp
                   onClick={() => setChosen((keys) => keys.filter((k) => k !== key))}
                   className={small}
                 >
-                  เอาออก
+                  ✕
                 </button>
               </li>
             );

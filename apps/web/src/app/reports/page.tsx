@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
-import FormModal from "@/components/FormModal";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
-import { alertError, confirmDelete, toastSuccess } from "@/lib/swal";
 import PeriodPicker from "./PeriodPicker";
 import ReportView from "./ReportView";
-import SetCard from "./SetCard";
-import SetForm from "./SetForm";
+import SetManager from "./SetManager";
+import SetPrinter from "./SetPrinter";
+import { NavTabs, Pills } from "./Tabs";
 import { defaultPeriod, printReports } from "./period";
 import type { Period, Report, ReportInfo, ReportSet } from "./types";
 
@@ -19,12 +18,21 @@ interface Catalog {
   sets: ReportSet[];
 }
 
-const messageOf = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : "โหลดรายงานไม่สำเร็จ");
 
-/** One report on screen, with its own days and print button. */
+function ErrorBox({ children }: { children: string }) {
+  return (
+    <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {children}
+    </div>
+  );
+}
+
+/** One report: a pill for each of its sheets, its days, and the sheet itself. */
 function ReportPanel({ info }: { info: ReportInfo }) {
   const [period, setPeriod] = useState<Period>(() => defaultPeriod(info.period));
   const [report, setReport] = useState<Report | null>(null);
+  const [tab, setTab] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -38,7 +46,7 @@ function ReportPanel({ info }: { info: ReportInfo }) {
         if (!current) return;
         // Figures of other days must not stay under the new ones
         setReport(null);
-        setError(messageOf(err, "โหลดรายงานไม่สำเร็จ"));
+        setError(messageOf(err));
       })
       .finally(() => current && setLoading(false));
     return () => {
@@ -46,30 +54,45 @@ function ReportPanel({ info }: { info: ReportInfo }) {
     };
   }, [info.key, period]);
 
+  const sheets = report?.sheets ?? [];
+  const sheet = sheets.find((s) => s.tab === tab) ?? sheets[0];
+  const pills = sheets.flatMap((s) => (s.tab ? [{ value: s.tab, label: s.tab }] : []));
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <PeriodPicker kind={info.period} period={period} onChange={setPeriod} />
-        <button
-          type="button"
-          onClick={() => printReports([info.key], period)}
-          className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
-        >
-          พิมพ์รายงานนี้
-        </button>
-        {loading && <span className="text-sm text-gray-400 py-2">กำลังโหลด…</span>}
+    <>
+      <div className="flex flex-col lg:flex-row lg:items-center gap-3 mb-4">
+        {pills.length > 1 && <Pills tabs={pills} value={sheet?.tab ?? ""} onChange={setTab} />}
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:ml-auto">
+          <PeriodPicker kind={info.period} period={period} onChange={setPeriod} />
+          <button
+            type="button"
+            onClick={() => printReports([info.key], period)}
+            className="px-4 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg shadow-sm hover:bg-gray-50 transition-colors whitespace-nowrap"
+          >
+            พิมพ์รายงานนี้
+          </button>
+        </div>
       </div>
-      {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
+
+      {error && <ErrorBox>{error}</ErrorBox>}
+      {report && report.checks.length > 0 && (
+        <ul
+          aria-label="ตรวจก่อนใช้"
+          className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs leading-5 text-amber-800"
+        >
+          {report.checks.map((check) => (
+            <li key={check}>⚠ {check}</li>
+          ))}
+        </ul>
       )}
-      {report && (
-        <div className={loading ? "opacity-50" : ""}>
-          <ReportView report={report} />
+      {sheet ? (
+        <div aria-busy={loading} className={loading ? "opacity-50" : ""}>
+          <ReportView sheet={sheet} />
         </div>
+      ) : (
+        loading && <div aria-busy className="h-64 animate-pulse rounded-xl bg-gray-100" />
       )}
-    </div>
+    </>
   );
 }
 
@@ -82,8 +105,7 @@ export default function ReportsPage() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  // Undefined = closed, null = a new set
-  const [editing, setEditing] = useState<ReportSet | null | undefined>(undefined);
+  const [managing, setManaging] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -91,7 +113,7 @@ export default function ReportsPage() {
       setCatalog(data);
       setSelected((key) => key ?? data.reports[0]?.key ?? null);
     } catch (err) {
-      setError(messageOf(err, "โหลดรายงานไม่สำเร็จ"));
+      setError(messageOf(err));
     }
   }, []);
 
@@ -101,118 +123,36 @@ export default function ReportsPage() {
     else router.replace("/");
   }, [isLoading, allowed, load, router]);
 
-  async function remove(set: ReportSet) {
-    if (!(await confirmDelete(set.name))) return;
-    try {
-      await apiFetch(`/reports/sets/${set.id}`, { method: "DELETE" });
-      toastSuccess("ลบชุดรายงานแล้ว");
-      await load();
-    } catch (err) {
-      alertError(messageOf(err, "ลบชุดรายงานไม่สำเร็จ"));
-    }
-  }
-
-  const reports = catalog?.reports ?? [];
+  const { reports, sets } = catalog ?? { reports: [], sets: [] };
   const info = reports.find((r) => r.key === selected);
 
   return (
     <DashboardLayout>
-      <div className="px-8 py-8 space-y-8">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">รายงาน</h1>
-          <p className="text-sm text-gray-500 mt-1">พิมพ์ทั้งชุดในปุ่มเดียว หรือเปิดดูทีละรายงาน</p>
+      <div className="px-8 py-6">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 mb-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">รายงาน</h1>
+            <p className="text-sm text-gray-500 mt-1">{info?.description}</p>
+          </div>
+          {catalog && (
+            <SetPrinter sets={sets} reports={reports} onManage={canEditSets ? () => setManaging(true) : null} />
+          )}
         </div>
 
-        {error && (
-          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-
-        {catalog && (
+        {error && <ErrorBox>{error}</ErrorBox>}
+        {info && (
           <>
-            <section aria-labelledby="report-sets" className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <h2 id="report-sets" className="text-base font-semibold text-gray-900">
-                  ชุดรายงาน
-                </h2>
-                {canEditSets && (
-                  <button
-                    type="button"
-                    onClick={() => setEditing(null)}
-                    className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
-                  >
-                    สร้างชุดใหม่
-                  </button>
-                )}
-              </div>
-              {catalog.sets.length === 0 ? (
-                <p className="text-sm text-gray-500">ยังไม่มีชุดรายงาน</p>
-              ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {catalog.sets.map((set) => (
-                    <SetCard
-                      // Another period needs another starting day or month
-                      key={`${set.id}-${set.period}`}
-                      set={set}
-                      reports={reports}
-                      canEdit={canEditSets}
-                      onEdit={() => setEditing(set)}
-                      onDelete={() => remove(set)}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section aria-labelledby="single-reports" className="space-y-4">
-              <h2 id="single-reports" className="text-base font-semibold text-gray-900">
-                ดูทีละรายงาน
-              </h2>
-              <div className="flex flex-wrap gap-2">
-                {reports.map((r) => (
-                  <button
-                    key={r.key}
-                    type="button"
-                    aria-pressed={r.key === selected}
-                    onClick={() => setSelected(r.key)}
-                    className={`px-4 py-2 text-sm font-medium rounded-lg border transition-colors ${
-                      r.key === selected
-                        ? "bg-primary-50 border-primary-500 text-primary-700"
-                        : "bg-white border-gray-300 text-gray-600 hover:bg-gray-50"
-                    }`}
-                  >
-                    {r.name}
-                  </button>
-                ))}
-              </div>
-              {info && (
-                <>
-                  <p className="text-sm text-gray-500">{info.description}</p>
-                  <ReportPanel key={info.key} info={info} />
-                </>
-              )}
-            </section>
+            <NavTabs
+              tabs={reports.map((r) => ({ value: r.key, label: r.name }))}
+              value={info.key}
+              onChange={setSelected}
+            />
+            <ReportPanel key={info.key} info={info} />
           </>
         )}
       </div>
 
-      <FormModal
-        open={editing !== undefined}
-        onClose={() => setEditing(undefined)}
-        title={editing ? "แก้ไขชุดรายงาน" : "สร้างชุดรายงาน"}
-      >
-        <SetForm
-          key={editing?.id ?? "new"}
-          set={editing ?? null}
-          reports={reports}
-          onSaved={() => {
-            setEditing(undefined);
-            load();
-          }}
-          onCancel={() => setEditing(undefined)}
-        />
-      </FormModal>
+      {managing && <SetManager sets={sets} reports={reports} onChanged={load} onClose={() => setManaging(false)} />}
     </DashboardLayout>
   );
 }

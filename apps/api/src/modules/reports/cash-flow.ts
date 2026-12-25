@@ -16,6 +16,7 @@ import { visible, type Period, type Report, type ReportContext, type Row, type S
 // cash still comes out right. This report does the same.
 
 const TITLE = "รายงานเงินสดประจำวัน";
+const SUMMARY = "สรุป";
 
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
@@ -137,6 +138,7 @@ function summarySheet(
   const STATUS = { open: "ยังไม่ได้นับ", submitted: "นับแล้ว รออนุมัติ", approved: "นับและอนุมัติแล้ว" };
   return {
     title: TITLE,
+    tab: SUMMARY,
     period,
     orientation: "portrait",
     columns: visible([
@@ -192,6 +194,7 @@ function soldSheet(sold: SoldBike[], period: string, { buddhist, seesCost }: Rep
   }
   return {
     title: "รายงานการขายรถทุกประเภทการขาย",
+    tab: "รถที่ขาย",
     period,
     orientation: "portrait",
     columns: [
@@ -219,7 +222,7 @@ interface Detail {
   amount: number;
 }
 
-function detailSheet(title: string, empty: string, details: Detail[], period: string, buddhist: boolean): Sheet {
+function detailSheet(side: "รายได้" | "รายจ่าย", details: Detail[], period: string, buddhist: boolean): Sheet {
   const rows = details.map(
     (d): Row => ({ kind: "line", cells: [d.document, shortDate(d.date, buddhist), d.what, d.how, money(d.amount)] })
   );
@@ -231,7 +234,8 @@ function detailSheet(title: string, empty: string, details: Detail[], period: st
     });
   }
   return {
-    title,
+    title: `รายละเอียด${side}ประจำวัน`,
+    tab: side,
     period,
     orientation: "portrait",
     columns: [
@@ -242,7 +246,7 @@ function detailSheet(title: string, empty: string, details: Detail[], period: st
       { label: "จำนวนเงิน", width: 28, align: "right" },
     ],
     rows,
-    empty,
+    empty: `ไม่มี${side}ในวันนี้`,
   };
 }
 
@@ -358,7 +362,7 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
   const covered = periodText(period, buddhist);
   if (!drawer) {
     const why = "วันนี้ไม่มีการนับเงินในเก๊ะ: ระบบเงินในเก๊ะยังไม่เริ่มใช้ หรือยอดไปรวมกับการนับครั้งถัดไป";
-    const missing: Sheet = { title: TITLE, period: covered, orientation: "portrait", columns: [{ label: "รายการ", width: 1 }], rows: [], empty: why };
+    const missing: Sheet = { title: TITLE, tab: SUMMARY, period: covered, orientation: "portrait", columns: [{ label: "รายการ", width: 1 }], rows: [], empty: why };
     return report([missing, soldSheet(sold, covered, context)], [why, ...checks]);
   }
 
@@ -388,8 +392,8 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
     [
       summarySheet(drawer, transfers, sold, returned, covered, context),
       soldSheet(sold, covered, context),
-      detailSheet("รายละเอียดรายได้ประจำวัน", "ไม่มีรายได้ในวันนี้", incomeDetails(drawer, transfers), covered, buddhist),
-      detailSheet("รายละเอียดรายจ่ายประจำวัน", "ไม่มีรายจ่ายในวันนี้", expenseDetails(drawer, transfers), covered, buddhist),
+      detailSheet("รายได้", incomeDetails(drawer, transfers), covered, buddhist),
+      detailSheet("รายจ่าย", expenseDetails(drawer, transfers), covered, buddhist),
     ],
     checks
   );

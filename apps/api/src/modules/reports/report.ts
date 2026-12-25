@@ -25,6 +25,8 @@ export type Row =
 /** One table with its own heading. Always starts on a new page. */
 export interface Sheet {
   title: string;
+  /** Short name among the sheets of its report, for the pills on screen */
+  tab?: string;
   /** What days it covers, in words */
   period: string;
   /** Heading lines a report must carry, e.g. the shop's tax ID on a VAT report */

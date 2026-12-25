@@ -1,0 +1,54 @@
+interface Tab {
+  value: string;
+  label: string;
+}
+
+interface TabsProps {
+  tabs: Tab[];
+  value: string;
+  onChange: (value: string) => void;
+}
+
+/** Underlined tabs, as on the stock and sales pages. */
+export function NavTabs({ tabs, value, onChange }: TabsProps) {
+  return (
+    <div className="flex overflow-x-auto border-b border-gray-200 mb-4">
+      {tabs.map((tab) => (
+        <button
+          key={tab.value}
+          type="button"
+          aria-pressed={tab.value === value}
+          onClick={() => onChange(tab.value)}
+          className={`px-4 py-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${
+            tab.value === value
+              ? "border-primary-600 text-primary-600"
+              : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+          }`}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Pills for a choice within a tab, as on the stock and sales pages. */
+export function Pills({ tabs, value, onChange }: TabsProps) {
+  return (
+    <div className="flex w-fit bg-gray-100 p-1 rounded-lg">
+      {tabs.map((tab) => (
+        <button
+          key={tab.value}
+          type="button"
+          aria-pressed={tab.value === value}
+          onClick={() => onChange(tab.value)}
+          className={`px-4 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
+            tab.value === value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
+          }`}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}

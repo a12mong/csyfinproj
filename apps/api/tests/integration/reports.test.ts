@@ -126,7 +126,7 @@ describe("Stock reports", () => {
     await factories.createAddon({ type: "part", stockQty: 3, costPrice: 98.76 as never });
     const staff = await callerFor("inventory.view");
     const seen = JSON.stringify(await read(staff, "stock_on_hand"));
-    expect(seen).not.toMatch(/43,210|98\.76|ราคาซื้อ"|ทุน/);
+    expect(seen).not.toMatch(/43,210|98\.76|ราคาซื้อ|ทุน/);
     expect(JSON.stringify(await read(admin, "stock_on_hand"))).toMatch(/43,210\.98/);
   });
 });
@@ -200,8 +200,10 @@ describe("VAT reports", () => {
 });
 
 describe("Daily cash report", () => {
-  const start = (user: Caller, counted: number) =>
-    user.done("POST", "/cash-drawer/start", { counted, included_payment_ids: [], left_out_payment_ids: [] });
+  const start = async (user: Caller, counted: number) => {
+    const { approved_before } = await user.done("GET", "/cash-drawer");
+    return user.done("POST", "/cash-drawer/start", { counted, approved_before: approved_before ?? "", payments: [] });
+  };
   const oneDay = { from: today, to: today };
 
   it("comes to the cash the drawer should hold, and its details to the summary", async () => {
@@ -258,7 +260,7 @@ describe("Daily cash report", () => {
     await sell(admin);
     const staff = await callerFor("cash_drawer.view");
     const { sheets } = await read(staff, "daily_cash_flow", oneDay);
-    expect(sheets).toHaveLength(4);
+    expect(sheets.map((s: any) => s.tab)).toEqual(["สรุป", "รถที่ขาย", "รายได้", "รายจ่าย"]);
     expect(JSON.stringify(sheets)).not.toMatch(/กำไร|10,700/);
   });
 
