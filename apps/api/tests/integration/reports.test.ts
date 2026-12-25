@@ -119,6 +119,8 @@ describe("Stock reports", () => {
     const moved = (await read(admin, "stock_movement", { from: daysAgo(10), to: today })).sheets[0];
     expect(column(moved, "รายการ")).toEqual(["รับเข้า", "ขาย"]);
     expect(column(moved, "คงเหลือ")).toEqual(["1", "0"]);
+    const beforeSale = (await read(admin, "stock_movement", { from: daysAgo(10), to: daysAgo(1) })).sheets[0];
+    expect(cells(beforeSale, "total")).toEqual([["1", "0", "1"]]);
   });
 
   it("leaves out costs for who may not see them", async () => {

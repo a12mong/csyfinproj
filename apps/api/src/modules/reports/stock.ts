@@ -140,7 +140,7 @@ export async function stockMovement({ period, buddhist }: ReportContext): Promis
     return movementRows(name, opening, moves.map((event) => ({ event })), () => [], buddhist);
   });
 
-  const footnotes = ["แสดงเฉพาะรายการที่มีรับหรือจ่ายในช่วงนี้ ยอดรวมท้ายรายงานนับสต็อกทั้งหมด"];
+  const footnotes = ["แสดงเฉพาะรายการที่มีรับหรือจ่ายในช่วงนี้ ส่วนยอดยกมาและคงเหลือทั้งหมดนับทุกรายการในสต็อก"];
   const sheets: Sheet[] = [
     {
       title: `${title}: ${BIKES}`,
