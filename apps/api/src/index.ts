@@ -30,6 +30,7 @@ import { pdpaResponseMask } from "./middleware/pdpa.js";
 import { financeRouter } from "./modules/finance/finance.router.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.router.js";
 import { reportsRouter } from "./modules/reports/reports.router.js";
+import { cashDrawerRouter } from "./modules/cash-drawer/cash-drawer.router.js";
 import { requireAuth } from "./middleware/auth.js";
 import { hideDatabaseErrors } from "./middleware/errors.js";
 import { PRINT_SCRIPT } from "./lib/html.js";
@@ -150,6 +151,7 @@ app.use("/api/v1/settings", settingsRouter);
 app.use("/api/v1/roles", rolesRouter);
 app.use("/api/v1/audit-logs", auditRouter);
 app.use("/api/v1/finance", financeRouter);
+app.use("/api/v1/cash-drawer", cashDrawerRouter);
 app.use("/api/v1/dashboard", dashboardRouter);
 app.use("/api/v1/reports", reportsRouter);
 

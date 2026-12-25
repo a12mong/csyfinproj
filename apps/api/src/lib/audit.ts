@@ -76,6 +76,7 @@ const ENTITY_LABELS: Record<string, string> = {
   "late-fees": "ค่าปรับ",
   payments: "การรับชำระ",
   finance: "การเงิน",
+  "cash-drawer": "เงินในเก๊ะ",
   notifications: "การแจ้งเตือน",
   users: "ผู้ใช้งาน",
   roles: "บทบาท",
@@ -129,6 +130,10 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "PUT late-fees/contracts/:id": "ตั้งค่าปรับของสัญญา",
   "POST late-fees/contracts/:id/waive": "ยกเว้นค่าปรับ",
   "POST payments": "บันทึกการรับชำระ",
+  "POST cash-drawer/start": "ตั้งยอดเงินเริ่มต้นในเก๊ะ",
+  "POST cash-drawer/entries": "บันทึกเงินเข้าออกเก๊ะ",
+  "PATCH cash-drawer/entries/:id": "แก้ไขรายการเงินในเก๊ะ",
+  "POST cash-drawer/counts": "ส่งยอดนับเงินในเก๊ะ",
   "POST finance/reminders/bulk": "ส่งแจ้งเตือนค่างวดหลายราย",
   "POST finance/reminders/:id": "ส่งแจ้งเตือนค่างวด",
   "PUT settings/shop": "แก้ไขข้อมูลร้าน",
@@ -185,6 +190,10 @@ function actionText({ method, segments, body }: AuditCall): string {
   if (entity === "purchase-invoices" && (method === "PUT" || route === entity) && sent.confirm === true) {
     return "ยืนยันใบกำกับภาษีซื้อและบันทึกต้นทุนรถ";
   }
+  if (entity === "cash-drawer" && segments.at(-1) === "decide" && typeof sent.approved === "boolean") {
+    const what = segments[1] === "counts" ? "ยอดนับเงินในเก๊ะ" : "รายการเงินในเก๊ะ";
+    return `${sent.approved ? "อนุมัติ" : segments[1] === "counts" ? "ตีกลับ" : "ปฏิเสธ"}${what}`;
+  }
   if (route === "addons/:id" && method === "PATCH") {
     const { stock_delta: delta, stock_qty: counted, expected_stock_qty: before } = sent;
     if (typeof delta === "number") return `ปรับสต็อก ${delta > 0 ? "+" : ""}${delta}`;
@@ -210,6 +219,7 @@ function referenceFrom(entity: string, source: Fields): string {
     textOf(source.contractNumber ?? source.contract_number ?? contract.contractNumber),
     textOf(source.noteNumber ?? source.note_number ?? fieldsOf(source.note).note_number),
     textOf(source.invoiceNumber ?? source.invoice_number ?? invoice.invoiceNumber),
+    textOf(source.doc_number),
   ];
   if (entity === "addons") parts.push([textOf(source.sku), textOf(source.name)].filter(Boolean).join(" "));
   if (entity === "roles" || entity === "users" || entity === "reports") parts.push(textOf(source.name));

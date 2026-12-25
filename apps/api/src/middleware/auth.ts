@@ -104,7 +104,8 @@ type PermissionPage =
   | "contracts"
   | "finance"
   | "payments"
-  | "settings";
+  | "settings"
+  | "cash_drawer";
 
 /**
  * Resolve the effective permission map for the requesting user, using their
