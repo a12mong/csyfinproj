@@ -42,13 +42,16 @@ export async function generateTaxInvoiceNumber(tx: any = prisma): Promise<string
   return `${prefix}${String((Number.isNaN(lastSeq) ? 0 : lastSeq) + 1).padStart(4, "0")}`;
 }
 
+export type InvoiceType = "motorcycle" | "commission" | "installment" | "addon" | "down_payment" | "wholesale";
+
 export async function createTaxInvoice(
   tx: any,
   options: {
     saleId?: string | null;
     paymentId?: string | null;
     customerId: string;
-    type: "motorcycle" | "commission" | "installment" | "addon" | "down_payment";
+    wholesaleBillId?: string;
+    type: InvoiceType;
     totalAmount: number;
   }
 ) {
@@ -60,6 +63,7 @@ export async function createTaxInvoice(
       invoiceNumber,
       saleId: options.saleId ?? null,
       paymentId: options.paymentId ?? null,
+      wholesaleBillId: options.wholesaleBillId ?? null,
       customerId: options.customerId,
       type: options.type,
       amount: vatCalc.amountBeforeTax,

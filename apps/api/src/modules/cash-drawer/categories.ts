@@ -8,6 +8,8 @@ export interface CashCategory {
   needsDescription?: true;
   /** Cash that only changes place, neither earned nor spent */
   transferOnly?: true;
+  /** A customer's own money going out: made on the deposits page only, and no expense of the shop */
+  fromDeposits?: true;
 }
 
 export const PARTS_SALES = "parts_sales";
@@ -33,6 +35,8 @@ export const CASH_CATEGORIES: CashCategory[] = [
   { key: "used_motorcycle", label: "ค่าซื้อรถเก่า", direction: "cash_out" },
   { key: "other_expense", label: "รายจ่ายเบ็ดเตล็ด", direction: "cash_out", needsDescription: true },
   { key: "customer_refund", label: "คืนเงินลูกค้า", direction: "cash_out", needsDescription: true },
+  { key: "deposit_refund", label: "คืนเงินมัดจำ/เงินฝาก", direction: "cash_out", fromDeposits: true },
+  { key: "held_fee_paid", label: "จ่ายค่าโอนเล่มแทนลูกค้า", direction: "cash_out", fromDeposits: true },
   { key: BANK_DEPOSIT, label: "นำเงินเข้าธนาคาร", direction: "cash_out", transferOnly: true },
 ];
 

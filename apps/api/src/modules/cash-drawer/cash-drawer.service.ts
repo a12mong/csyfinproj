@@ -2,9 +2,11 @@ import { randomUUID } from "crypto";
 import { Prisma, type CashCount, type CashEntry } from "@prisma/client";
 import { bangkokMonthRange, formatThaiDate, todayInBangkok } from "../../lib/dates.js";
 import { httpError } from "../../lib/http-error.js";
-import { retryOnDeadlock, type Tx } from "../../lib/locks.js";
+import { FRESH_READS, retryOnDeadlock, type Tx } from "../../lib/locks.js";
+import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
 import { effectivePurpose, type PaymentPurpose } from "../../lib/sale-receivables.js";
+import { settleDeposits } from "../deposits/ledger.js";
 import { satang, sumOf } from "../finance/money.js";
 import { CASH_CATEGORIES, PARTS_SALES, categoryOf } from "./categories.js";
 import type {
@@ -49,7 +51,7 @@ function ensureLockRow(): Promise<unknown> {
 }
 
 /** Run a change while no other change of the drawer runs. Reads in it are current. */
-async function changeDrawer<T>(
+export async function changeDrawer<T>(
   run: (tx: Tx) => Promise<T>,
   options: { isolationLevel?: Prisma.TransactionIsolationLevel } = {}
 ): Promise<T> {
@@ -103,6 +105,7 @@ const paymentFields = {
       buyerCustomer: { select: { name: true } },
     },
   },
+  ...BILL_AND_DEPOSIT,
 } satisfies Prisma.PaymentSelect;
 
 type PaymentRow = Prisma.PaymentGetPayload<{ select: typeof paymentFields }>;
@@ -120,12 +123,9 @@ function describePayment(p: PaymentRow) {
     item: purpose === "addon" ? p.addon?.name ?? null : null,
     installment_number: p.installment?.installmentNumber ?? null,
     contract_number: contract?.contractNumber ?? null,
-    customer_name:
-      contract?.customer.name ??
-      p.sale?.buyerCustomer?.name ??
-      p.sale?.customer.name ??
-      p.installment?.sale?.customer.name ??
-      null,
+    /** The number of its contract, wholesale bill or deposit */
+    document: documentOf(p),
+    customer_name: payerNameOf(p),
     recorded_by: p.recordedBy,
   };
 }
@@ -350,7 +350,7 @@ export async function getDrawer(dateInput?: string) {
       today: iso(today),
       started: last !== null,
       approved_before: mark,
-      categories: CASH_CATEGORIES.map(({ key, label, direction, needsDescription = false, transferOnly = false }) => ({
+      categories: CASH_CATEGORIES.filter((c) => !c.fromDeposits).map(({ key, label, direction, needsDescription = false, transferOnly = false }) => ({
         key,
         label,
         direction,
@@ -566,6 +566,34 @@ export async function createEntries(input: CreateEntriesInput, userId: string) {
   });
 }
 
+/** Whether the shop counts its drawer in the system yet. */
+export const drawerStarted = async (): Promise<boolean> =>
+  (await prisma.cashCount.count({ where: { isStart: true, status: ACTIVE } })) > 0;
+
+/**
+ * Cash of a customer's deposit going out, as a row of its own document. Only
+ * inside changeDrawer; the deposits module keeps the link to it.
+ */
+export async function addDepositEntry(
+  tx: Tx,
+  entry: { date: Date; category: string; description: string; reference: string; amount: number; userId: string }
+): Promise<CashEntry> {
+  return tx.cashEntry.create({
+    data: {
+      docNumber: await nextDocNumber(tx, entry.date, "P"),
+      lineNumber: 1,
+      businessDate: entry.date,
+      direction: "cash_out",
+      category: entry.category,
+      description: entry.description,
+      reference: entry.reference,
+      amount: entry.amount,
+      countId: await countFor(tx, entry.date, true),
+      recordedByUserId: entry.userId,
+    },
+  });
+}
+
 /** Rows of an approved count no longer change: its difference was signed off with them. */
 async function changeableEntries(tx: Tx, ids: string[]): Promise<CashEntry[]> {
   const unique = [...new Set(ids)];
@@ -582,6 +610,9 @@ export async function updateEntry(id: string, line: EntryLine, userId: string) {
     const [entry] = await changeableEntries(tx, [id]);
     if (entry!.recordedByUserId !== userId) throw httpError(403, "แก้ไขได้เฉพาะผู้บันทึกรายการนี้");
     if (entry!.status === "approved") throw httpError(409, "รายการนี้อนุมัติแล้ว แก้ไขไม่ได้");
+    if (categoryOf(entry!.category)?.fromDeposits) {
+      throw httpError(409, "รายการนี้มาจากเงินฝากลูกค้า ให้ยกเลิกแล้วบันทึกใหม่ที่หน้ามัดจำและเงินฝาก");
+    }
     if (categoryOf(line.category)!.direction !== entry!.direction) {
       throw httpError(400, "เปลี่ยนเงินเข้าเป็นเงินออก หรือเงินออกเป็นเงินเข้าไม่ได้ ให้ยกเลิกแล้วบันทึกใหม่");
     }
@@ -631,9 +662,12 @@ export async function decideEntries(input: DecideEntriesInput, user: DrawerUser)
         where: { id: { in: ids } },
         data: { ...decided, status: "rejected", rejectReason: input.reason || "ผู้บันทึกยกเลิกเอง" },
       });
+      // The money is back in the deposits it came from
+      const payouts = await tx.depositPayout.findMany({ where: { cashEntryId: { in: ids } }, select: { depositId: true } });
+      await settleDeposits(tx, payouts.map((p) => p.depositId));
     }
     return { data: { ids, status: input.approved ? "approved" : "rejected" } };
-  });
+  }, FRESH_READS);
 }
 
 // ─── Counting ─────────────────────────────────────────────────────────────────

@@ -21,13 +21,17 @@ const money = z.coerce
   .max(9_999_999.99, INVALID_AMOUNT)
   .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, { message: INVALID_AMOUNT });
 
-// Multipart/form-data body. The money goes either to a contract (installment_id
-// or contract_id) or to one item of a sale (sale_id + purpose)
+// Multipart/form-data body. The money goes to one of: a contract (installment_id
+// or contract_id), one item of a sale (sale_id + purpose), a wholesale bill, a deposit
 export const createPaymentBodySchema = z
   .object({
     installment_id: z.string().uuid().optional(),
     contract_id: z.string().uuid().optional(),
     sale_id: z.string().uuid().optional(),
+    // All or part of what is owed on a wholesale bill
+    wholesale_bill_id: z.string().uuid().optional(),
+    // More money for a deposit the shop holds
+    deposit_id: z.string().uuid().optional(),
     purpose: z.enum(SALE_PAYMENT_PURPOSES).optional(),
     addon_id: z.string().uuid().optional(),
     // Goes to the installments, oldest first. 0 only when just a late fee is being paid
@@ -38,7 +42,7 @@ export const createPaymentBodySchema = z
     payment_channel: paymentChannelEnum.default("cash"),
     notes: z.string().trim().max(1000, "หมายเหตุยาวเกิน 1,000 ตัวอักษร").optional(),
   })
-  .refine((d) => d.installment_id || d.contract_id || d.sale_id, {
+  .refine((d) => d.installment_id || d.contract_id || d.sale_id || d.wholesale_bill_id || d.deposit_id, {
     message: "กรุณาเลือกงวด สัญญา หรือรายการขายที่รับชำระ",
     path: ["installment_id"],
   })
@@ -57,6 +61,8 @@ export const verifyPaymentSchema = z.object({
   notes: z.string().trim().max(500, "เหตุผลยาวเกิน 500 ตัวอักษร").optional(),
   // Required when approving a slip that was saved without an amount (LINE slips)
   amount: money.refine((v) => v > 0, { message: INVALID_AMOUNT }).optional(),
+  // Money from a finance company: the day it reached the bank. Left out = today
+  payment_date: businessDate({ maxFutureDays: 0, maxPastDays: 365 }).optional(),
 });
 
 const flag = z
@@ -69,7 +75,7 @@ const listFilters = z.object({
   contract_id: z.string().uuid().optional(),
   contract_number: z.string().optional(),
   sale_id: z.string().uuid().optional(),
-  payment_channel: paymentChannelEnum.optional(),
+  payment_channel: z.enum([...paymentChannelEnum.options, "deposit"]).optional(),
   // false = waiting for approval, so without the rejected ones
   verified: flag,
   rejected: flag,
@@ -77,7 +83,7 @@ const listFilters = z.object({
   date: businessDate({ maxFutureDays: 3660 }).optional(),
   /** Day the payment was rejected or approved. An approval has no time of its own: see paymentsWhere */
   decided_on: businessDate({ maxFutureDays: 3660 }).optional(),
-  /** Part of the customer's name or phone, the contract number or the frame number */
+  /** Part of the customer's name or phone, the number of the contract, wholesale bill or deposit, or the frame number */
   q: z.string().trim().max(100).optional(),
   // Checked by parsePaging
   page: z.unknown(),
@@ -93,7 +99,7 @@ const NOT_DECIDED = {
 export const listPaymentsQuerySchema = listFilters.refine(isDecided, NOT_DECIDED);
 
 export const listBillsQuerySchema = listFilters
-  .extend({ kind: z.enum(["sale", "contract"]).optional() })
+  .extend({ kind: z.enum(["sale", "contract", "wholesale", "deposit"]).optional() })
   .refine(isDecided, NOT_DECIDED);
 
 export type CreatePaymentInput = Omit<z.infer<typeof createPaymentBodySchema>, "late_fee_amount"> & {

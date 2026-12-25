@@ -1,4 +1,4 @@
-import { Prisma, type Contract, type Customer, type Sale } from "@prisma/client";
+import { Prisma, type Contract, type Customer, type CustomerDeposit, type Sale, type WholesaleBill } from "@prisma/client";
 import type { prisma } from "./prisma.js";
 import { httpError } from "./http-error.js";
 
@@ -10,11 +10,21 @@ export type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 //
 // Order, always the same so transactions cannot wait for each other in a circle:
 //   1. lockSales     (create contract, cancel sale)
+//      lockBill      (wholesale bill: its payments, taking motorcycles off it)
 //   2. lockContract  (payments, contract status, schedule edit, late fees)
+//      lockDeposits  (money customers left; after the drawer's lock, where that one is needed)
 //   3. lockCustomer  (LINE slips only, as the only lock)
 //   4. row updates   (payments, installments, sales of the contract, add-ons by id, motorcycles)
-//   5. the tax invoice number (createTaxInvoice), after which nothing new is locked
+//   5. running numbers (lib/doc-number.ts), and as the very last the tax invoice
+//      number (createTaxInvoice), after which nothing new is locked
 // After lockSales, contracts are only read or inserted, never locked.
+//
+// A transaction that locks twice (a sale and then the deposits used for it) can't
+// have both locks first. It runs with FRESH_READS: every read sees what others
+// have committed by then, so what it reads after a lock is current all the same.
+
+/** For transactions that take a second lock after reading. Every read must come after the lock it relies on. */
+export const FRESH_READS = { isolationLevel: "ReadCommitted", maxWait: 10_000, timeout: 60_000 } as const;
 
 /** Lock the sales and return them fresh, sorted by id. 404 when one does not exist. */
 export async function lockSales(tx: Tx, ids: string[]): Promise<Sale[]> {
@@ -40,6 +50,24 @@ export async function lockCustomer(tx: Tx, id: string): Promise<Customer> {
   const customer = await tx.customer.findUnique({ where: { id } });
   if (!customer) throw httpError(404, "ไม่พบลูกค้า");
   return customer;
+}
+
+/** Lock one wholesale bill and return it fresh. 404 when it does not exist. */
+export async function lockBill(tx: Tx, id: string): Promise<WholesaleBill> {
+  await tx.$queryRaw`SELECT id FROM wholesale_bills WHERE id = ${id} FOR UPDATE`;
+  const bill = await tx.wholesaleBill.findUnique({ where: { id } });
+  if (!bill) throw httpError(404, "ไม่พบบิลขายส่ง");
+  return bill;
+}
+
+/** Lock deposits and return them fresh, sorted by id. 404 when one does not exist. */
+export async function lockDeposits(tx: Tx, ids: string[]): Promise<CustomerDeposit[]> {
+  const sorted = [...new Set(ids)].sort();
+  if (sorted.length === 0) return [];
+  await tx.$queryRaw`SELECT id FROM customer_deposits WHERE id IN (${Prisma.join(sorted)}) ORDER BY id FOR UPDATE`;
+  const deposits = await tx.customerDeposit.findMany({ where: { id: { in: sorted } }, orderBy: { id: "asc" } });
+  if (deposits.length !== sorted.length) throw httpError(404, "ไม่พบรายการเงินฝาก");
+  return deposits;
 }
 
 /** MySQL ended this transaction to break a deadlock. Nothing of it was saved. */

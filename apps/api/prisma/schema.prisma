@@ -36,6 +36,7 @@ enum PaymentMethod {
   cash
   installment
   finance_company
+  wholesale
 }
 
 enum CustomerType {
@@ -48,6 +49,29 @@ enum PaymentChannel {
   cash
   bank_transfer
   line
+  // Taken from money the customer left with the shop earlier: nothing new came in
+  deposit
+}
+
+enum DepositKind {
+  // Reserves a motorcycle and is taken off its price
+  booking
+  // The customer's money for the transfer of the registration book
+  transfer_fee
+}
+
+enum DepositPayoutKind {
+  refund
+  // Paid on for the customer, e.g. to the registration office
+  fee_paid
+  // The customer backed out and the shop keeps it
+  kept
+}
+
+enum WholesaleBillStatus {
+  open
+  paid
+  cancelled
 }
 
 enum DeliveryNoteStatus {
@@ -201,6 +225,12 @@ model User {
   decidedCashEntries    CashEntry[]         @relation("CashEntryDecidedBy")
   cashCounts            CashCount[]         @relation("CashCountedBy")
   decidedCashCounts     CashCount[]         @relation("CashCountDecidedBy")
+  wholesaleBills            WholesaleBill[]
+  createdDeposits           CustomerDeposit[]
+  recordedPayouts           DepositPayout[]     @relation("PayoutRecordedBy")
+  decidedPayouts            DepositPayout[]     @relation("PayoutDecidedBy")
+  issuedReceipts            Receipt[]           @relation("ReceiptIssuedBy")
+  voidedReceipts            Receipt[]           @relation("ReceiptVoidedBy")
   assignedRole      Role? @relation(fields: [roleId], references: [id])
 
   @@map("users")
@@ -252,6 +282,9 @@ model Customer {
   notificationLogs  NotificationLog[]
   contracts         Contract[]
   taxInvoices       TaxInvoice[]
+  wholesaleBills   WholesaleBill[]
+  deposits         CustomerDeposit[]
+  receipts         Receipt[]
 
   @@map("customers")
 }
@@ -284,6 +317,7 @@ model Motorcycle {
   deliveryNoteItem   DeliveryNoteItem? @relation(fields: [deliveryNoteItemId], references: [id])
   deliveryNoteBike   DeliveryNoteBike?
   purchaseInvoiceItems PurchaseInvoiceItem[]
+  deposits             CustomerDeposit[]
 
   @@index([status])
   @@index([modelVersion])
@@ -313,6 +347,8 @@ model Sale {
   cancelledAt            DateTime?     @map("cancelled_at")
   notes                  String?       @db.Text
   soldByUserId           String        @map("sold_by_user_id") @db.VarChar(36)
+  // Wholesale only: one sale per motorcycle, all on one bill
+  wholesaleBillId        String?       @map("wholesale_bill_id") @db.VarChar(36)
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
@@ -327,12 +363,153 @@ model Sale {
   contractSales         ContractSale[]
   payments              Payment[]
   taxInvoices           TaxInvoice[]
+  wholesaleBill        WholesaleBill?        @relation(fields: [wholesaleBillId], references: [id])
+  deposits             CustomerDeposit[]
 
   @@index([customerId])
   @@index([invoiceCustomerId])
   @@index([buyerCustomerId])
   @@index([financialInstitutionId])
+  @@index([wholesaleBillId])
   @@map("sales")
+}
+
+/// Motorcycles sold to another shop on credit. Its motorcycles are its sales, one
+/// each, so everything that works per motorcycle goes on doing so. What is owed is
+/// the price of the sales not cancelled; the payments hang on the bill.
+model WholesaleBill {
+  id           String              @id @default(uuid()) @db.VarChar(36)
+  billNumber   String              @unique @map("bill_number") @db.VarChar(20)
+  customerId   String              @map("customer_id") @db.VarChar(36)
+  billDate     DateTime            @map("bill_date") @db.Date
+  creditDays   Int                 @map("credit_days")
+  dueDate      DateTime            @map("due_date") @db.Date
+  status       WholesaleBillStatus @default(open)
+  notes        String?             @db.Text
+  soldByUserId String              @map("sold_by_user_id") @db.VarChar(36)
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+
+  customer    Customer     @relation(fields: [customerId], references: [id])
+  soldBy      User         @relation(fields: [soldByUserId], references: [id])
+  sales       Sale[]
+  payments    Payment[]
+  taxInvoices TaxInvoice[]
+
+  @@index([customerId])
+  @@index([status, dueDate])
+  @@map("wholesale_bills")
+}
+
+/// Money a customer left with the shop: to reserve a motorcycle, or for a fee the
+/// shop pays for them later. It is the customer's until it is used. What is left:
+///   payments with this deposit_id that brought money in
+///   − payments with channel "deposit" (used for a sale or a bill)
+///   − payouts
+/// each without the rejected rows.
+model CustomerDeposit {
+  id              String      @id @default(uuid()) @db.VarChar(36)
+  depositNumber   String      @unique @map("deposit_number") @db.VarChar(20)
+  kind            DepositKind
+  customerId      String      @map("customer_id") @db.VarChar(36)
+  // Booking: the motorcycle held for the customer, or, before it is in stock, what they want
+  motorcycleId    String?     @map("motorcycle_id") @db.VarChar(36)
+  wanted          String?     @db.VarChar(255)
+  // Transfer fee: the sale it was left with
+  saleId          String?     @map("sale_id") @db.VarChar(36)
+  notes           String?     @db.VarChar(500)
+  // Nothing is left of it. Null while the shop still holds money
+  closedAt        DateTime?   @map("closed_at")
+  createdByUserId String      @map("created_by_user_id") @db.VarChar(36)
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  customer   Customer        @relation(fields: [customerId], references: [id])
+  motorcycle Motorcycle?     @relation(fields: [motorcycleId], references: [id])
+  sale       Sale?           @relation(fields: [saleId], references: [id])
+  createdBy  User            @relation(fields: [createdByUserId], references: [id])
+  payments   Payment[]
+  payouts    DepositPayout[]
+
+  @@index([customerId])
+  @@index([motorcycleId])
+  @@index([saleId])
+  @@index([closedAt])
+  @@map("customer_deposits")
+}
+
+/// Money that left a deposit other than into a sale
+model DepositPayout {
+  id               String            @id @default(uuid()) @db.VarChar(36)
+  depositId        String            @map("deposit_id") @db.VarChar(36)
+  kind             DepositPayoutKind
+  amount           Decimal           @db.Decimal(12, 2)
+  paidOn           DateTime          @map("paid_on") @db.Date
+  // cash or bank_transfer; null when the shop keeps the money
+  channel          PaymentChannel?
+  slipImageUrl     String?           @map("slip_image_url") @db.VarChar(500)
+  notes            String?           @db.VarChar(500)
+  // Cash from the drawer: its entry there is what gets approved, and `status` stays unused
+  cashEntryId      String?           @unique @map("cash_entry_id") @db.VarChar(36)
+  status           CashEntryStatus   @default(pending)
+  recordedByUserId String            @map("recorded_by_user_id") @db.VarChar(36)
+  decidedByUserId  String?           @map("decided_by_user_id") @db.VarChar(36)
+  decidedAt        DateTime?         @map("decided_at")
+  rejectReason     String?           @map("reject_reason") @db.VarChar(500)
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  deposit    CustomerDeposit @relation(fields: [depositId], references: [id])
+  cashEntry  CashEntry?      @relation(fields: [cashEntryId], references: [id])
+  recordedBy User            @relation("PayoutRecordedBy", fields: [recordedByUserId], references: [id])
+  decidedBy  User?           @relation("PayoutDecidedBy", fields: [decidedByUserId], references: [id])
+
+  @@index([depositId])
+  @@map("deposit_payouts")
+}
+
+/// Receipt for money the shop took, whatever it was for. One receipt covers what
+/// one payer handed over at one time.
+model Receipt {
+  id             String    @id @default(uuid()) @db.VarChar(36)
+  receiptNumber  String    @unique @map("receipt_number") @db.VarChar(20)
+  customerId     String    @map("customer_id") @db.VarChar(36)
+  receivedOn     DateTime  @map("received_on") @db.Date
+  // New money only: what came out of a deposit is on the receipt but not in the total
+  totalAmount    Decimal   @map("total_amount") @db.Decimal(12, 2)
+  // What the payer still owed on the contract or bill right after this money
+  balanceAfter   Decimal?  @map("balance_after") @db.Decimal(12, 2)
+  issuedByUserId String    @map("issued_by_user_id") @db.VarChar(36)
+  issuedAt       DateTime  @default(now()) @map("issued_at")
+  voidedAt       DateTime? @map("voided_at")
+  voidReason     String?   @map("void_reason") @db.VarChar(500)
+  voidedByUserId String?   @map("voided_by_user_id") @db.VarChar(36)
+
+  customer Customer      @relation(fields: [customerId], references: [id])
+  issuedBy User          @relation("ReceiptIssuedBy", fields: [issuedByUserId], references: [id])
+  voidedBy User?         @relation("ReceiptVoidedBy", fields: [voidedByUserId], references: [id])
+  items    ReceiptItem[]
+
+  @@index([customerId])
+  @@index([receivedOn])
+  @@map("receipts")
+}
+
+model ReceiptItem {
+  id              String  @id @default(uuid()) @db.VarChar(36)
+  receiptId       String  @map("receipt_id") @db.VarChar(36)
+  paymentId       String  @map("payment_id") @db.VarChar(36)
+  // The same id while the receipt counts, null once it is void. Being unique, it
+  // keeps a payment from getting two receipts.
+  activePaymentId String? @unique @map("active_payment_id") @db.VarChar(36)
+  amount          Decimal @db.Decimal(12, 2)
+  sortOrder       Int     @default(0) @map("sort_order")
+
+  receipt Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([receiptId])
+  @@index([paymentId])
+  @@map("receipt_items")
 }
 
 model Installment {
@@ -400,10 +577,14 @@ model Payment {
   recordedByUserId String?        @map("recorded_by_user_id") @db.VarChar(36)
   rejectedByUserId String?        @map("rejected_by_user_id") @db.VarChar(36)
   // What the money is for: installment, late_fee, down_payment, motorcycle,
-  // finance_payout, commission, addon. Null on older rows (see effectivePurpose)
+  // finance_payout, commission, addon, wholesale, booking_deposit, transfer_fee.
+  // Null on older rows (see effectivePurpose)
   purpose          String?        @db.VarChar(20)
   // Rows made by one "receive payment", e.g. a slip that covers several installments
   batchId          String?        @map("batch_id") @db.VarChar(36)
+  wholesaleBillId  String?        @map("wholesale_bill_id") @db.VarChar(36)
+  // The deposit this money went into, or, with channel "deposit", came out of
+  depositId        String?        @map("deposit_id") @db.VarChar(36)
   createdAt        DateTime       @default(now()) @map("created_at")
 
   installment Installment? @relation(fields: [installmentId], references: [id])
@@ -415,7 +596,12 @@ model Payment {
   rejectedBy  User?        @relation("RejectedBy", fields: [rejectedByUserId], references: [id], onDelete: SetNull)
   taxInvoices TaxInvoice[]
   cashCountItems CashCountItem[]
+  wholesaleBill  WholesaleBill?   @relation(fields: [wholesaleBillId], references: [id])
+  deposit        CustomerDeposit? @relation(fields: [depositId], references: [id])
+  receiptItems   ReceiptItem[]
 
+  @@index([wholesaleBillId])
+  @@index([depositId])
   @@index([installmentId])
   @@index([contractId])
   @@index([saleId])
@@ -431,7 +617,8 @@ model TaxInvoice {
   saleId        String?    @map("sale_id") @db.VarChar(36)
   paymentId     String?    @map("payment_id") @db.VarChar(36)
   customerId    String     @map("customer_id") @db.VarChar(36)
-  type          String     @db.VarChar(50) // e.g. "motorcycle", "commission", "installment", "addon"
+  wholesaleBillId String?  @map("wholesale_bill_id") @db.VarChar(36)
+  type            String   @db.VarChar(50) // e.g. "motorcycle", "commission", "installment", "addon", "wholesale"
   amount        Decimal    @db.Decimal(12, 2)
   vatAmount     Decimal    @map("vat_amount") @db.Decimal(12, 2)
   totalAmount   Decimal    @map("total_amount") @db.Decimal(12, 2)
@@ -441,10 +628,12 @@ model TaxInvoice {
   sale     Sale?    @relation(fields: [saleId], references: [id])
   payment  Payment? @relation(fields: [paymentId], references: [id])
   customer Customer @relation(fields: [customerId], references: [id])
+  wholesaleBill WholesaleBill? @relation(fields: [wholesaleBillId], references: [id])
 
   @@index([saleId])
   @@index([paymentId])
   @@index([customerId])
+  @@index([wholesaleBillId])
   @@map("tax_invoices")
 }
 
@@ -1021,6 +1210,7 @@ model CashEntry {
   count      CashCount? @relation(fields: [countId], references: [id], onDelete: SetNull)
   recordedBy User       @relation("CashEntryRecordedBy", fields: [recordedByUserId], references: [id])
   decidedBy  User?      @relation("CashEntryDecidedBy", fields: [decidedByUserId], references: [id])
+  depositPayout DepositPayout?
 
   @@unique([docNumber, lineNumber])
   @@index([businessDate])

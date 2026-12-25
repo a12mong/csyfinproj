@@ -69,11 +69,13 @@ export interface Sale {
   financeAmount: number;
   numInstallments?: number;
   interestRate?: number;
-  paymentMethod: "cash" | "installment" | "finance_company";
+  paymentMethod: "cash" | "installment" | "finance_company" | "wholesale";
   financeCompanyName?: string;
   financeReferenceNumber?: string;
   financialInstitutionId?: string | null;
   commissionAmount?: number | null;
+  /** Wholesale: the bill that several motorcycles can share */
+  wholesaleBill?: { id: string; billNumber: string; dueDate: string; status: "open" | "paid" | "cancelled" } | null;
   status: "active" | "completed" | "defaulted" | "cancelled";
   notes?: string;
 }
@@ -118,7 +120,8 @@ export interface Payment {
   saleId?: string | null;
   amount: number;
   paymentDate: string;
-  paymentChannel: "cash" | "bank_transfer" | "line";
+  /** "deposit" = taken from money the customer had left with the shop */
+  paymentChannel: "cash" | "bank_transfer" | "line" | "deposit";
   slipImageUrl?: string;
   verified: boolean;
   verifiedByUserId?: string | null;
@@ -277,7 +280,8 @@ export interface ContractPayment {
   installmentId?: string | null;
   amount: number;
   paymentDate: string;
-  paymentChannel: "cash" | "bank_transfer" | "line";
+  /** "deposit" = taken from money the customer had left with the shop */
+  paymentChannel: "cash" | "bank_transfer" | "line" | "deposit";
   slipImageUrl?: string | null;
   notes?: string | null;
   /** Pays a late fee, not the installment */

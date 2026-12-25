@@ -1,11 +1,13 @@
-import { randomInt } from "node:crypto";
-import type { Addon, Prisma } from "@prisma/client";
+import { randomInt, randomUUID } from "node:crypto";
+import type { Addon, Payment, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { todayInBangkok } from "../../lib/dates.js";
+import { NEEDS_SLIP } from "../../lib/form.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
-import { lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
+import { FRESH_READS, lockDeposits, lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import {
   LIVE_CONTRACT_STATUSES,
+  NOT_HELD,
   OPEN_INSTALLMENT_STATUSES,
   approvedOnContract,
   downPaymentSettled,
@@ -13,7 +15,15 @@ import {
   saleReceivables,
   type PaymentPurpose,
 } from "../../lib/sale-receivables.js";
+import { claimBike, restockBike } from "../deposits/bikes.js";
+import { openDeposit } from "../deposits/deposits.service.js";
+import { depositApproved, planUse, settleDeposits, takeFromDeposits } from "../deposits/ledger.js";
 import { createTaxInvoice } from "../payments/invoices.service.js";
+import { rejectUndecided } from "../payments/undecided.js";
+import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
+import { receiptAfterwards } from "../receipts/receipts.service.js";
+import { cancelBikes } from "../wholesale/wholesale.service.js";
+import { isExpected } from "./finance-money.js";
 import type { CreateSaleInput, ListSalesInput, UpdateSaleInput } from "./sales.schemas.js";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -24,6 +34,8 @@ const SALE_PARTIES = {
   invoiceCustomer: { select: PARTY_SELECT },
   buyerCustomer: { select: PARTY_SELECT },
 } as const;
+
+const BILL_SELECT = { id: true, billNumber: true, dueDate: true, status: true } as const;
 
 type BillingOption = "pay_separately" | "included_in_finance" | "free_gift";
 
@@ -110,27 +122,13 @@ export async function createSale(
 
   const buyerCustomerId = input.buyer_customer_id ?? effectiveInvoiceCustomerId;
   const today = todayInBangkok();
+  const channel = input.payment_channel;
+  if (channel === "bank_transfer" && !input.slip_image) throw httpError(400, NEEDS_SLIP);
 
-  const result = await prisma.$transaction(async (tx) => {
-    // Claim the motorcycle atomically: two sales started at the same time must
-    // not both pass a read-then-write status check
-    const claimed = await tx.motorcycle.updateMany({
-      where: { id: input.motorcycle_id, status: { in: ["in_stock", "reserved"] } },
-      data: { status: "sold" },
-    });
-    if (claimed.count !== 1) {
-      const exists = await tx.motorcycle.count({ where: { id: input.motorcycle_id } });
-      throw exists ? httpError(409, "รถคันนี้ถูกขายไปแล้ว") : httpError(404, "ไม่พบรถจักรยานยนต์");
-    }
-    // Contracts and the registration need it. A bike received by scanning gets it
-    // from its purchase tax invoice, or from someone who reads it off the bike.
-    const { engineNumber } = await tx.motorcycle.findUniqueOrThrow({
-      where: { id: input.motorcycle_id },
-      select: { engineNumber: true },
-    });
-    if (!engineNumber) {
-      throw httpError(409, "รถคันนี้ยังไม่มีเลขเครื่องยนต์ กรุณาใส่ในคลังสินค้าก่อนขาย");
-    }
+  const create = async (tx: Tx) => {
+    const deposits = await lockDeposits(tx, input.deposits.map((d) => d.id));
+    await claimBike(tx, input.motorcycle_id, [buyerCustomerId]);
+    const uses = await planUse(tx, deposits, input.deposits, buyerCustomerId, downPayment);
 
     const invoiceCustomerId =
       input.payment_method === "finance_company" && invoiceCustomer.type !== "finance"
@@ -200,17 +198,34 @@ export async function createSale(
       tx.payment.create({
         data: { verified: false, ...data, saleId: sale.id, purpose, paymentDate: today, recordedByUserId: userId },
       });
+    // Today's money from the customer. A transfer has a slip, so it has really arrived
+    const todaysMoney = {
+      paymentChannel: channel,
+      slipImageUrl: input.slip_image ?? null,
+      batchId: input.slip_image ? randomUUID() : null,
+    };
+    /** What goes on the customer's receipt */
+    const fromCustomer: Payment[] = [];
+    const restAfterDeposits = round2(downPayment - uses.reduce((sum, u) => sum + u.amount, 0));
+    const taken = await takeFromDeposits(
+      tx,
+      uses,
+      { saleId: sale.id, purpose: isCash ? "motorcycle" : "down_payment" },
+      userId
+    );
+    fromCustomer.push(...taken);
 
     // What is expected to come in; each waits for approval
-    if (!isCash && downPayment > 0) {
-      await addPayment("down_payment", {
-        amount: downPayment,
-        paymentChannel: "cash",
+    if (!isCash && restAfterDeposits > 0) {
+      const down = await addPayment("down_payment", {
+        ...todaysMoney,
+        amount: restAfterDeposits,
         notes:
           input.payment_method === "installment"
             ? "Pending down payment for installment sale"
             : "Pending down payment from customer",
       });
+      fromCustomer.push(down);
     }
     if (input.payment_method === "finance_company") {
       if (financeAmount > 0) {
@@ -230,12 +245,14 @@ export async function createSale(
     }
     for (const { addon, billingOption } of saleAddons) {
       if (billingOption !== "pay_separately") continue;
-      await addPayment("addon", {
+      const paid = await addPayment("addon", {
+        ...todaysMoney,
         addonId: addon.id,
         amount: addon.price,
-        paymentChannel: "cash",
         notes: `Pending payment for add-on: ${addon.name}`,
       });
+      // Priced at 0: nothing to pay, nothing to put on a receipt
+      if (Number(addon.price) > 0) fromCustomer.push(paid);
     }
 
     for (const { addon, billingOption } of saleAddons) {
@@ -249,54 +266,107 @@ export async function createSale(
       });
     }
 
-    // Cash is taken on the spot. A seller who may approve their own entries has it
-    // approved at once, with its tax invoice; anyone else's waits for an approver.
-    // The invoice number is locked until the end, so nothing may come after it.
+    if (input.transfer_fee) {
+      const { payment } = await openDeposit(
+        tx,
+        {
+          kind: "transfer_fee",
+          customerId: buyerCustomerId,
+          saleId: sale.id,
+          amount: input.transfer_fee,
+          channel,
+          slip: input.slip_image,
+          date: today,
+          batchId: todaysMoney.batchId ?? undefined,
+        },
+        userId
+      );
+      fromCustomer.push(payment);
+    }
+
+    // A cash sale is paid on the spot. A seller who may approve their own entries
+    // has it approved at once, with its tax invoice; anyone else's waits for an
+    // approver, and so does a deposit whose own money still waits for one. The
+    // invoice number is locked until the end, so nothing may come after it.
+    let cashApproved = isCash;
     if (isCash) {
-      const payment = await addPayment("motorcycle", {
-        amount: netPrice,
-        paymentChannel: "cash",
-        notes: "Cash payment for motorcycle sale",
-        ...(approvesOwn && { verified: true, verifiedByUserId: userId }),
-      });
-      if (approvesOwn) {
+      const approved: Payment[] = [];
+      for (const [i, payment] of taken.entries()) {
+        if (approvesOwn && (await depositApproved(tx, uses[i]!.deposit.id))) approved.push(payment);
+      }
+      if (approved.length > 0) {
+        await tx.payment.updateMany({
+          where: { id: { in: approved.map((p) => p.id) } },
+          data: { verified: true, verifiedByUserId: userId },
+        });
+      }
+      if (restAfterDeposits > 0) {
+        const payment = await addPayment("motorcycle", {
+          ...todaysMoney,
+          amount: restAfterDeposits,
+          notes: "Cash payment for motorcycle sale",
+          ...(approvesOwn && { verified: true, verifiedByUserId: userId }),
+        });
+        fromCustomer.push(payment);
+        if (approvesOwn) approved.push(payment);
+      }
+      for (const payment of approved) {
         await createTaxInvoice(tx, {
           saleId: sale.id,
           paymentId: payment.id,
           customerId: buyerCustomerId,
           type: "motorcycle",
-          totalAmount: netPrice,
+          totalAmount: Number(payment.amount),
         });
       }
+      cashApproved = approved.length === taken.length + (restAfterDeposits > 0 ? 1 : 0);
     }
 
-    return { sale, addons };
-  });
+    return { sale, addons, fromCustomer, cashApproved };
+  };
+  const result = await retryOnDeadlock(() => prisma.$transaction(create, FRESH_READS));
+
+  const newMoney = result.fromCustomer.some((p) => p.paymentChannel !== "deposit");
+  const { receipt, warnings } =
+    input.issue_receipt && newMoney
+      ? await receiptAfterwards(result.fromCustomer.map((p) => p.id), userId)
+      : { receipt: null, warnings: undefined };
 
   return {
     data: {
       ...result.sale,
       /** Cash sales only: false = the money waits for someone else to approve it */
-      cashApproved: isCash ? approvesOwn : null,
+      cashApproved: isCash ? result.cashApproved : null,
       installments: [],
       addons: result.addons,
+      receipt,
     },
+    ...(warnings && { warnings }),
   };
 }
 
 // ─── Read ─────────────────────────────────────────────────────────────────────
+
+/** Money a finance company sends. Rows without a batch are expected and not here yet: see finance-money.ts */
+const FINANCE_MONEY = { purpose: { in: ["finance_payout", "commission"] } } satisfies Prisma.PaymentWhereInput;
 
 export async function listSales(filter: ListSalesInput, { page, limit, skip }: Paging) {
   const where: Prisma.SaleWhereInput = {
     status: filter.status,
     customerId: filter.customer_id,
     paymentMethod: filter.payment_method,
+    ...(filter.waiting_finance && {
+      paymentMethod: "finance_company",
+      status: { not: "cancelled" },
+      payments: { some: { ...FINANCE_MONEY, verified: false, rejectedAt: null, batchId: null } },
+    }),
     ...(filter.q && {
       OR: [
         { customer: { name: { contains: filter.q } } },
         { customer: { phone: { contains: filter.q } } },
         { motorcycle: { chassisNumber: { contains: filter.q } } },
         { motorcycle: { engineNumber: { contains: filter.q } } },
+        { wholesaleBill: { billNumber: { contains: filter.q } } },
       ],
     }),
   };
@@ -306,13 +376,32 @@ export async function listSales(filter: ListSalesInput, { page, limit, skip }: P
       where,
       skip,
       take: limit,
-      include: { ...SALE_PARTIES, motorcycle: true },
+      include: {
+        ...SALE_PARTIES,
+        motorcycle: true,
+        wholesaleBill: { select: BILL_SELECT },
+        payments: {
+          where: { ...FINANCE_MONEY, rejectedAt: null },
+          select: { purpose: true, amount: true, verified: true, batchId: true },
+        },
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }),
     prisma.sale.count({ where }),
   ]);
 
-  return { data, total, page };
+  return {
+    data: data.map(({ payments, ...sale }) => ({
+      ...sale,
+      /** Sales through a finance company: what it still has to send */
+      financeWaiting:
+        sale.paymentMethod === "finance_company" && sale.status !== "cancelled"
+          ? round2(payments.filter((p) => !p.verified && !p.batchId).reduce((sum, p) => sum + Number(p.amount), 0))
+          : 0,
+    })),
+    total,
+    page,
+  };
 }
 
 const WITH_PAYMENTS = { payments: { include: { taxInvoices: true } } } as const;
@@ -322,6 +411,8 @@ async function approvedAmount(db: typeof prisma | Tx, saleId: string): Promise<n
   const { _sum } = await db.payment.aggregate({
     where: {
       verified: true,
+      // Money left for the registration book is not the sale's: it stays in its deposit
+      AND: NOT_HELD,
       OR: [
         { saleId },
         { contract: { contractSales: { some: { saleId } } } },
@@ -341,6 +432,7 @@ export async function getSaleDetail(id: string) {
       ...SALE_PARTIES,
       motorcycle: true,
       soldBy: { select: { id: true, name: true } },
+      wholesaleBill: { select: BILL_SELECT },
       // Without a contract: made before contracts carried the schedule
       installments: { where: { contractId: null }, orderBy: { installmentNumber: "asc" }, include: WITH_PAYMENTS },
       saleAddons: { include: { addon: true } },
@@ -368,6 +460,8 @@ export async function getSaleDetail(id: string) {
           verifiedBy: { select: { id: true, name: true } },
           rejectedBy: { select: { id: true, name: true } },
           taxInvoices: { select: { id: true, invoiceNumber: true } },
+          deposit: { select: { id: true, depositNumber: true } },
+          ...RECEIPT_OF_PAYMENT,
         },
       },
     },
@@ -438,6 +532,11 @@ export async function getSaleDetail(id: string) {
         verifiedBy: p.verifiedBy,
         rejectedBy: p.rejectedBy,
         taxInvoices: p.taxInvoices,
+        slipImageUrl: p.slipImageUrl,
+        /** Money of a finance company that is only expected so far */
+        expected: isExpected(effectivePurpose(p, sale), p),
+        deposit: p.deposit,
+        receipt: receiptOf(p),
       })),
       taxInvoices,
     },
@@ -451,6 +550,20 @@ export async function updateSale(id: string, input: UpdateSaleInput, user: { id:
   const reason = (input.cancel_reason ?? "").trim();
   if (cancelling && (reason.length < 3 || reason.length > 500)) {
     throw httpError(400, "กรุณาระบุเหตุผลการยกเลิก 3-500 ตัวอักษร");
+  }
+
+  // A motorcycle of a wholesale bill is taken off the bill: what is owed changes with it
+  const onBill = await prisma.sale.findUnique({
+    where: { id },
+    select: { wholesaleBillId: true, status: true, wholesaleBill: { select: { billNumber: true } } },
+  });
+  if (onBill?.wholesaleBillId && input.status && input.status !== onBill.status) {
+    if (!cancelling) {
+      throw httpError(409, `สถานะของรถคันนี้เปลี่ยนตามบิลขายส่ง ${onBill.wholesaleBill!.billNumber}`);
+    }
+    const { approved_amount } = await cancelBikes(onBill.wholesaleBillId, { sale_ids: [id], reason }, user);
+    const { data } = await getSaleDetail(id);
+    return { data, approved_amount };
   }
 
   const change = async (tx: Tx) => {
@@ -519,7 +632,7 @@ export async function updateSale(id: string, input: UpdateSaleInput, user: { id:
   // Approving one of the sale's payments holds that payment and then needs the
   // sale for the tax invoice: the reverse of a cancel. Run again, the cancel
   // waits for the approval and sees its money.
-  const result = await retryOnDeadlock(() => prisma.$transaction(change));
+  const result = await retryOnDeadlock(() => prisma.$transaction(change, FRESH_READS));
 
   return {
     data: {
@@ -537,25 +650,8 @@ export async function updateSale(id: string, input: UpdateSaleInput, user: { id:
  * refunds / credit notes are handled outside the system.
  */
 async function releaseCancelledSale(tx: Tx, saleId: string, motorcycleId: string, userId: string, reason: string) {
-  const undecided = { verified: false, rejectedAt: null };
-  const waiting = await tx.payment.findMany({
-    where: { saleId, ...undecided },
-    select: { id: true, notes: true },
-    orderBy: { id: "asc" },
-  });
-  const rejectedAt = new Date();
-  for (const payment of waiting) {
-    // Decided by someone else meanwhile: left as it is
-    await tx.payment.updateMany({
-      where: { id: payment.id, ...undecided },
-      data: {
-        rejectedAt,
-        rejectedByUserId: userId,
-        // Same marker as a rejection by hand: the web reads the reason from it
-        notes: [payment.notes, `[Rejected] ยกเลิกรายการขาย: ${reason}`].filter(Boolean).join("\n"),
-      },
-    });
-  }
+  // Deposits that were used get their money back before the motorcycle looks for whoever booked it
+  await settleDeposits(tx, await rejectUndecided(tx, { saleId }, userId, `ยกเลิกรายการขาย: ${reason}`));
 
   const saleAddons = await tx.saleAddon.findMany({
     where: { saleId },
@@ -568,13 +664,7 @@ async function releaseCancelledSale(tx: Tx, saleId: string, motorcycleId: string
     }
   }
 
-  const otherLiveSale = await tx.sale.count({
-    where: { motorcycleId, id: { not: saleId }, status: { not: "cancelled" } },
-  });
-  if (otherLiveSale === 0) {
-    await tx.motorcycle.updateMany({
-      where: { id: motorcycleId, status: "sold" },
-      data: { status: "in_stock" },
-    });
-  }
+  // The sale itself is still live until this transaction's last update
+  await tx.sale.update({ where: { id: saleId }, data: { status: "cancelled" } });
+  await restockBike(tx, motorcycleId);
 }

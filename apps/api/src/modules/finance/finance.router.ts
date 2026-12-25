@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma.js";
 import { bangkokDayRange, bangkokMonthRange, businessDate, todayInBangkok } from "../../lib/dates.js";
 import { httpError, parsePaging, sendError } from "../../lib/http-error.js";
+import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { LIVE_CONTRACT_STATUSES, effectivePurpose } from "../../lib/sale-receivables.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
 import { sendInstallmentReminder } from "../notifications/notifications.service.js";
@@ -14,6 +15,7 @@ import {
 } from "./notification-batches.service.js";
 import {
   LIVE_INSTALLMENT,
+  NEW_MONEY,
   OPEN_INSTALLMENT,
   collectedIn,
   isOpen,
@@ -86,7 +88,7 @@ financeRouter.get("/overview", requirePermission("finance", "view"), async (_req
         where: overdueInstallment(),
         select: { contractId: true, amountDue: true, amountPaid: true },
       }),
-      prisma.payment.aggregate({ _sum: { amount: true }, where: { verified: false, rejectedAt: null } }),
+      prisma.payment.aggregate({ _sum: { amount: true }, where: { verified: false, rejectedAt: null, ...NEW_MONEY } }),
       lateFeeDebts(),
     ]);
 
@@ -186,11 +188,12 @@ financeRouter.get("/daily-summary", requirePermission("finance", "view"), async 
       }),
       collectedIn(range),
       prisma.payment.findMany({
-        where: { paymentDate: { gte: range.start, lt: range.end }, rejectedAt: null },
+        where: { paymentDate: { gte: range.start, lt: range.end }, rejectedAt: null, ...NEW_MONEY },
         include: {
           contract: { include: { customer: { select: { name: true } } } },
           installment: { include: { contract: { include: { customer: { select: { name: true } } } } } },
           sale: { include: { customer: { select: { name: true } } } },
+          ...BILL_AND_DEPOSIT,
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       }),
@@ -219,19 +222,16 @@ financeRouter.get("/daily-summary", requirePermission("finance", "view"), async 
           amount_paid: Number(i.amountPaid),
           status: i.status,
         })),
-        received_payments: payments.map((p) => {
-          const contract = p.contract ?? p.installment?.contract;
-          return {
-            payment_id: p.id,
-            contract_number: contract?.contractNumber ?? "-",
-            customer_name: contract?.customer.name ?? p.sale?.customer.name ?? "-",
-            amount: Number(p.amount),
-            channel: p.paymentChannel,
-            purpose: effectivePurpose(p, p.sale),
-            verified: p.verified,
-            is_late_fee: p.isLateFee,
-          };
-        }),
+        received_payments: payments.map((p) => ({
+          payment_id: p.id,
+          contract_number: documentOf(p) ?? "-",
+          customer_name: payerNameOf(p) ?? "-",
+          amount: Number(p.amount),
+          channel: p.paymentChannel,
+          purpose: effectivePurpose(p, p.sale),
+          verified: p.verified,
+          is_late_fee: p.isLateFee,
+        })),
       },
     });
   } catch (err: unknown) {

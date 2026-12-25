@@ -21,6 +21,10 @@ const UNIQUE_LABELS: Array<[RegExp, string]> = [
   [/id_?card_?number/i, "เลขบัตรประชาชน"],
   [/contract_?number/i, "เลขที่สัญญา"],
   [/active_?motorcycle/i, "รถคันนี้อยู่ในใบกำกับภาษีซื้ออื่นแล้ว"],
+  [/active_?payment/i, "รายการนี้ออกใบเสร็จไปแล้ว"],
+  [/bill_?number/i, "เลขที่บิลขายส่ง"],
+  [/deposit_?number/i, "เลขที่เงินฝาก"],
+  [/receipt_?number/i, "เลขที่ใบเสร็จ"],
   [/invoice_?number/i, "เลขที่ใบกำกับภาษี"],
   [/note_?number/i, "เลขที่ใบรับสินค้า"],
 ];

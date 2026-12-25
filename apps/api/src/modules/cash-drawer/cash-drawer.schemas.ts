@@ -17,7 +17,7 @@ const drawerDay = businessDate({ maxFutureDays: 0, maxPastDays: 365 });
 // ─── Money in and out ─────────────────────────────────────────────────────────
 
 const lineFields = z.object({
-  category: z.enum(CASH_CATEGORIES.map((c) => c.key) as [string, ...string[]], {
+  category: z.enum(CASH_CATEGORIES.filter((c) => !c.fromDeposits).map((c) => c.key) as [string, ...string[]], {
     errorMap: () => ({ message: "กรุณาเลือกประเภทรายการ" }),
   }),
   description: text(255),

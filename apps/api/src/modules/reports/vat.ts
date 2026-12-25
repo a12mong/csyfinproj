@@ -3,6 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import { calculateVat } from "../../lib/vat.js";
 import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
 import { satang, sumOf } from "../finance/money.js";
+import { billLedger, figuresOf as billTotals } from "../wholesale/figures.js";
 import { asMoments, count, dayOf, money, monthName, monthOf, shortDate } from "./format.js";
 import type { Column, Report, ReportContext, Row, Sheet } from "./report.js";
 
@@ -62,6 +63,7 @@ const SOLD: Record<string, string> = {
   installment: "ค่างวด",
   commission: "ค่าคอมมิชชัน",
   addon: "อุปกรณ์/บริการ",
+  wholesale: "ขายส่ง",
 };
 
 interface Buyer {
@@ -86,6 +88,7 @@ function buyerCells(buyer: Buyer): [taxId: string, branch: string] {
 const invoiceInclude = {
   customer: { select: { name: true, type: true, idCardNumber: true, taxBranch: true } },
   sale: { select: { status: true } },
+  wholesaleBill: { select: { status: true } },
   payment: {
     select: {
       contract: { select: { status: true } },
@@ -112,20 +115,29 @@ async function dueWithoutInvoice(month: ReturnType<typeof monthOf>) {
     .filter((left) => left > 0);
 }
 
+/** Goods delivered on credit: their VAT falls due on delivery, before the money comes in. */
+const billsWithoutInvoice = (month: ReturnType<typeof monthOf>) =>
+  prisma.wholesaleBill.findMany({
+    where: { billDate: { gte: month.start, lt: month.end }, status: { not: "cancelled" }, taxInvoices: { none: {} } },
+    select: { billNumber: true, ...billLedger },
+    orderBy: { billNumber: "asc" },
+  });
+
 export async function salesVat(context: ReportContext): Promise<Report> {
   const { period, buddhist } = context;
   const month = monthOf(period.to);
-  const [invoices, uninvoiced] = await Promise.all([
+  const [invoices, uninvoiced, bills] = await Promise.all([
     prisma.taxInvoice.findMany({
       where: { issuedAt: asMoments(month) },
       include: invoiceInclude,
       orderBy: [{ issuedAt: "asc" }, { invoiceNumber: "asc" }],
     }),
     dueWithoutInvoice(month),
+    billsWithoutInvoice(month),
   ]);
 
-  const isCancelled = ({ sale, payment }: (typeof invoices)[number]) =>
-    [sale, payment?.contract, payment?.installment?.contract].some((x) => x?.status === "cancelled");
+  const isCancelled = ({ sale, wholesaleBill, payment }: (typeof invoices)[number]) =>
+    [sale, wholesaleBill, payment?.contract, payment?.installment?.contract].some((x) => x?.status === "cancelled");
 
   const rows = invoices.map((invoice, i): Row => {
     const { customer } = invoice;
@@ -167,6 +179,11 @@ export async function salesVat(context: ReportContext): Promise<Report> {
     const left = uninvoiced.reduce((sum, n) => sum + n, 0) / 100;
     checks.push(
       `ค่างวดเช่าซื้อที่ครบกำหนดในเดือนนี้ ${count(uninvoiced.length)} งวด ยอด ${money(left)} บาท (VAT ${money(calculateVat(left, "included").vatAmount)}) ยังไม่มีใบกำกับภาษีจึงไม่อยู่ในรายงาน ภาษีของเช่าซื้อเกิดเมื่อถึงกำหนดงวดแม้ยังไม่ได้รับเงิน ให้นักบัญชีดูก่อนยื่น`
+    );
+  }
+  if (bills.length > 0) {
+    checks.push(
+      `บิลขายส่งของเดือนนี้ที่ยังไม่ได้ออกใบกำกับภาษี จึงไม่อยู่ในรายงาน: ${bills.map((b) => b.billNumber).join(", ")} ยอด ${money(sumOf(bills, (b) => billTotals(b).total))} บาท ภาษีของการขายเชื่อเกิดเมื่อส่งรถแม้ยังไม่ได้รับเงิน`
     );
   }
 

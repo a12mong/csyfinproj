@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { businessDate } from "../../lib/dates.js";
+import { bahtAmount, counterChannel, positiveBaht } from "../../lib/form.js";
+import { depositUses } from "../wholesale/wholesale.schemas.js";
 
 // Largest value a DECIMAL(12,2) column holds
 const MAX_MONEY = 9_999_999_999.99;
@@ -34,6 +37,14 @@ export const createSaleSchema = z
       .optional(),
     commission_amount: money("ค่าคอมมิชชัน").optional(),
     notes: z.string().optional(),
+    /** How the customer pays today's money; a transfer needs its slip */
+    payment_channel: counterChannel.default("cash"),
+    /** Deposits of the buyer that pay part of the price, or of the down payment */
+    deposits: depositUses,
+    /** Money left with the shop for the transfer of the registration book, on top of the price */
+    transfer_fee: positiveBaht.optional(),
+    /** The money was handed over: write the customer's receipt right away */
+    issue_receipt: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
     if (!data.invoice_customer_id && !data.customer_id) {
@@ -69,12 +80,27 @@ export const updateSaleSchema = z.object({
 
 export const listSalesSchema = z.object({
   status: z.enum(["active", "completed", "defaulted", "cancelled"]).optional(),
-  payment_method: z.enum(["cash", "installment", "finance_company"]).optional(),
+  payment_method: z.enum(["cash", "installment", "finance_company", "wholesale"]).optional(),
+  /** Sales whose finance company has not sent all of its money yet */
+  waiting_finance: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional(),
   customer_id: z.string().optional(),
   /** Customer name or phone, chassis or engine number */
   q: z.string().trim().max(100).optional(),
 });
 
-export type CreateSaleInput = z.infer<typeof createSaleSchema>;
+/** Money of the finance company that reached the shop's account, together or apart */
+export const financeMoneySchema = z
+  .object({
+    received_on: businessDate({ maxFutureDays: 0, maxPastDays: 365 }),
+    payout: bahtAmount.default(0),
+    commission: bahtAmount.default(0),
+  })
+  .refine((d) => d.payout > 0 || d.commission > 0, { message: "กรุณาระบุยอดเงินที่ได้รับ", path: ["payout"] });
+
+export type CreateSaleInput = z.infer<typeof createSaleSchema> & { slip_image?: string };
+export type FinanceMoneyInput = z.infer<typeof financeMoneySchema> & { slip_image?: string };
 export type UpdateSaleInput = z.infer<typeof updateSaleSchema>;
 export type ListSalesInput = z.infer<typeof listSalesSchema>;

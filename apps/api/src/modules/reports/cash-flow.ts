@@ -1,5 +1,6 @@
+import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
-import { effectivePurpose } from "../../lib/sale-receivables.js";
+import { NOT_HELD, effectivePurpose } from "../../lib/sale-receivables.js";
 import { CASH_CATEGORIES, categoryOf } from "../cash-drawer/categories.js";
 import { getDrawerDay, listCounts, type DrawerDay } from "../cash-drawer/cash-drawer.service.js";
 import { PAYMENT_LINES, type StatementLine } from "../cash-drawer/statement.js";
@@ -25,26 +26,25 @@ const contractFields = { contractNumber: true, customer: { select: { name: true 
 /** Money customers transferred. Only once approved: a finance payout is on record before it arrives. */
 async function transfersIn({ from, to }: Period) {
   const payments = await prisma.payment.findMany({
-    where: { paymentChannel: { not: "cash" }, verified: true, paymentDate: { gte: from, lte: to } },
+    // Money out of a deposit is no new money: it came in with the deposit
+    where: { paymentChannel: { notIn: ["cash", "deposit"] }, verified: true, paymentDate: { gte: from, lte: to } },
     include: {
       sale: { include: { customer: { select: { name: true } } } },
       addon: { select: { name: true } },
       contract: { select: contractFields },
       installment: { select: { installmentNumber: true, contract: { select: contractFields } } },
+      ...BILL_AND_DEPOSIT,
     },
     orderBy: [{ paymentDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
-  return payments.map((p) => {
-    const contract = p.contract ?? p.installment?.contract;
-    return {
-      date: p.paymentDate,
-      purpose: effectivePurpose(p, p.sale),
-      amount: Number(p.amount),
-      document: contract?.contractNumber ?? "-",
-      customer: contract?.customer.name ?? p.sale?.customer.name ?? null,
-      detail: p.addon?.name ?? (p.installment ? `งวดที่ ${p.installment.installmentNumber}` : null),
-    };
-  });
+  return payments.map((p) => ({
+    date: p.paymentDate,
+    purpose: effectivePurpose(p, p.sale),
+    amount: Number(p.amount),
+    document: documentOf(p) ?? "-",
+    customer: payerNameOf(p),
+    detail: p.addon?.name ?? (p.installment ? `งวดที่ ${p.installment.installmentNumber}` : null),
+  }));
 }
 type Transfer = Awaited<ReturnType<typeof transfersIn>>[number];
 
@@ -64,7 +64,7 @@ const ALWAYS_IN = [
   "addon",
   ...CASH_CATEGORIES.filter((c) => c.direction === "cash_in" && !c.transferOnly).map((c) => c.key),
 ];
-const ALWAYS_OUT = CASH_CATEGORIES.filter((c) => c.direction === "cash_out" && !c.transferOnly).map((c) => c.key);
+const ALWAYS_OUT = CASH_CATEGORIES.filter((c) => c.direction === "cash_out" && !c.transferOnly && !c.fromDeposits).map((c) => c.key);
 const labelOf = (key: string) => PAYMENT_LINES[key as keyof typeof PAYMENT_LINES] ?? categoryOf(key)?.label ?? key;
 
 /** What reached the bank without passing through the drawer. */
@@ -79,15 +79,24 @@ function linesOf(always: string[], moved: Array<Pick<StatementLine, "key" | "lab
   });
 }
 
-/** Refunds give money back and transfers only move it: neither is an expense of the shop. */
-const isExpense = ({ key }: { key: string }) =>
-  key !== "customer_refund" && key !== "payment_returned" && !categoryOf(key)?.transferOnly;
+/** Refunds and deposits are the customer's own money and transfers only move it: none is an expense of the shop. */
+const isExpense = ({ key }: { key: string }) => {
+  const category = categoryOf(key);
+  return key !== "customer_refund" && key !== "payment_returned" && !category?.transferOnly && !category?.fromDeposits;
+};
+
+/** What the shop earned on a sale beside the price: commissions that arrived, and deposits it kept. */
+interface Extras {
+  commission: number;
+  kept: number;
+}
 
 function summarySheet(
   drawer: DrawerDay,
   transfers: Transfer[],
   sold: SoldBike[],
   returned: SoldBike[],
+  extras: Extras,
   period: string,
   { seesCost }: ReportContext
 ): Sheet {
@@ -107,7 +116,7 @@ function summarySheet(
   const soldProfit = sumOf(sold, (b) => b.profit);
   const returnedProfit = sumOf(returned, (b) => b.profit);
   const spent = sumOf(statement.money_out.filter(isExpense), (l) => l.amount);
-  const netProfit = sumOf([soldProfit, -returnedProfit, -spent], (n) => n);
+  const netProfit = sumOf([soldProfit, extras.commission, extras.kept, -returnedProfit, -spent], (n) => n);
 
   const left = [...(seesCost ? [{ label: "กำไรจากการขายรถ", amount: null }] : []), ...income];
   const rows = Array.from({ length: Math.max(left.length, expenses.length) }, (_, i): Row => {
@@ -152,6 +161,8 @@ function summarySheet(
     empty: "",
     summary: [
       ...(seesCost ? [{ label: "กำไรสุทธิขั้นต้นประจำวัน", value: baht(netProfit) }] : []),
+      ...(seesCost && extras.commission > 0 ? [{ label: "รวมค่าคอมมิชชันที่ได้รับ", value: baht(extras.commission) }] : []),
+      ...(seesCost && extras.kept > 0 ? [{ label: "รวมมัดจำที่ร้านเก็บไว้", value: baht(extras.kept) }] : []),
       ...(seesCost && returned.length > 0 ? [{ label: "หักกำไรคืนรถ", value: baht(returnedProfit) }] : []),
       { label: "เงินสดประจำวัน", value: baht(statement.expected) },
       ...(counted === null ? [] : [{ label: "เงินสดที่นับได้", value: baht(counted) }]),
@@ -160,7 +171,7 @@ function summarySheet(
     ],
     footnotes: [
       "เงินที่ลูกค้าโอนลงทั้งเป็นรายได้และเข้าธนาคาร จึงไม่เปลี่ยนเงินสดในเก๊ะ",
-      ...(seesCost ? ["กำไรขั้นต้น = ราคาขายรถรวม VAT หักราคาทุนรวม VAT หักรายจ่าย ไม่นับเงินเข้าธนาคารและเงินคืนลูกค้า และยังไม่ได้หักทุนของแถม"] : []),
+      ...(seesCost ? ["กำไรขั้นต้น = ราคาขายรถรวม VAT หักราคาทุนรวม VAT บวกค่าคอมมิชชันและมัดจำที่ร้านเก็บไว้ หักรายจ่าย ไม่นับเงินเข้าธนาคาร เงินมัดจำและเงินฝากของลูกค้า และเงินคืนลูกค้า และยังไม่ได้หักทุนของแถม"] : []),
     ],
   };
 }
@@ -255,7 +266,7 @@ function incomeDetails({ payments, entries }: DrawerDay, transfers: Transfer[]):
     [labelOf(purpose), detail, customer].filter(Boolean).join(" · ");
   return [
     ...payments.map((p) => ({
-      document: p.contract_number ?? "-",
+      document: p.document ?? "-",
       date: day(p.payment_date),
       what: what(p.purpose, p.item ?? (p.installment_number ? `งวดที่ ${p.installment_number}` : null), p.customer_name),
       how: "เงินสด",
@@ -376,13 +387,32 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
   if (waiting > 0) checks.push(`มีรายการรออนุมัติรวม ${money(waiting)} บาทอยู่ในยอดนี้แล้ว`);
 
   const refunded = drawer.statement.money_out.some((l) => l.key === "customer_refund");
-  const [transfers, ofCancelled] = await Promise.all([
+  const [transfers, ofCancelled, payouts] = await Promise.all([
     transfersIn({ from, to: date }),
     prisma.payment.findMany({
-      where: { id: { in: drawer.payments.map((p) => p.id) }, sale: { status: "cancelled" } },
+      where: {
+        id: { in: drawer.payments.map((p) => p.id) },
+        AND: [NOT_HELD, { OR: [{ sale: { status: "cancelled" } }, { wholesaleBill: { status: "cancelled" } }] }],
+      },
       select: { amount: true },
     }),
+    // Of deposits, without the drawer: kept by the shop, or sent back by bank transfer
+    prisma.depositPayout.findMany({
+      where: { cashEntryId: null, status: "approved", paidOn: { gte: from, lte: date } },
+      select: { kind: true, channel: true, amount: true },
+    }),
   ]);
+  const extras: Extras = {
+    commission: sumOf(
+      [...transfers, ...drawer.payments].filter((p) => p.purpose === "commission"),
+      (p) => p.amount
+    ),
+    kept: sumOf(payouts.filter((p) => p.kind === "kept"), (p) => p.amount),
+  };
+  const sentBack = sumOf(payouts.filter((p) => p.channel === "bank_transfer"), (p) => p.amount);
+  if (sentBack > 0) {
+    checks.push(`โอนเงินมัดจำหรือเงินฝากของลูกค้าออก ${money(sentBack)} บาท ไม่ผ่านเก๊ะ จึงไม่อยู่ในรายจ่าย`);
+  }
   if (ofCancelled.length > 0 && !refunded) {
     checks.push(
       `เงินสดของการขายที่ยกเลิกแล้ว ${money(sumOf(ofCancelled, (p) => p.amount))} บาทยังนับอยู่ในเก๊ะ ถ้าคืนลูกค้าแล้ว ให้บันทึกเงินออกเป็น "คืนเงินลูกค้า"`
@@ -390,7 +420,7 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
   }
   return report(
     [
-      summarySheet(drawer, transfers, sold, returned, covered, context),
+      summarySheet(drawer, transfers, sold, returned, extras, covered, context),
       soldSheet(sold, covered, context),
       detailSheet("รายได้", incomeDetails(drawer, transfers), covered, buddhist),
       detailSheet("รายจ่าย", expenseDetails(drawer, transfers), covered, buddhist),

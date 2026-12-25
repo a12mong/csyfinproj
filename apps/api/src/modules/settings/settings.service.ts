@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import { RECEIPT_NUMBER } from "../../lib/doc-number.js";
 import { httpError } from "../../lib/http-error.js";
 
 // Whitelist of editable system settings and their metadata
@@ -14,6 +15,15 @@ export const SETTING_KEYS = {
   customer_erasure_lock_years: {
     label: "ระยะเวลาห้ามลบข้อมูลลูกค้า (ปี)",
     description: "ลบ/ปกปิดข้อมูลลูกค้าได้เฉพาะเมื่อไม่มีความเคลื่อนไหวเกินจำนวนปีนี้ (1–30 ปี ค่าเริ่มต้น 5 ปี)",
+  },
+  wholesale_credit_days: {
+    label: "วันเครดิตขายส่ง (วัน)",
+    description: "จำนวนวันเครดิตที่ใส่ให้ก่อนเมื่อออกบิลขายส่ง เปลี่ยนได้ทุกบิล (0–365 วัน ค่าเริ่มต้น 30 วัน)",
+  },
+  receipt_next_number: {
+    label: "เลขที่ใบเสร็จเริ่มต้น",
+    description:
+      "ใส่เมื่อต้องการให้ระบบนับต่อจากเล่มใบเสร็จเดิม เช่น 69W-1456 (ปี พ.ศ. สองหลัก, W, เลขลำดับ) เว้นว่าง = เริ่มที่ 0001 ปีใหม่เริ่ม 0001 เอง",
   },
   decimal_places: {
     label: "จำนวนตำแหน่งทศนิยม",
@@ -53,6 +63,14 @@ const SETTING_RULES: Record<SettingKey, { rule: string; parse: (value: string) =
   customer_erasure_lock_years: {
     rule: "ระยะเวลาห้ามลบข้อมูลลูกค้าต้องเป็นจำนวนเต็ม 1 ถึง 30 ปี",
     parse: (value) => wholeNumber(value, 1, 30),
+  },
+  wholesale_credit_days: {
+    rule: "วันเครดิตขายส่งต้องเป็นจำนวนเต็ม 0 ถึง 365 วัน",
+    parse: (value) => wholeNumber(value, 0, 365),
+  },
+  receipt_next_number: {
+    rule: "เลขที่ใบเสร็จเริ่มต้นต้องเป็นปี พ.ศ. สองหลัก ตามด้วย W- และเลข 4 ถึง 6 หลัก เช่น 69W-1456 หรือเว้นว่าง",
+    parse: (value) => (value === "" || RECEIPT_NUMBER.test(value.toUpperCase()) ? value.toUpperCase() : null),
   },
   decimal_places: { rule: "จำนวนตำแหน่งทศนิยมต้องเป็น 0 หรือ 2", parse: oneOf("0", "2") },
   date_format: { rule: "รูปแบบปีต้องเป็น buddhist (พ.ศ.) หรือ gregorian (ค.ศ.)", parse: oneOf("buddhist", "gregorian") },
