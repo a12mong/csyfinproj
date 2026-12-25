@@ -15,7 +15,7 @@ addonsRouter.post("/", requireAuth, requirePermission("inventory", "edit"), asyn
       res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
       return;
     }
-    res.status(201).json(await createAddon(parsed.data));
+    res.status(201).json(await createAddon(parsed.data, req.user!.sub));
   } catch (err: unknown) {
     sendError(res, err);
   }
@@ -43,7 +43,7 @@ addonsRouter.patch("/:id", requireAuth, requirePermission("inventory", "edit"), 
       res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
       return;
     }
-    res.json(await updateAddon(req.params.id as string, parsed.data));
+    res.json(await updateAddon(req.params.id as string, parsed.data, req.user!.sub));
   } catch (err: unknown) {
     sendError(res, err);
   }

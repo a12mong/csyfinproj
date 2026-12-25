@@ -14,5 +14,8 @@ export function esc(value: unknown): string {
 /**
  * Served at /api/v1/static/print.js for the print pages: the content security
  * policy blocks inline handlers, so `<button data-print>` works through this.
+ * `<body data-print-now>` opens the print dialog by itself.
  */
-export const PRINT_SCRIPT = `document.addEventListener("click", (e) => { if (e.target.closest("[data-print]")) window.print(); });\n`;
+export const PRINT_SCRIPT = `document.addEventListener("click", (e) => { if (e.target.closest("[data-print]")) window.print(); });
+if (document.body?.hasAttribute("data-print-now")) window.addEventListener("load", () => window.print());
+`;

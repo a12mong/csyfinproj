@@ -30,7 +30,8 @@ interface NavItem {
   href: string;
   label: string;
   exact: boolean;
-  page: PermissionPage;
+  /** Shown to whoever may view the page; for a list, any one of them */
+  page: PermissionPage | PermissionPage[];
   /** Shown only to users with this action on the page */
   action?: string;
 }
@@ -52,6 +53,7 @@ const navItems: NavItem[] = [
   { href: "/finance", label: "การเงิน", exact: false, page: "finance" },
   { href: "/payments", label: "รับชำระ", exact: false, page: "payments" },
   { href: "/cash-drawer", label: "รายการเบ็ดเตล็ด", exact: false, page: "cash_drawer" },
+  { href: "/reports", label: "รายงาน", exact: false, page: ["inventory", "finance", "cash_drawer"] },
 ];
 
 const adminNavItems: NavItem[] = [
@@ -73,10 +75,10 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     router.push("/login");
   }
 
-  const visibleNavItems = navItems.filter((item) =>
-    item.action ? hasAction(item.page, item.action) : hasPermission(item.page, "canView")
-  );
-  const visibleAdminItems = adminNavItems.filter((item) => hasPermission(item.page, "canView"));
+  const canOpen = ({ page, action }: NavItem) =>
+    [page].flat().some((p) => (action ? hasAction(p, action) : hasPermission(p, "canView")));
+  const visibleNavItems = navItems.filter(canOpen);
+  const visibleAdminItems = adminNavItems.filter(canOpen);
   const showAdminSection = visibleAdminItems.length > 0;
 
   return (
