@@ -178,9 +178,9 @@ async function compareWithSystem(results: PlanResult[], today: Date): Promise<Ch
         const { chassis, engine } = plan.bike;
         const loose = (s: string) => s.replace(/[\s-]/g, "").toUpperCase();
         const byChassis = motorcycles.find((m) => m.chassisNumber.toUpperCase() === chassis);
-        const byEngine = motorcycles.find((m) => m.engineNumber.toUpperCase() === engine);
+        const byEngine = motorcycles.find((m) => m.engineNumber?.toUpperCase() === engine);
         if (byChassis?.status === "sold") add("error", "เลขตัวถัง", "รถคันนี้ขายไปแล้วในระบบ");
-        else if (byChassis && loose(byChassis.engineNumber) !== loose(engine)) {
+        else if (byChassis?.engineNumber && loose(byChassis.engineNumber) !== loose(engine)) {
           add("error", "เลขเครื่อง", `รถเลขตัวถังนี้ในระบบมีเลขเครื่อง ${byChassis.engineNumber}`);
         } else if (!byChassis && byEngine) {
           add("error", "เลขตัวถัง", `เลขเครื่องนี้ในระบบเป็นรถเลขตัวถัง ${byEngine.chassisNumber}`);
@@ -428,7 +428,8 @@ async function createSaleFor(tx: Tx, a: SaleArgs): Promise<string> {
   if (existing) {
     const claimed = await tx.motorcycle.updateMany({
       where: { id: existing.id, status: { in: ["in_stock", "reserved"] } },
-      data: { status: "sold" },
+      // Received by scanning, its engine number may not have been known yet
+      data: { status: "sold", ...(!existing.engineNumber && { engineNumber: a.bike.engine }) },
     });
     if (claimed.count !== 1) throw httpError(409, "รถคันนี้ขายไปแล้วในระบบ");
     motorcycleId = existing.id;
@@ -664,7 +665,7 @@ async function refuseOtherMotorcycle(tx: Tx, bike: { chassis: string; engine: st
   const existing = await tx.motorcycle.findUnique({ where: { chassisNumber: bike.chassis } });
   if (!existing) return;
   const loose = (s: string) => s.replace(/[\s-]/g, "").toUpperCase();
-  if (loose(existing.engineNumber) !== loose(bike.engine)) {
+  if (existing.engineNumber && loose(existing.engineNumber) !== loose(bike.engine)) {
     throw httpError(409, `รถเลขตัวถังนี้ในระบบมีเลขเครื่อง ${existing.engineNumber} ไม่ตรงกับที่กรอก`);
   }
   if (existing.status !== "sold") {

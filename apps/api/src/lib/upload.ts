@@ -72,7 +72,8 @@ if (!fs.existsSync(SECURE_UPLOAD_DIR)) {
 
 const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png"]);
 
-const secureStorage = multer.diskStorage({
+/** Files that only permission-checked endpoints send */
+export const secureStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
     cb(null, SECURE_UPLOAD_DIR);
   },

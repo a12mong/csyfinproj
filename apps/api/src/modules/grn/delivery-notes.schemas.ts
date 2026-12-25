@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { gregorianDate } from "./document-math.js";
 
-const isoDate = z
+export const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "วันที่ไม่ถูกต้อง")
   .transform(gregorianDate)
@@ -10,7 +10,7 @@ const isoDate = z
     return !isNaN(parsed.getTime()) && parsed.toISOString().startsWith(d);
   }, "วันที่ไม่ถูกต้อง");
 
-const optionalText = (max: number) =>
+export const optionalText = (max: number) =>
   z
     .string()
     .trim()
@@ -101,6 +101,10 @@ export const listDeliveryNotesSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
   status: z.enum(["pending", "verified", "cancelled"]).optional(),
+  /** Only notes with motorcycles, or only the others */
+  goods: z.enum(["motorcycle", "parts"]).optional(),
+  /** Pending notes only: bikes still being scanned, or waiting for a manager */
+  stage: z.enum(["receiving", "submitted"]).optional(),
   supplier: z.string().optional(),
   /** Supplier, note number, supplier document number, part number or chassis number */
   search: z.string().trim().max(100).optional(),

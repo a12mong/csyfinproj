@@ -1,11 +1,15 @@
 import { spawn } from "child_process";
 import sharp from "sharp";
-import { mergeReadings, parseDocumentText, withoutThaiFields } from "./document-parser.js";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
+import { mergeReadings, parseDocumentText, settleModels, withoutThaiFields } from "./document-parser.js";
 
 /**
- * Reads a photo of a supplier's document with Tesseract, a program that runs on
- * this server: the photo is not sent to any outside service and is not stored.
- * Installed by apps/api/Dockerfile; without it the form still works by typing.
+ * Reads a photo or PDF of a supplier's document with Tesseract and Poppler,
+ * programs that run on this server: nothing is sent to any outside service and
+ * nothing is stored here. Installed by apps/api/Dockerfile; without them the
+ * form still works by typing.
  */
 
 const TIMEOUT_MS = 45_000;
@@ -75,11 +79,102 @@ export function readDocumentPhoto(photo: Buffer) {
       runTesseract(contrasted, "4", "eng+tha"),
       runTesseract(enlarged, "6", "eng"),
     ]);
-    return mergeReadings([
+    const merged = mergeReadings([
       ...[columns, block, dim].map(parseDocumentText),
       withoutThaiFields(parseDocumentText(latin)),
     ]);
+    if (merged.document_total !== null) return merged;
+    // On a page with much white space the totals at the bottom right get lost
+    // among the rest, and are read well on their own
+    const { width, height } = await sharp(original).metadata();
+    const corner = await sharp(original)
+      .extract({
+        left: Math.floor(width! * 0.52),
+        top: Math.floor(height! * 0.7),
+        width: Math.floor(width! * 0.48),
+        height: Math.floor(height! * 0.25),
+      })
+      .png()
+      .toBuffer();
+    const { vat_rate, document_subtotal, document_vat, document_total } = parseDocumentText(
+      await runTesseract(corner, "6", "eng")
+    );
+    if (document_total === null) return merged;
+    return { ...merged, vat_rate, document_subtotal, document_vat, document_total };
   });
   queue = job.catch(() => undefined);
   return job;
 }
+
+// ─── PDF ──────────────────────────────────────────────────────────────────────
+
+type Reading = Awaited<ReturnType<typeof readDocumentPhoto>>;
+
+const MAX_PAGES = 5;
+const isPdf = (file: Buffer) => file.subarray(0, 5).toString("latin1") === "%PDF-";
+
+function runPoppler(program: "pdftotext" | "pdftoppm", args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, args, { stdio: ["ignore", "pipe", "ignore"], timeout: TIMEOUT_MS });
+    const out: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.on("error", (err: NodeJS.ErrnoException) =>
+      reject(
+        err.code === "ENOENT"
+          ? new ReaderUnavailableError("เซิร์ฟเวอร์นี้ยังไม่ได้ติดตั้งตัวอ่าน PDF กรุณาใช้รูปถ่ายหรือกรอกเอง")
+          : err
+      )
+    );
+    child.on("close", (code) =>
+      code === 0
+        ? resolve(Buffer.concat(out).toString("utf8"))
+        : reject(Object.assign(new Error("เปิดไฟล์ PDF ไม่ได้ ไฟล์อาจเสียหรือมีรหัสผ่าน"), { statusCode: 422 }))
+    );
+  });
+}
+
+/** Put the pages of one document together; the header is on the first page, the totals on the last. */
+function joinPages(pages: Reading[]): Reading {
+  const joined = { ...pages[0]! };
+  for (const page of pages.slice(1)) {
+    for (const key of Object.keys(page) as Array<keyof Reading>) {
+      if (joined[key] === null) (joined as Record<string, unknown>)[key] = page[key];
+    }
+  }
+  joined.parts = pages.flatMap((p) => p.parts);
+  joined.bikes = settleModels(pages.flatMap((p) => p.bikes));
+  joined.check = [...new Set(pages.flatMap((p) => p.check))];
+  return joined;
+}
+
+async function readDocumentPdf(pdf: Buffer): Promise<Reading> {
+  const dir = await mkdtemp(join(tmpdir(), "receiving-"));
+  try {
+    const file = join(dir, "document.pdf");
+    await writeFile(file, pdf);
+    // Invoices sent by e-mail usually hold their text, which needs no guessing
+    const text = await runPoppler("pdftotext", ["-layout", "-l", String(MAX_PAGES), file, "-"]);
+    const written = parseDocumentText(text);
+    if (written.bikes.length + written.parts.length > 0) {
+      const bikes = settleModels(written.bikes).map((b) => ({
+        ...b,
+        // Only what is missing needs attention
+        check: b.check.filter((c) => !b[c as keyof typeof b]),
+      }));
+      return { ...written, bikes, check: [] };
+    }
+
+    await runPoppler("pdftoppm", ["-r", "220", "-png", "-l", String(MAX_PAGES), file, join(dir, "page")]);
+    const pages = (await readdir(dir)).filter((f) => f.endsWith(".png")).sort();
+    const readings: Reading[] = [];
+    for (const page of pages) readings.push(await readDocumentPhoto(await readFile(join(dir, page))));
+    if (readings.length === 0) throw Object.assign(new Error("ไฟล์ PDF ไม่มีหน้าให้อ่าน"), { statusCode: 422 });
+    return joinPages(readings);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Read a photo (JPG, PNG) or a PDF of a supplier's document. */
+export const readDocumentFile = (file: Buffer): Promise<Reading> =>
+  isPdf(file) ? readDocumentPdf(file) : readDocumentPhoto(file);

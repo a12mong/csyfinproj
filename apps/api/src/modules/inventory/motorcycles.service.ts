@@ -10,18 +10,19 @@ function formatMotorcycle(m: {
   model: string;
   year: number;
   chassisNumber: string;
-  engineNumber: string;
+  engineNumber: string | null;
   color: string;
   modelVersion: string | null;
   modelCode: string | null;
-  costPrice: { toNumber(): number } | number;
+  costPrice: { toNumber(): number } | null;
   costVat: { toNumber(): number } | null;
   sellingPrice: { toNumber(): number } | number;
   status: string;
   createdAt: Date;
   updatedAt: Date;
 }) {
-  const cost = typeof m.costPrice === "object" ? (m.costPrice as { toNumber(): number }).toNumber() : m.costPrice;
+  /** Null while the bike waits for its purchase tax invoice */
+  const cost = m.costPrice?.toNumber() ?? null;
   const selling = typeof m.sellingPrice === "object" ? (m.sellingPrice as { toNumber(): number }).toNumber() : m.sellingPrice;
   return {
     id: m.id,
@@ -111,9 +112,29 @@ export async function listMotorcycles(input: ListMotorcyclesInput) {
 }
 
 export async function getMotorcycle(id: string) {
-  const motorcycle = await prisma.motorcycle.findUnique({ where: { id } });
+  const motorcycle = await prisma.motorcycle.findUnique({
+    where: { id },
+    include: {
+      deliveryNoteBike: { select: { conditionNote: true, deliveryNote: { select: { id: true, noteNumber: true } } } },
+      purchaseInvoiceItems: {
+        where: { activeMotorcycleId: { not: null } },
+        select: { purchaseInvoice: { select: { id: true, invoiceNumber: true, status: true } } },
+      },
+    },
+  });
   if (!motorcycle) throw httpError(404, "ไม่พบข้อมูลรถ");
-  return formatMotorcycle(motorcycle);
+  const invoice = motorcycle.purchaseInvoiceItems[0]?.purchaseInvoice;
+  const received = motorcycle.deliveryNoteBike;
+  return {
+    ...formatMotorcycle(motorcycle),
+    // Where the bike and its cost came from; null for bikes received another way
+    receiving: received && {
+      note_id: received.deliveryNote.id,
+      note_number: received.deliveryNote.noteNumber,
+      condition_note: received.conditionNote,
+    },
+    purchaseInvoice: invoice ? { id: invoice.id, number: invoice.invoiceNumber, status: invoice.status } : null,
+  };
 }
 
 export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput, isAdmin: boolean) {
@@ -122,7 +143,19 @@ export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput,
     await tx.$queryRaw`SELECT id FROM motorcycles WHERE id = ${id} FOR UPDATE`;
     const stored = await tx.motorcycle.findUnique({ where: { id } });
     if (!stored) throw httpError(404, "ไม่พบข้อมูลรถ");
-    assertCostVat(input, stored.costPrice.toNumber());
+    if (input.cost_price !== undefined || input.cost_vat !== undefined) {
+      const invoiced = await tx.purchaseInvoiceItem.findFirst({
+        where: { activeMotorcycleId: id, purchaseInvoice: { status: "confirmed" } },
+        select: { purchaseInvoice: { select: { invoiceNumber: true } } },
+      });
+      if (invoiced) {
+        throw httpError(
+          409,
+          `ต้นทุนของรถคันนี้มาจากใบกำกับภาษีซื้อ ${invoiced.purchaseInvoice.invoiceNumber} กรุณาแก้ที่ใบกำกับ`
+        );
+      }
+    }
+    assertCostVat(input, stored.costPrice?.toNumber() ?? 0);
 
     // "sold" belongs to the sales flow: a bike becomes sold when a sale is created
     // and returns to stock when that sale is cancelled. Manual edits may only move
@@ -140,7 +173,11 @@ export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput,
     const renumbered =
       (input.chassis_number !== undefined && input.chassis_number !== stored.chassisNumber) ||
       (input.engine_number !== undefined && input.engine_number !== stored.engineNumber);
-    if (renumbered) {
+    // Filling in a number that was never recorded changes nothing on paper
+    const onlyFillsEngine =
+      stored.engineNumber === null &&
+      (input.chassis_number === undefined || input.chassis_number === stored.chassisNumber);
+    if (renumbered && !onlyFillsEngine) {
       if (!isAdmin) throw httpError(403, "เฉพาะ Admin เท่านั้นที่แก้เลขตัวถัง/เลขเครื่องยนต์ได้");
       const sales = await tx.sale.count({ where: { motorcycleId: id, status: { not: "cancelled" } } });
       if (sales > 0 || stored.status === "sold") {
