@@ -175,7 +175,9 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
   const [file, setFile] = useState<File | null>(null);
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState<"draft" | "confirm" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The save that was tried; what it still lacks stays on screen until it is filled in
+  const [tried, setTried] = useState<"draft" | "confirm" | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   /** A confirmed invoice opens for reading; its costs are in use */
   const [unlocked, setUnlocked] = useState(false);
@@ -295,7 +297,8 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
 
   async function readFile(picked: File) {
     setReading(true);
-    setError(null);
+    setTried(null);
+    setSaveError(null);
     try {
       setFile(picked);
       setDirty(true);
@@ -407,9 +410,9 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
   }
 
   async function save(confirming: boolean) {
-    const problem = problemOf(confirming);
-    setError(problem);
-    if (problem) {
+    setTried(confirming ? "confirm" : "draft");
+    setSaveError(null);
+    if (problemOf(confirming)) {
       setPane("invoice");
       return;
     }
@@ -475,7 +478,7 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
       toastSuccess(confirming ? `บันทึกต้นทุนให้รถ ${rows.length} คันแล้ว` : "บันทึกร่างแล้ว");
       onClose();
     } catch (err) {
-      setError(messageOf(err, "บันทึกไม่สำเร็จ"));
+      setSaveError(messageOf(err, "บันทึกไม่สำเร็จ"));
     } finally {
       setSaving(null);
     }
@@ -544,8 +547,14 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
   const thai = (iso: string) => (iso ? formatDate(iso) : undefined);
 
   const title = invoice ? `ใบกำกับภาษีซื้อ ${invoice.invoice_number}` : "บันทึกใบกำกับภาษีซื้อ";
+  const error = saveError ?? (tried && problemOf(tried === "confirm"));
   const footer = (
     <div className="flex flex-wrap items-center justify-between gap-3">
+      {error && (
+        <p role="alert" className="w-full rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          {error}
+        </p>
+      )}
       <p className="text-sm text-gray-700">
         <span className="font-semibold">{rows.length} คัน</span> · รวม VAT{" "}
         <span className="font-semibold tabular-nums">{amountText(priced.calculated.total)}</span>{" "}
@@ -797,11 +806,6 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
                   }}
                 />
               </fieldset>
-              {error && (
-                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                  {error}
-                </p>
-              )}
             </div>
           </div>
         </>
