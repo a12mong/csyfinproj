@@ -114,25 +114,30 @@ describe("Lists of motorcycles", () => {
   });
 
   it("lets the lines of one model correct each other", () => {
-    const line = (serial: string, version: string | null, description: string, code = "010A") => ({
+    const line = (serial: string, version: string | null, description: string, code = "010A", color = "ดำ") => ({
       description,
       model_version: version,
       model_code: code,
-      color: "ดำ",
+      color,
       chassis_number: `MLEAB456111${serial}`,
       engine_number: "",
       unit_cost: 40200,
       check: [],
     });
-    const settled = settleModels([
+    const misread = () => false;
+    const lines = [
       line("000001", "XY1200", "TESTER : Electric/Disc/SW (UBS)"),
-      line("000003", null, "7 TESTER : Electric/Disc/SW (UBS) XY1200 010 4", "0108"),
-      line("000004", "XY200", "a 8 TESTER: Electric/Disc/SW (UBS)", "0106"),
+      line("000003", null, "7 TESTER : Electric/Disc/SW (UBS) XY1200 010 4", "0108", "แดง"),
+      line("000004", "XY200", "a 8 TESTER: Electric/Disc/SW (UBS)", "0106", "ขาว"),
       line("000005", "XY1200", "TESTER : Electric/Disc/SW (UBS)"),
-    ]);
+    ];
+    const settled = settleModels(lines, misread);
     expect(new Set(settled.map((b) => b.model_version))).toEqual(new Set(["XY1200"]));
     expect(new Set(settled.map((b) => b.description))).toEqual(new Set(["TESTER : Electric/Disc/SW (UBS)"]));
     // 8 can only be a B; 6 could be several letters, so it is left out
     expect(settled.map((b) => b.model_code)).toEqual(["010A", "010B", null, "010A"]);
+    // The code says which colour it is, so bikes of one colour have one code
+    const black = lines.map((l) => ({ ...l, color: "ดำ" }));
+    expect(new Set(settleModels(black, misread).map((b) => b.model_code))).toEqual(new Set(["010A"]));
   });
 });
