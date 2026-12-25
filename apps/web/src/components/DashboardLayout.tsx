@@ -30,7 +30,8 @@ interface NavItem {
   href: string;
   label: string;
   exact: boolean;
-  page: PermissionPage;
+  /** Shown to whoever may view the page; for a list, any one of them */
+  page: PermissionPage | PermissionPage[];
 }
 
 const navItems: NavItem[] = [
@@ -42,6 +43,7 @@ const navItems: NavItem[] = [
   { href: "/contracts", label: "สัญญา", exact: false, page: "contracts" },
   { href: "/finance", label: "การเงิน", exact: false, page: "finance" },
   { href: "/payments", label: "รับชำระ", exact: false, page: "payments" },
+  { href: "/reports", label: "รายงาน", exact: false, page: ["inventory", "finance"] },
 ];
 
 const adminNavItems: NavItem[] = [
@@ -63,8 +65,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     router.push("/login");
   }
 
-  const visibleNavItems = navItems.filter((item) => hasPermission(item.page, "canView"));
-  const visibleAdminItems = adminNavItems.filter((item) => hasPermission(item.page, "canView"));
+  const canView = (item: NavItem) => [item.page].flat().some((page) => hasPermission(page, "canView"));
+  const visibleNavItems = navItems.filter(canView);
+  const visibleAdminItems = adminNavItems.filter(canView);
   const showAdminSection = visibleAdminItems.length > 0;
 
   return (

@@ -78,6 +78,7 @@ const ENTITY_LABELS: Record<string, string> = {
   users: "ผู้ใช้งาน",
   roles: "บทบาท",
   settings: "การตั้งค่า",
+  reports: "รายงาน",
   webhooks: "LINE webhook",
 };
 
@@ -118,6 +119,9 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "POST finance/reminders/bulk": "ส่งแจ้งเตือนค่างวดหลายราย",
   "POST finance/reminders/:id": "ส่งแจ้งเตือนค่างวด",
   "PUT settings/shop": "แก้ไขข้อมูลร้าน",
+  "POST reports/sets": "สร้างชุดรายงาน",
+  "PUT reports/sets/:id": "แก้ไขชุดรายงาน",
+  "DELETE reports/sets/:id": "ลบชุดรายงาน",
   "POST notifications/send-reminders": "ส่งแจ้งเตือนค่างวดที่ใกล้ครบกำหนด",
   "POST notifications/send-greeting": "ส่งข้อความทักทายทาง LINE",
 };
@@ -188,7 +192,7 @@ function referenceFrom(entity: string, source: Fields): string {
     textOf(source.invoiceNumber ?? invoice.invoiceNumber),
   ];
   if (entity === "addons") parts.push([textOf(source.sku), textOf(source.name)].filter(Boolean).join(" "));
-  if (entity === "roles" || entity === "users") parts.push(textOf(source.name));
+  if (entity === "roles" || entity === "users" || entity === "reports") parts.push(textOf(source.name));
   if (entity === "motorcycles" || entity === "sales") {
     const bike = entity === "sales" ? fieldsOf(source.motorcycle) : source;
     const { brand, model, chassisNumber, chassis_number } = bike;

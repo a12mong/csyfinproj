@@ -493,7 +493,11 @@ export async function updateSale(id: string, input: UpdateSaleInput, user: { id:
 
     const updated = await tx.sale.update({
       where: { id },
-      data: { notes, ...(nextStatus && { status: nextStatus }) },
+      data: {
+        notes,
+        ...(nextStatus && { status: nextStatus }),
+        ...(nextStatus === "cancelled" && { cancelledAt: new Date() }),
+      },
       include: {
         ...SALE_PARTIES,
         motorcycle: true,

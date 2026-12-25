@@ -24,6 +24,8 @@ const fields = {
   line_id: optional("LINE ID", 100),
   address: optional("ที่อยู่", 2000),
   type: customerTypeSchema.optional(),
+  // Of a company: printed on the sales VAT report
+  tax_branch: optional("สำนักงานใหญ่หรือสาขา", 50),
   consent_accepted: z.boolean().optional(),
 };
 
