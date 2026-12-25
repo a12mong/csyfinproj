@@ -131,16 +131,16 @@ describe("Stock reports", () => {
 
 describe("VAT reports", () => {
   it("lists the shop's invoices with the tax ID of companies, never a person's ID card", async () => {
-    const company = { name: "บริษัท ทดสอบ จำกัด", type: "personal", idCardNumber: "0105500000001", taxBranch: "สำนักงานใหญ่" };
+    const company = { name: "บริษัท ทดสอบ จำกัด", type: "personal", idCardNumber: "0000000000001", taxBranch: "สำนักงานใหญ่" };
     await sell(admin, {}, {}, company);
-    const person = await sell(admin, {}, {}, { name: "สมหญิง ทดสอบ", idCardNumber: "1100000000001" });
+    const person = await sell(admin, {}, {}, { name: "สมหญิง ทดสอบ", idCardNumber: "1000000000001" });
     await cancel(admin, person.sale.id);
 
     const { sheets, checks } = await read(admin, "sales_vat");
     expect(sheets[0].columns).toHaveLength(10);
     const rows = cells(sheets[0]);
     expect(rows.map((r) => r.slice(3, 9))).toEqual([
-      ["บริษัท ทดสอบ จำกัด", "0105500000001", "สำนักงานใหญ่", "60,000.00", "4,200.00", "64,200.00"],
+      ["บริษัท ทดสอบ จำกัด", "0000000000001", "สำนักงานใหญ่", "60,000.00", "4,200.00", "64,200.00"],
       ["สมหญิง ทดสอบ", "-", "-", "60,000.00", "4,200.00", "64,200.00"],
     ]);
     expect(rows[1]!.at(-1)).toContain("ยกเลิกการขาย");
@@ -154,7 +154,7 @@ describe("VAT reports", () => {
         data: {
           invoiceNumber,
           supplierName: "ผู้ขายทดสอบ",
-          supplierTaxId: "0105500000019",
+          supplierTaxId: "0000000000019",
           supplierBranch: "สำนักงานใหญ่",
           invoiceDate: day(invoiceDate),
           vatRate: 7,
@@ -171,7 +171,7 @@ describe("VAT reports", () => {
     await save("DRAFT", "2026-03-31", "", "draft");
     const note = {
       supplierName: "ผู้ขายทดสอบ",
-      supplierTaxId: "0105500000019",
+      supplierTaxId: "0000000000019",
       supplierBranch: "สำนักงานใหญ่",
       receivedByUserId: admin.id,
       subtotal: 500,
