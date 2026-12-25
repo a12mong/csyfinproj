@@ -48,6 +48,7 @@ const FIELD_LABELS: Record<string, string> = {
   discount_amount: "ส่วนลด",
   down_payment: "เงินดาวน์",
   commission_amount: "ค่าคอมมิชชัน",
+  withheld_tax: "ภาษีหัก ณ ที่จ่าย",
   transfer_fee: "ฝากค่าโอนเล่ม",
   finance_company_name: "บริษัทไฟแนนซ์",
   start_date: "วันที่เริ่มสัญญา",

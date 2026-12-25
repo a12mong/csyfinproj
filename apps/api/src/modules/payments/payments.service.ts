@@ -19,6 +19,7 @@ import {
   OPEN_INSTALLMENT_STATUSES,
   downPaymentSettled,
   effectivePurpose,
+  settledBy,
   ofContract,
   saleReceivables,
   type PaymentPurpose,
@@ -686,7 +687,7 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
 
     // The finance company's money may have been recorded since: another amount, or already dated
     const now = await tx.payment.findUniqueOrThrow({ where: { id } });
-    if (Number(now.amount) !== Number(payment.amount) || now.batchId !== payment.batchId) {
+    if (settledBy(now) !== settledBy(payment) || now.batchId !== payment.batchId) {
       throw httpError(409, "รายการนี้เพิ่งถูกแก้ไข กรุณารีเฟรชแล้วตรวจยอดอีกครั้ง");
     }
 
@@ -742,7 +743,8 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
       paymentId: payment.id,
       customerId,
       type: INVOICE_TYPES[purpose],
-      totalAmount: finalAmount,
+      // The invoice is for the whole commission, also what was withheld from it
+      totalAmount: settledBy({ amount: finalAmount, withheldTax: payment.withheldTax }) / 100,
     });
 
     return updated;

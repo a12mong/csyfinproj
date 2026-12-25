@@ -97,8 +97,14 @@ export const financeMoneySchema = z
     received_on: businessDate({ maxFutureDays: 0, maxPastDays: 365 }),
     payout: bahtAmount.default(0),
     commission: bahtAmount.default(0),
+    /** Kept back from the commission by the finance company. Not part of `commission` */
+    withheld_tax: bahtAmount.default(0),
   })
-  .refine((d) => d.payout > 0 || d.commission > 0, { message: "กรุณาระบุยอดเงินที่ได้รับ", path: ["payout"] });
+  .refine((d) => d.payout > 0 || d.commission > 0, { message: "กรุณาระบุยอดเงินที่ได้รับ", path: ["payout"] })
+  .refine((d) => d.withheld_tax === 0 || d.withheld_tax < d.commission, {
+    message: "ภาษีหัก ณ ที่จ่ายต้องน้อยกว่าค่าคอมมิชชันที่เข้าบัญชี",
+    path: ["withheld_tax"],
+  });
 
 export type CreateSaleInput = z.infer<typeof createSaleSchema> & { slip_image?: string };
 export type FinanceMoneyInput = z.infer<typeof financeMoneySchema> & { slip_image?: string };

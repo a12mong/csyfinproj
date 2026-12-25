@@ -335,6 +335,40 @@ describe("Money from a finance company", () => {
     expect(data.receivables.find((r: any) => r.purpose === "commission")).toMatchObject({ expected: 0, outstanding: 0 });
   });
 
+  it("keeps apart the tax withheld from a commission", async () => {
+    // 1,500 agreed on: 42.06 of it goes to the Revenue Department, 1,457.94 to the shop
+    const sale = await financed();
+    expect((await receive(sale.id, { commission: 1457.94, withheld_tax: 1457.94 })).status).toBe(400);
+    expect((await receive(sale.id, { payout: 100, withheld_tax: 42.06 })).status).toBe(400);
+    const { status, body } = await receive(sale.id, { payout: 45000, commission: 1457.94, withheld_tax: 42.06 });
+    expect(status).toBe(201);
+    expect(Number(body.data.commissionAmount)).toBe(1500);
+    expect(body.data.receivables.find((r: any) => r.purpose === "commission")).toMatchObject({ expected: 1500, pending: 1500, outstanding: 0 });
+
+    // The receipt shows the commission, what was kept back, and the money that came in
+    const { body: issued } = await issue(await paymentIds({ saleId: sale.id, purpose: { in: ["finance_payout", "commission"] } }));
+    const receipt = await receiptOf(issued.data.id);
+    expect(receipt.total_amount).toBe(46457.94);
+    expect(receipt.lines.map((l: any) => l.amount).sort((a: number, b: number) => a - b)).toEqual([-42.06, 1500, 45000]);
+    const { html } = await shop.staff.page(`/receipts/${issued.data.id}/print`);
+    expect(html).toContain("หัก ภาษี ณ ที่จ่าย");
+
+    // The invoice is for the whole commission
+    await shop.approveAll({ sale_id: sale.id });
+    const invoice = await prisma.taxInvoice.findFirstOrThrow({ where: { saleId: sale.id, type: "commission" } });
+    expect(Number(invoice.totalAmount)).toBe(1500);
+  });
+
+  it("waits for the whole commission again when one with tax withheld is rejected", async () => {
+    const sale = await financed();
+    await receive(sale.id, { commission: 1457.94, withheld_tax: 42.06 });
+    expect((await reject(sale.id, "commission", 1457.94)).status).toBe(200);
+    expect((await live(sale.id)).filter(([purpose]) => purpose === "commission")).toEqual([["commission", 1500, false]]);
+    const { data } = await shop.staff.done("GET", `/sales/${sale.id}`);
+    expect(data.receivables.find((r: any) => r.purpose === "commission")).toMatchObject({ expected: 1500 });
+    expect(Number(data.commissionAmount)).toBe(1500);
+  });
+
   it("is invoiced for what came in, also when it is approved while being recorded", async () => {
     for (let i = 0; i < 4; i++) {
       const sale = await financed({ commission_amount: undefined });

@@ -5,7 +5,7 @@ import { todayInBangkok } from "../../lib/dates.js";
 import { nextReceiptNumber } from "../../lib/doc-number.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
 import { FRESH_READS, retryOnDeadlock, type Tx } from "../../lib/locks.js";
-import { effectivePurpose, PURPOSE_LABELS, type PaymentPurpose } from "../../lib/sale-receivables.js";
+import { effectivePurpose, PURPOSE_LABELS, settledBy, type PaymentPurpose } from "../../lib/sale-receivables.js";
 import { satang, sumOf } from "../finance/money.js";
 import { getSetting } from "../settings/settings.service.js";
 import { billFigures } from "../wholesale/figures.js";
@@ -227,7 +227,7 @@ const bikeNumbers = (b: Bike) => `ตัวถัง ${b.chassisNumber}${b.engin
 export interface ReceiptLine {
   text: string;
   details: string[];
-  /** Below zero for money already taken as a deposit */
+  /** Below zero for money already taken as a deposit, and for tax withheld from a commission */
   amount: number;
 }
 
@@ -283,7 +283,10 @@ function lineOf(payment: ReceiptPayment): Omit<ReceiptLine, "amount"> {
   }
 }
 
-/** What stands on the paper. Money out of a deposit first shows the full price, then comes off as a line of its own. */
+/**
+ * What stands on the paper. Money out of a deposit first shows the full price, then
+ * comes off as a line of its own. So does tax that the payer kept back.
+ */
 export function linesOf(receipt: Pick<FullReceipt, "items">): ReceiptLine[] {
   const lines = new Map<string, ReceiptLine>();
   const taken: ReceiptLine[] = [];
@@ -292,8 +295,11 @@ export function linesOf(receipt: Pick<FullReceipt, "items">): ReceiptLine[] {
     // The down payment and the deposit that pays part of it are one line
     const key = [text, ...details].join("\n");
     const line = lines.get(key) ?? { text, details, amount: 0 };
-    line.amount = sumOf([line.amount, amount], (n) => n);
+    line.amount = (satang(line.amount) + settledBy({ amount, withheldTax: payment.withheldTax })) / 100;
     lines.set(key, line);
+    if (satang(payment.withheldTax) > 0) {
+      taken.push({ text: "หัก ภาษี ณ ที่จ่าย", details: [], amount: -Number(payment.withheldTax) });
+    }
     if (payment.paymentChannel === "deposit") {
       const receipts = payment.deposit?.payments.flatMap((p) => p.receiptItems.map((i) => i.receipt.receiptNumber)) ?? [];
       taken.push({

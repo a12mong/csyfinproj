@@ -4,6 +4,7 @@ import { getShop } from "../../lib/shop.js";
 import type { PermissionKey } from "../../middleware/auth.js";
 import { getSetting } from "../settings/settings.service.js";
 import { dailyCashFlow } from "./cash-flow.js";
+import { customerDeposits } from "./customer-deposits.js";
 import type { Period, Report, ReportContext, ReportKey } from "./report.js";
 import type { ReportSetInput } from "./reports.schemas.js";
 import { stockMovement, stockOnHand } from "./stock.js";
@@ -57,6 +58,13 @@ const REPORTS: Record<ReportKey, Definition> = {
     period: "day",
     rights: ["cash_drawer.view"],
     build: dailyCashFlow,
+  },
+  customer_deposits: {
+    name: "มัดจำและเงินฝาก",
+    description: "เงินที่ลูกค้าฝากไว้กับร้าน รับ หักค่ารถ คืน ริบ และยอดที่ยังถืออยู่",
+    period: "range",
+    rights: ["finance.view"],
+    build: customerDeposits,
   },
 };
 

@@ -56,6 +56,13 @@ async function sell(user: Caller, extra: Record<string, unknown> = {}, bike: Rec
 const cancel = (user: Caller, id: string) =>
   user.done("PATCH", `/sales/${id}`, { status: "cancelled", cancel_reason: "ลูกค้าเปลี่ยนใจ" });
 
+/** The cash drawer, from its first count on */
+const start = async (user: Caller, counted: number) => {
+  const { approved_before } = await user.done("GET", "/cash-drawer");
+  return user.done("POST", "/cash-drawer/start", { counted, approved_before: approved_before ?? "", payments: [] });
+};
+const oneDay = { from: today, to: today };
+
 let admin: Caller;
 beforeEach(async () => {
   admin = await callerFor();
@@ -201,13 +208,93 @@ describe("VAT reports", () => {
   });
 });
 
-describe("Daily cash report", () => {
-  const start = async (user: Caller, counted: number) => {
-    const { approved_before } = await user.done("GET", "/cash-drawer");
-    return user.done("POST", "/cash-drawer/start", { counted, approved_before: approved_before ?? "", payments: [] });
-  };
-  const oneDay = { from: today, to: today };
+describe("Tax withheld from commissions", () => {
+  it("is listed for the accountant beside the sales VAT, once approved", async () => {
+    await start(admin, 0);
+    const { sale, customer } = await sell(admin, {
+      payment_method: "finance_company",
+      finance_company_name: "ไฟแนนซ์ทดสอบ",
+      down_payment: 4200,
+      commission_amount: 2140,
+    });
+    await admin.done("POST", `/sales/${sale.id}/finance-money`, { received_on: today, commission: 2080, withheld_tax: 60 });
+    expect((await read(admin, "sales_vat")).sheets).toHaveLength(1);
+    const commission = await prisma.payment.findFirstOrThrow({ where: { saleId: sale.id, purpose: "commission" } });
+    await admin.done("PATCH", `/payments/${commission.id}/verify`, { verified: true });
 
+    const { sheets } = await read(admin, "sales_vat");
+    expect(sheets.map((s: any) => s.tab)).toEqual(["ใบกำกับภาษีขาย", "ถูกหัก ณ ที่จ่าย"]);
+    const invoice = await prisma.taxInvoice.findFirstOrThrow({ where: { paymentId: commission.id } });
+    expect(cells(sheets[1])[0]!.slice(1)).toEqual([
+      "ไฟแนนซ์ทดสอบ", "-", customer.name, invoice.invoiceNumber, "2,000.00", "140.00", "60.00", "2,080.00",
+    ]);
+    expect(cells(sheets[1], "total")).toEqual([["2,000.00", "140.00", "60.00", "2,080.00"]]);
+
+    // The shop earned all of it, though less came in
+    const cash = (await read(admin, "daily_cash_flow", oneDay)).sheets[0];
+    expect(summary(cash, "รวมค่าคอมมิชชันที่ได้รับ")).toBe("2,140.00 บาท");
+    expect(cells(cash).find((c) => c[0] === "ค่าคอมมิชชัน")![1]).toBe("2,080.00");
+  });
+});
+
+describe("Deposits report", () => {
+  const leave = async (amount: number, more = {}) => {
+    const customer = await factories.createCustomer();
+    return { customer, deposit: await admin.done("POST", "/deposits", { kind: "booking", customer_id: customer.id, amount, wanted: "Fino", ...more }) };
+  };
+  const payOut = (id: string, body: object) => admin.done("POST", `/deposits/${id}/payouts`, body);
+  const movedTo = (id: string, date: string) =>
+    prisma.payment.updateMany({ where: { depositId: id, paymentChannel: { not: "deposit" } }, data: { paymentDate: day(date) } });
+  const held = (sheet: any) => summary(sheet, "ร้านยังถืออยู่");
+
+  it("says what came in, paid for a motorcycle, went back or was kept, and what is still held", async () => {
+    // Left ten days ago; today part goes back and the shop keeps the rest
+    const { deposit: gone } = await leave(3000);
+    await movedTo(gone.id, daysAgo(10));
+    await payOut(gone.id, { kind: "refund", amount: 2000, channel: "cash" });
+    await payOut(gone.id, { kind: "kept", amount: 1000, notes: "ไม่มารับรถ" });
+    // Left and used today, in part
+    const { deposit: used, customer } = await leave(5000);
+    const bike = await factories.createMotorcycle();
+    await admin.done("POST", "/sales", {
+      invoice_customer_id: customer.id,
+      buyer_customer_id: customer.id,
+      motorcycle_id: bike.id,
+      total_price: 60000,
+      payment_method: "cash",
+      deposits: [{ id: used.id, amount: 4500 }],
+      transfer_fee: 700,
+    });
+    const { deposit: wrong } = await leave(9999);
+    await admin.done("PATCH", `/payments/${wrong.movements[0].id}/verify`, { verified: false, notes: "ไม่มีเงินเข้า" });
+
+    const { sheets, checks } = await read(admin, "customer_deposits", oneDay);
+    const [moves, left] = sheets;
+    expect(summary(moves, "ยกมา")).toBe("3,000.00 บาท");
+    expect(cells(moves, "total")).toEqual([["5,700.00", "4,500.00", "2,000.00", "0.00", "1,000.00"]]);
+    expect(held(moves)).toBe("1,200.00 บาท");
+    expect(cells(moves).map((c) => c[1])).not.toContain(wrong.deposit_number);
+    expect(cells(moves).find((c) => c[9] === "1,000.00")).toMatchObject({ 1: gone.deposit_number, 3: "ไม่มารับรถ" });
+    expect(cells(left).map((c) => c.slice(-3))).toEqual([["5,000.00", "4,500.00", "500.00"], ["700.00", "0.00", "700.00"]]);
+    expect(cells(left, "total")).toEqual([["1,200.00"]]);
+    expect(checks.join()).toContain("รออนุมัติ");
+  });
+
+  it("shows an earlier day as it stood then", async () => {
+    const { deposit } = await leave(3000);
+    await movedTo(deposit.id, daysAgo(10));
+    await payOut(deposit.id, { kind: "refund", amount: 3000, channel: "cash" });
+    const then = await read(admin, "customer_deposits", { from: daysAgo(5), to: daysAgo(4) });
+    expect(held(then.sheets[0])).toBe("3,000.00 บาท");
+    expect(cells(then.sheets[0])).toEqual([]);
+    expect(cells(then.sheets[1])[0]!.at(-1)).toBe("3,000.00");
+    const now = await read(admin, "customer_deposits", oneDay);
+    expect(held(now.sheets[0])).toBe("0.00 บาท");
+    expect(cells(now.sheets[1])).toEqual([]);
+  });
+});
+
+describe("Daily cash report", () => {
   it("comes to the cash the drawer should hold, and its details to the summary", async () => {
     await start(admin, 5000);
     await sell(admin); // 64,200 in cash

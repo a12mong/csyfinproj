@@ -521,6 +521,7 @@ export async function getSaleDetail(id: string) {
       payments: payments.map((p) => ({
         id: p.id,
         amount: p.amount,
+        withheldTax: p.withheldTax,
         paymentDate: p.paymentDate,
         paymentChannel: p.paymentChannel,
         purpose: effectivePurpose(p, sale),

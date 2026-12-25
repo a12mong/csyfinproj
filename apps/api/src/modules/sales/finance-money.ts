@@ -3,7 +3,7 @@ import type { Payment, Sale } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { httpError } from "../../lib/http-error.js";
 import { FRESH_READS, lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
-import { effectivePurpose, PURPOSE_LABELS } from "../../lib/sale-receivables.js";
+import { effectivePurpose, PURPOSE_LABELS, settledBy } from "../../lib/sale-receivables.js";
 import { satang, sumOf } from "../finance/money.js";
 import type { FinanceMoneyInput } from "./sales.schemas.js";
 
@@ -21,7 +21,8 @@ async function financeRows(tx: Tx, sale: Sale, purpose: FinancePurpose) {
     (p) => effectivePurpose(p, sale) === purpose
   );
   const waiting = live.filter((p) => isExpected(purpose, p));
-  return { waiting, received: satang(sumOf(live.filter((p) => !waiting.includes(p)), (p) => p.amount)) };
+  const arrived = live.filter((p) => !waiting.includes(p));
+  return { waiting, received: arrived.reduce((sum, p) => sum + settledBy(p), 0) };
 }
 
 /** List `amount` as still to come, in the row that waits already or in a new one. */
@@ -60,7 +61,7 @@ export async function afterFinanceRejection(tx: Tx, sale: Sale, rejected: Paymen
   if (neverCame || received > 0) {
     await tx.sale.update({ where: { id: sale.id }, data: { commissionAmount: received > 0 ? received / 100 : null } });
   } else {
-    await expectAmount(tx, sale, purpose, Number(rejected.amount), userId, waiting[0]);
+    await expectAmount(tx, sale, purpose, settledBy(rejected) / 100, userId, waiting[0]);
   }
 }
 
@@ -71,7 +72,8 @@ export async function afterFinanceRejection(tx: Tx, sale: Sale, rejected: Paymen
  * amount really received, and then wait for approval like any other payment.
  *
  * Less than the rest of the price leaves a row for the difference. The commission
- * is whatever the company pays: the sale takes over the amount received.
+ * is whatever the company pays: the sale takes over the amount received, together
+ * with the tax the company kept back from it.
  */
 export async function receiveFinanceMoney(saleId: string, input: FinanceMoneyInput, userId: string) {
   const batchId = randomUUID();
@@ -88,9 +90,9 @@ export async function receiveFinanceMoney(saleId: string, input: FinanceMoneyInp
       batchId,
     };
     /** Date the row that waits, or add one, for the amount that came in */
-    const take = async (purpose: FinancePurpose, amount: number, waiting: Payment | undefined) => {
-      if (waiting) await tx.payment.update({ where: { id: waiting.id }, data: { ...arrived, purpose, amount } });
-      else await tx.payment.create({ data: { ...arrived, saleId, purpose, amount } });
+    const take = async (purpose: FinancePurpose, money: { amount: number; withheldTax?: number }, waiting?: Payment) => {
+      if (waiting) await tx.payment.update({ where: { id: waiting.id }, data: { ...arrived, purpose, ...money } });
+      else await tx.payment.create({ data: { ...arrived, saleId, purpose, ...money } });
     };
 
     if (input.payout > 0) {
@@ -104,13 +106,14 @@ export async function receiveFinanceMoney(saleId: string, input: FinanceMoneyInp
           `${PURPOSE_LABELS.finance_payout}ค้างรับ ${(due / 100).toFixed(2)} บาท ส่วนที่เกินให้ใส่ในช่องค่าคอมมิชชัน`
         );
       }
-      await take("finance_payout", input.payout, waiting[0]);
+      await take("finance_payout", { amount: input.payout }, waiting[0]);
       if (left > 0) await expectAmount(tx, sale!, "finance_payout", left / 100, userId);
     }
     if (input.commission > 0) {
       const { waiting, received } = await financeRows(tx, sale!, "commission");
-      await take("commission", input.commission, waiting[0]);
-      const commissionAmount = (received + satang(input.commission)) / 100;
+      const money = { amount: input.commission, withheldTax: input.withheld_tax || undefined };
+      await take("commission", money, waiting[0]);
+      const commissionAmount = (received + settledBy(money)) / 100;
       if (satang(commissionAmount) !== satang(sale!.commissionAmount)) {
         await tx.sale.update({ where: { id: saleId }, data: { commissionAmount } });
       }

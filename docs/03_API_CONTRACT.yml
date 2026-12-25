@@ -234,14 +234,16 @@ endpoints:
       path: /api/v1/sales/:id/finance-money
       description: |
         The finance company's transfer is in the bank: the price, the commission, or both.
-        Less than the financed amount leaves the rest expected; the commission is whatever came in.
+        Less than the financed amount leaves the rest expected; the commission is whatever came in
+        plus the tax withheld from it.
       auth: "sales.edit or payments.edit"
       request:
         content_type: "application/json, or multipart as for POST /sales"
         body:
           received_on: "string — not in the future, at most 365 days back"
           payout?: number
-          commission?: number
+          commission?: "number — what came in"
+          withheld_tax?: "number — tax the company kept back from the commission, on top of what came in"
       response:
         200: { data: SaleWithDetails, warnings?: "string[]" }
       errors:
@@ -1000,7 +1002,7 @@ endpoints:
 
     - method: GET
       path: /api/v1/reports/:key
-      description: "One report as text ready to show. key: stock_movement | stock_on_hand | sales_vat | purchase_vat | daily_cash_flow"
+      description: "One report as text ready to show. key: stock_movement | stock_on_hand | sales_vat | purchase_vat | daily_cash_flow | customer_deposits"
       query: { from: "YYYY-MM-DD", to: "YYYY-MM-DD, at most 400 days later" }
       errors:
         403: "The user may not read this report"

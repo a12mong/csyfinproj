@@ -67,6 +67,9 @@ export function effectivePurpose(
   return "finance_payout";
 }
 
+/** What a payment settles, in satang: the money that came in, and the tax its payer kept back for the shop. */
+export const settledBy = (p: { amount: unknown; withheldTax?: unknown }): number => satang(p.amount) + satang(p.withheldTax);
+
 export interface SaleReceivable {
   purpose: PaymentPurpose;
   addon_id: string | null;
@@ -134,7 +137,7 @@ export async function saleReceivables(db: typeof prisma | Tx, saleId: string): P
   for (const p of sale.payments) {
     const purpose = effectivePurpose(p, sale);
     const row = rowOf(purpose, purpose === "addon" ? p.addonId : null, p.addon?.name);
-    row[p.rejectedAt ? "rejected" : p.verified ? "approved" : "pending"] += satang(p.amount);
+    row[p.rejectedAt ? "rejected" : p.verified ? "approved" : "pending"] += settledBy(p);
     // Left with the shop on top of the price: as much as was handed over is expected
     if (purpose === "transfer_fee" && !p.rejectedAt) row.expected += satang(p.amount);
   }

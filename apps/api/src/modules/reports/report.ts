@@ -3,7 +3,14 @@ import type { Shop } from "../../lib/shop.js";
 // A report is built once, as text ready to read, and drawn twice: by print.ts on
 // paper and by the web on screen. Both therefore always show the same figures.
 
-export const REPORT_KEYS = ["stock_movement", "stock_on_hand", "sales_vat", "purchase_vat", "daily_cash_flow"] as const;
+export const REPORT_KEYS = [
+  "stock_movement",
+  "stock_on_hand",
+  "sales_vat",
+  "purchase_vat",
+  "daily_cash_flow",
+  "customer_deposits",
+] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
 
 export interface Column {

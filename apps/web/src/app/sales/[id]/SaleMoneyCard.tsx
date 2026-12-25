@@ -182,6 +182,9 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-sm font-medium text-gray-900 mb-1">{formatPrice(p.amount)}</p>
+                    {toNum(p.withheldTax) > 0 && (
+                      <p className="mb-1 text-gray-500">หัก ณ ที่จ่าย {formatPrice(toNum(p.withheldTax))}</p>
+                    )}
                     {p.expected && !p.rejectedAt ? (
                       <span className="text-amber-700">ยังไม่เข้า</span>
                     ) : (
