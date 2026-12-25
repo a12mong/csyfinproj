@@ -31,6 +31,7 @@ export async function createCustomer(input: CreateCustomerInput) {
       lineId: input.line_id || null,
       address: input.address || null,
       ...(input.type && { type: input.type }),
+      taxBranch: input.tax_branch || null,
       ...(input.consent_accepted && { consentAcceptedAt: new Date() }),
     },
   });
@@ -164,6 +165,7 @@ export async function updateCustomer(id: string, input: UpdateCustomerInput, can
       lineId,
       idCardNumber: input.id_card_number,
       type: input.type,
+      taxBranch: input.tax_branch === undefined ? undefined : input.tax_branch || null,
       // The day consent was first given
       ...(input.consent_accepted && !customer.consentAcceptedAt && { consentAcceptedAt: new Date() }),
     },

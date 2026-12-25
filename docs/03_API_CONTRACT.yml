@@ -784,6 +784,31 @@ endpoints:
       errors:
         409: "Not enough stock, stock changed since, or the SKU is in use"
 
+  # --- Reports --- (what each shows and where its figures come from: reports.md)
+  reports:
+    - method: GET
+      path: /api/v1/reports
+      description: "Reports the user may read, and the sets"
+
+    - method: GET
+      path: /api/v1/reports/:key
+      description: "One report as text ready to show. key: stock_movement | stock_on_hand | sales_vat | purchase_vat | daily_cash_flow"
+      query: { from: "YYYY-MM-DD", to: "YYYY-MM-DD, at most 400 days later" }
+      errors:
+        403: "The user may not read this report"
+
+    - method: GET
+      path: /api/v1/reports/print
+      description: "HTML page with several reports, in the given order. Leaves out what the user may not read and says so"
+      query: { reports: "keys, comma-separated", from: date, to: date, now: "1 = open the print dialog" }
+
+    - method: POST | PUT | DELETE
+      path: /api/v1/reports/sets[/:id]
+      description: "Sets of reports. Needs finance.edit"
+      request: { name: string, period: "day | month", reports: "keys in printing order" }
+      errors:
+        409: "Another set has this name"
+
 # ─── Types ───
 types:
   User: { id: uuid, email: string, name: string, role: string }

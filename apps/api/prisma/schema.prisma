@@ -185,6 +185,7 @@ model User {
   verifiedPayments  Payment[] @relation("VerifiedBy")
   recordedPayments  Payment[] @relation("RecordedBy")
   rejectedPayments  Payment[] @relation("RejectedBy")
+  stockAdjustments  StockAdjustment[]
   deliveryNotes         DeliveryNote[]      @relation("ReceivedBy")
   verifiedDeliveryNotes DeliveryNote[]      @relation("DeliveryNoteVerifiedBy")
   submittedDeliveryNotes DeliveryNote[]     @relation("DeliveryNoteSubmittedBy")
@@ -239,6 +240,8 @@ model Customer {
   anonymizedAt DateTime?    @map("anonymized_at")
   address      String?      @db.Text
   idCardNumber String       @unique @map("id_card_number") @db.VarChar(13)
+  // Companies only: "สำนักงานใหญ่" or the branch number, as the sales VAT report must say
+  taxBranch    String?      @map("tax_branch") @db.VarChar(50)
   type         CustomerType @default(personal)
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
@@ -306,6 +309,8 @@ model Sale {
   commissionAmount       Decimal?      @map("commission_amount") @db.Decimal(12, 2)
   financialInstitutionId String?       @map("financial_institution_id") @db.VarChar(36)
   status                 SaleStatus    @default(active)
+  // When the motorcycle and add-ons went back into stock
+  cancelledAt            DateTime?     @map("cancelled_at")
   notes                  String?       @db.Text
   soldByUserId           String        @map("sold_by_user_id") @db.VarChar(36)
   createdAt       DateTime      @default(now()) @map("created_at")
@@ -477,8 +482,25 @@ model Addon {
   saleAddons SaleAddon[]
   payments   Payment[]
   deliveryNoteItems DeliveryNoteItem[]
+  stockAdjustments  StockAdjustment[]
 
   @@map("addons")
+}
+
+/// A stock quantity changed by hand. Receiving and sales are read from their own records.
+model StockAdjustment {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  addonId    String   @map("addon_id") @db.VarChar(36)
+  change     Int
+  stockAfter Int      @map("stock_after")
+  userId     String?  @map("user_id") @db.VarChar(36)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  addon Addon @relation(fields: [addonId], references: [id], onDelete: Cascade)
+  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([addonId, createdAt])
+  @@map("stock_adjustments")
 }
 
 model SaleAddon {
@@ -817,6 +839,18 @@ model SystemSetting {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("system_settings")
+}
+
+/// Reports printed together with one button
+model ReportSet {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  name      String   @unique @db.VarChar(100)
+  period    String   @db.VarChar(10) // "day" or "month"
+  reports   Json // report keys in printing order
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("report_sets")
 }
 
 enum NotificationBatchStatus {

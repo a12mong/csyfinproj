@@ -27,6 +27,7 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
     id_card_number: customer.idCardNumber,
     // "individual" is an older name for the same kind of customer
     type: customer.type === "finance" ? "finance" : "personal",
+    tax_branch: customer.taxBranch ?? "",
   };
   const [form, setForm] = useState(initial);
   const [consent, setConsent] = useState(false);
@@ -62,6 +63,9 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
       setSubmitting(false);
     }
   }
+
+  // Tax IDs of companies start with 0
+  const isCompany = form.type === "finance" || form.id_card_number.startsWith("0");
 
   const input = (field: keyof typeof initial, label: string, options: { type?: string; required?: boolean; hint?: string } = {}) => (
     <div>
@@ -122,6 +126,10 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
           </select>
         </div>
       )}
+      {isCompany &&
+        input("tax_branch", "สำนักงานใหญ่หรือสาขา", {
+          hint: 'ตามใบกำกับภาษีของบริษัท เช่น "สำนักงานใหญ่" หรือ "สาขาที่ 00001" ใช้ในรายงานภาษีขาย',
+        })}
       {!customer.consentAcceptedAt && (
         <label className="flex items-start gap-2 text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg p-3">
           <input

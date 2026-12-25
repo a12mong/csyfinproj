@@ -1,0 +1,332 @@
+import type { Prisma } from "@prisma/client";
+import { prisma } from "../../lib/prisma.js";
+import { calculateVat } from "../../lib/vat.js";
+import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
+import { satang, sumOf } from "../finance/money.js";
+import { asMoments, count, dayOf, money, monthName, monthOf, shortDate } from "./format.js";
+import type { Column, Report, ReportContext, Row, Sheet } from "./report.js";
+
+// Columns and heading follow the forms of the Revenue Department's VAT notice 89
+// as amended by 197 and 202: https://www.rd.go.th/3374.html
+
+const UNKNOWN = "-";
+
+/** Totals, before VAT and VAT, of the documents on a report. */
+interface Figures {
+  net: number;
+  vat: number;
+}
+const totalCells = (rows: Figures[]) => {
+  const net = sumOf(rows, (r) => r.net);
+  const vat = sumOf(rows, (r) => r.vat);
+  return [money(net), money(vat), money((satang(net) + satang(vat)) / 100)];
+};
+
+const columns = (party: string): Column[] => [
+  { label: "ลำดับ", width: 11, align: "right" },
+  { label: "วัน เดือน ปี", width: 21, group: "ใบกำกับภาษี" },
+  { label: "เลขที่", width: 33, group: "ใบกำกับภาษี" },
+  { label: `ชื่อ${party}`, width: 58 },
+  { label: `เลขประจำตัวผู้เสียภาษีของ${party}`, width: 30 },
+  { label: "สถานประกอบการ", width: 24 },
+  { label: "มูลค่าสินค้าหรือบริการ", width: 25, align: "right" },
+  { label: "ภาษีมูลค่าเพิ่ม", width: 21, align: "right" },
+  { label: "รวม", width: 25, align: "right" },
+  { label: "หมายเหตุ", width: 29 },
+];
+
+function vatSheet(
+  { shop, buddhist }: ReportContext,
+  month: Date,
+  sheet: Pick<Sheet, "title" | "rows" | "empty" | "footnotes"> & { party: string }
+): Sheet {
+  const { party, ...rest } = sheet;
+  return {
+    ...rest,
+    period: `เดือนภาษี ${monthName(month, buddhist)}`,
+    heading: [
+      `ชื่อผู้ประกอบการ ${shop.name}`,
+      `เลขประจำตัวผู้เสียภาษี ${shop.tax_id}`,
+      `ชื่อสถานประกอบการ ${shop.name} (${shop.branch})`,
+    ],
+    orientation: "landscape",
+    columns: columns(party),
+  };
+}
+
+// ─── Sales VAT ────────────────────────────────────────────────────────────────
+
+const SOLD: Record<string, string> = {
+  motorcycle: "ค่ารถ",
+  down_payment: "เงินดาวน์",
+  installment: "ค่างวด",
+  commission: "ค่าคอมมิชชัน",
+  addon: "อุปกรณ์/บริการ",
+};
+
+interface Buyer {
+  type: string;
+  idCardNumber: string;
+  taxBranch: string | null;
+}
+
+/** Tax IDs of companies start with 0; a person's is their ID card number. */
+const isCompany = ({ type, idCardNumber }: Buyer) => type === "finance" || /^0\d{12}$/.test(idCardNumber);
+
+/**
+ * The report needs the tax ID and branch of buyers who are VAT-registered. A
+ * person's ID card number is left out: they are not, and it is private.
+ */
+function buyerCells(buyer: Buyer): [taxId: string, branch: string] {
+  if (!isCompany(buyer)) return [UNKNOWN, UNKNOWN];
+  // Finance companies added while selling carry a made-up number starting FI-
+  return [/^\d{13}$/.test(buyer.idCardNumber) ? buyer.idCardNumber : UNKNOWN, buyer.taxBranch ?? UNKNOWN];
+}
+
+const invoiceInclude = {
+  customer: { select: { name: true, type: true, idCardNumber: true, taxBranch: true } },
+  sale: { select: { status: true } },
+  payment: {
+    select: {
+      contract: { select: { status: true } },
+      installment: { select: { contract: { select: { status: true } } } },
+    },
+  },
+} satisfies Prisma.TaxInvoiceInclude;
+
+/**
+ * VAT on hire purchase falls due with each installment, paid or not (Revenue
+ * Code section 78(2)). The system makes the invoice when the money is approved,
+ * so installments that fell due without one are not on the report.
+ */
+async function dueWithoutInvoice(month: ReturnType<typeof monthOf>) {
+  const installments = await prisma.installment.findMany({
+    where: {
+      dueDate: { gte: month.start, lt: month.end },
+      contract: { status: { in: LIVE_CONTRACT_STATUSES }, financialInstitutionId: null },
+    },
+    select: { amountDue: true, payments: { select: { taxInvoices: { select: { totalAmount: true } } } } },
+  });
+  return installments
+    .map((i) => satang(i.amountDue) - satang(sumOf(i.payments.flatMap((p) => p.taxInvoices), (t) => t.totalAmount)))
+    .filter((left) => left > 0);
+}
+
+export async function salesVat(context: ReportContext): Promise<Report> {
+  const { period, buddhist } = context;
+  const month = monthOf(period.to);
+  const [invoices, uninvoiced] = await Promise.all([
+    prisma.taxInvoice.findMany({
+      where: { issuedAt: asMoments(month) },
+      include: invoiceInclude,
+      orderBy: [{ issuedAt: "asc" }, { invoiceNumber: "asc" }],
+    }),
+    dueWithoutInvoice(month),
+  ]);
+
+  const isCancelled = ({ sale, payment }: (typeof invoices)[number]) =>
+    [sale, payment?.contract, payment?.installment?.contract].some((x) => x?.status === "cancelled");
+
+  const rows = invoices.map((invoice, i): Row => {
+    const { customer } = invoice;
+    return {
+      kind: "line",
+      cells: [
+        count(i + 1),
+        shortDate(dayOf(invoice.issuedAt), buddhist),
+        invoice.invoiceNumber,
+        customer.name,
+        ...buyerCells(customer),
+        money(invoice.amount),
+        money(invoice.vatAmount),
+        money(invoice.totalAmount),
+        [SOLD[invoice.type] ?? invoice.type, isCancelled(invoice) && "ยกเลิกการขาย"].filter(Boolean).join(", "),
+      ],
+    };
+  });
+  if (invoices.length > 0) {
+    const figures = invoices.map((i) => ({ net: Number(i.amount), vat: Number(i.vatAmount) }));
+    rows.push({ kind: "total", label: `รวม ${count(invoices.length)} ใบ`, cells: [...totalCells(figures), ""] });
+  }
+
+  const checks: string[] = [];
+  const companies = invoices.map((i) => i.customer).filter(isCompany);
+  const incomplete = [...new Set(companies.filter((c) => buyerCells(c).includes(UNKNOWN)).map((c) => c.name))];
+  if (incomplete.length > 0) {
+    checks.push(
+      `ผู้ซื้อที่เป็นบริษัทยังไม่มีเลขประจำตัวผู้เสียภาษีหรือสาขา: ${incomplete.join(", ")} กรอกได้ที่หน้าลูกค้า`
+    );
+  }
+  const cancelled = invoices.filter(isCancelled).length;
+  if (cancelled > 0) {
+    checks.push(
+      `ใบกำกับภาษี ${count(cancelled)} ใบเป็นของการขายหรือสัญญาที่ยกเลิกแล้ว ยอดยังรวมอยู่ในรายงาน ให้นักบัญชีดูว่าต้องออกใบลดหนี้หรือไม่`
+    );
+  }
+  if (uninvoiced.length > 0) {
+    const left = uninvoiced.reduce((sum, n) => sum + n, 0) / 100;
+    checks.push(
+      `ค่างวดเช่าซื้อที่ครบกำหนดในเดือนนี้ ${count(uninvoiced.length)} งวด ยอด ${money(left)} บาท (VAT ${money(calculateVat(left, "included").vatAmount)}) ยังไม่มีใบกำกับภาษีจึงไม่อยู่ในรายงาน ภาษีของเช่าซื้อเกิดเมื่อถึงกำหนดงวดแม้ยังไม่ได้รับเงิน ให้นักบัญชีดูก่อนยื่น`
+    );
+  }
+
+  const title = "รายงานภาษีขาย";
+  const sheet = vatSheet(context, month.start, {
+    title,
+    party: "ผู้ซื้อสินค้า/ผู้รับบริการ",
+    rows,
+    empty: "ไม่มีใบกำกับภาษีขายในเดือนนี้",
+  });
+  return { key: "sales_vat", title, sheets: [sheet], checks };
+}
+
+// ─── Purchase VAT ─────────────────────────────────────────────────────────────
+
+interface PurchaseDocument extends Figures {
+  number: string | null;
+  /** On the document */
+  date: Date | null;
+  /** When the shop got it. The report lists them in this order. */
+  received: Date;
+  /** When it was entered and checked */
+  recorded: Date;
+  supplier: string;
+  taxId: string | null;
+  branch: string | null;
+}
+
+/** Paper VAT returns are due on this day of the following month. */
+const FILING_DAY = 15;
+
+/**
+ * The month a document is claimed in: its own, or, when it was recorded after
+ * that month's return was due, the month it was recorded. So a month that was
+ * filed doesn't change any more, and a late invoice isn't lost.
+ */
+function taxMonthOf({ date, received, recorded }: PurchaseDocument): Date {
+  const own = monthOf(date ?? received);
+  const due = new Date(own.end.getTime());
+  due.setUTCDate(FILING_DAY);
+  return recorded <= due ? own.start : monthOf(recorded).start;
+}
+
+/** Every purchase tax invoice of that month: those that came with goods, and those of scanned motorcycles. */
+async function purchaseInvoicesOf(month: ReturnType<typeof monthOf>): Promise<PurchaseDocument[]> {
+  const days = { gte: month.start, lt: month.end };
+  const [notes, invoices] = await Promise.all([
+    prisma.deliveryNote.findMany({
+      where: {
+        status: "verified",
+        // A scanned note is a delivery note, not a tax invoice
+        bikeScan: false,
+        vatAmount: { gt: 0 },
+        OR: [{ documentDate: days }, { documentDate: null, receivedDate: days }, { verifiedAt: asMoments(month) }],
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    prisma.purchaseInvoice.findMany({
+      where: { status: "confirmed", vatAmount: { gt: 0 }, OR: [{ invoiceDate: days }, { confirmedAt: asMoments(month) }] },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+  ]);
+  const documents = [
+    ...notes.map((n) => ({
+      number: n.supplierDocNumber,
+      date: n.documentDate,
+      received: n.receivedDate,
+      recorded: n.verifiedAt ? dayOf(n.verifiedAt) : n.receivedDate,
+      supplier: n.supplierName,
+      taxId: n.supplierTaxId,
+      branch: n.supplierBranch,
+      net: Number(n.subtotal ?? 0),
+      vat: Number(n.vatAmount),
+    })),
+    ...invoices.map((i) => {
+      const recorded = dayOf(i.confirmedAt ?? i.createdAt);
+      return {
+        number: i.invoiceNumber,
+        date: i.invoiceDate,
+        received: recorded,
+        recorded,
+        supplier: i.supplierName,
+        taxId: i.supplierTaxId,
+        branch: i.supplierBranch,
+        net: Number(i.subtotal),
+        vat: Number(i.vatAmount),
+      };
+    }),
+  ];
+  return documents
+    .filter((d) => taxMonthOf(d).getTime() === month.start.getTime())
+    .sort((a, b) => a.received.getTime() - b.received.getTime());
+}
+
+/** Whole months from the month of the invoice to the tax month it is claimed in. */
+const monthsLate = (date: Date, month: Date) =>
+  (month.getUTCFullYear() - date.getUTCFullYear()) * 12 + month.getUTCMonth() - date.getUTCMonth();
+
+/** Purchase VAT can be claimed up to six months after the invoice's own month. */
+const CLAIM_WITHIN_MONTHS = 6;
+
+export async function purchaseVat(context: ReportContext): Promise<Report> {
+  const { period, buddhist } = context;
+  const month = monthOf(period.to);
+  const [documents, unpriced] = await Promise.all([
+    purchaseInvoicesOf(month),
+    prisma.deliveryNoteBike.count({
+      where: {
+        deliveryNote: { status: "verified", receivedDate: { lt: month.end } },
+        motorcycle: { purchaseInvoiceItems: { none: { purchaseInvoice: { status: "confirmed" } } } },
+      },
+    }),
+  ]);
+
+  const rows = documents.map((doc, i): Row => {
+    const late = doc.date ? monthsLate(doc.date, month.start) : 0;
+    return {
+      kind: "line",
+      cells: [
+        count(i + 1),
+        shortDate(doc.date, buddhist),
+        doc.number ?? UNKNOWN,
+        doc.supplier,
+        doc.taxId ?? UNKNOWN,
+        doc.branch ?? UNKNOWN,
+        money(doc.net),
+        money(doc.vat),
+        money((satang(doc.net) + satang(doc.vat)) / 100),
+        late === 0 ? "" : `ใบกำกับเดือน ${monthName(doc.date!, buddhist)}`,
+      ],
+    };
+  });
+  if (documents.length > 0) {
+    rows.push({ kind: "total", label: `รวม ${count(documents.length)} ใบ`, cells: [...totalCells(documents), ""] });
+  }
+
+  const checks: string[] = [];
+  const nameOf = (doc: PurchaseDocument) => doc.number ?? `ของ ${doc.supplier} รับ ${shortDate(doc.received, buddhist)}`;
+  const listed = (docs: PurchaseDocument[]) => docs.map(nameOf).join(", ");
+  const incomplete = documents.filter((d) => !d.number || !d.date || !d.taxId || !d.branch);
+  if (incomplete.length > 0) {
+    checks.push(`ใบกำกับภาษีซื้อที่ข้อมูลยังไม่ครบ (เลขที่ วันที่ เลขผู้เสียภาษี หรือสาขาของผู้ขาย): ${listed(incomplete)}`);
+  }
+  const earlier = documents.filter((d) => d.date && monthsLate(d.date, month.start) > 0);
+  if (earlier.length > 0) {
+    checks.push(`ใบกำกับของเดือนก่อนที่บันทึกหลังวันที่ ${FILING_DAY} จึงมาอยู่เดือนนี้ ถ้าเคยยื่นไปแล้วต้องไม่ยื่นซ้ำ: ${listed(earlier)}`);
+  }
+  const tooLate = documents.filter((d) => d.date && monthsLate(d.date, month.start) > CLAIM_WITHIN_MONTHS);
+  if (tooLate.length > 0) {
+    checks.push(`ใบกำกับภาษีซื้อที่ออกเกิน ${CLAIM_WITHIN_MONTHS} เดือนแล้ว ให้นักบัญชีดูว่ายังใช้ได้หรือไม่: ${listed(tooLate)}`);
+  }
+  if (unpriced > 0) checks.push(`รถ ${count(unpriced)} คันที่รับเข้าแล้วยังไม่มีใบกำกับภาษีซื้อที่ยืนยัน จึงไม่อยู่ในรายงาน`);
+  checks.push("รายงานนี้มีเฉพาะใบกำกับภาษีซื้อที่บันทึกในระบบ ใบกำกับของค่าใช้จ่ายอื่นหรือของระบบอะไหล่ต้องรวมเอง");
+
+  const title = "รายงานภาษีซื้อ";
+  const sheet = vatSheet(context, month.start, {
+    title,
+    party: "ผู้ขายสินค้า/ผู้ให้บริการ",
+    rows,
+    empty: "ไม่มีใบกำกับภาษีซื้อในเดือนนี้",
+  });
+  return { key: "purchase_vat", title, sheets: [sheet], checks };
+}

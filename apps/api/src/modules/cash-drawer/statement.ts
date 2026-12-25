@@ -13,7 +13,7 @@ import { CASH_CATEGORIES, categoryOf } from "./categories.js";
 // for it. A rejected row stops counting.
 
 /** Customers' cash, by what it paid for. The keys are those of payments.purpose. */
-const PAYMENT_LINES: Record<PaymentPurpose, string> = {
+export const PAYMENT_LINES: Record<PaymentPurpose, string> = {
   motorcycle: "ขายสด",
   down_payment: "เงินดาวน์",
   installment: "ค่างวด",

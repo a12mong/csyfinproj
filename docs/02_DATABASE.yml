@@ -244,6 +244,47 @@ tables:
       - name: created_at
         type: timestamp
 
+  stock_adjustments:
+    description: "Stock of a part changed by hand. Read by the stock movement report (reports.md)"
+    columns:
+      - name: id
+        type: uuid
+        primary: true
+      - name: addon_id
+        type: uuid
+        references: addons.id
+      - name: change
+        type: integer
+        description: "Pieces added, or taken away when negative"
+      - name: stock_after
+        type: integer
+      - name: user_id
+        type: uuid
+        nullable: true
+        references: users.id
+      - name: created_at
+        type: timestamp
+
+  report_sets:
+    description: "Reports printed together with one button"
+    columns:
+      - name: id
+        type: uuid
+        primary: true
+      - name: name
+        type: varchar(100)
+        unique: true
+      - name: period
+        type: varchar(10)
+        description: "day | month"
+      - name: reports
+        type: json
+        description: "Report keys in printing order"
+      - name: created_at
+        type: timestamp
+      - name: updated_at
+        type: timestamp
+
   addons:
     description: "Parts, accessories and services. SKUs are stored upper case without spaces"
     columns:
