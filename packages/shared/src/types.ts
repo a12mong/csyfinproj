@@ -32,10 +32,11 @@ export interface Motorcycle {
   model: string;
   year: number;
   chassisNumber: string;
-  engineNumber: string;
+  /** null = not known yet: the label scanned on arrival lacks it, the supplier's invoice has it */
+  engineNumber: string | null;
   color: string;
-  /** Before VAT */
-  costPrice: number;
+  /** Before VAT; null = no purchase invoice yet. Left out for users who may not see costs. */
+  costPrice?: number | null;
   /** null = not recorded */
   costVat?: number | null;
   sellingPrice: number;

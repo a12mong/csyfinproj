@@ -139,6 +139,9 @@ function formatNote(dn: NoteRow) {
     grand_total: num(dn.grandTotal),
     document_total: num(dn.documentTotal),
     stock_posted: dn.stockPosted,
+    bike_scan: dn.bikeScan,
+    submitted_at: dn.submittedAt,
+    expected_count: dn.expectedCount,
     verified_at: dn.verifiedAt,
     created_at: dn.createdAt,
     updated_at: dn.updatedAt,
@@ -327,6 +330,19 @@ async function assertNotReceivedBefore(
   }
 
   await assertUnitsNotInStock(tx, units);
+  const scanning = await tx.deliveryNoteBike.findFirst({
+    where: {
+      chassisNumber: { in: units.map((u) => u.chassis_number) },
+      deliveryNote: { status: "pending" },
+    },
+    select: { chassisNumber: true, deliveryNote: { select: { noteNumber: true } } },
+  });
+  if (scanning) {
+    throw httpError(
+      409,
+      `รถเลขตัวถัง ${scanning.chassisNumber} อยู่ในใบรับ ${scanning.deliveryNote.noteNumber} ที่กำลังรับอยู่`
+    );
+  }
 
   // Bikes on other notes that are still waiting to be verified
   const waiting = await tx.deliveryNoteItem.findMany({
@@ -568,7 +584,8 @@ async function verifyNote(
 
 // ─── Create / edit ────────────────────────────────────────────────────────────
 
-async function nextNoteNumber(tx: Tx, receivedDate: string): Promise<string> {
+/** Next free GRN-YYYYMMDD-001 of the day. Two notes at one moment can get the same: retry on the unique index. */
+export async function nextNoteNumber(tx: Tx, receivedDate: string): Promise<string> {
   const prefix = `GRN-${receivedDate.replaceAll("-", "")}-`;
   const rows = await tx.deliveryNote.findMany({
     where: { noteNumber: { startsWith: prefix } },
@@ -578,12 +595,12 @@ async function nextNoteNumber(tx: Tx, receivedDate: string): Promise<string> {
   return `${prefix}${String(last + 1).padStart(3, "0")}`;
 }
 
-const isUniqueViolation = (err: unknown, field: string) =>
+export const isUniqueViolation = (err: unknown, field: string) =>
   err instanceof Prisma.PrismaClientKnownRequestError &&
   err.code === "P2002" &&
   String(err.meta?.["target"] ?? "").includes(field);
 
-const TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 };
+export const TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 };
 
 export async function createDeliveryNote(input: CreateDeliveryNoteInput, userId: string) {
   const { items, header } = prepareNote(input);
@@ -628,6 +645,8 @@ export async function createDeliveryNote(input: CreateDeliveryNoteInput, userId:
   }
 }
 
+const NOT_THIS_SCREEN = "ใบนี้เป็นใบรับรถแบบสแกน กรุณาทำรายการในหน้ารับรถ";
+
 /** Replace the contents of a note that has not been verified yet. */
 export async function replaceDeliveryNote(id: string, input: ReplaceDeliveryNoteInput, userId: string) {
   const { items, header } = prepareNote(input);
@@ -639,6 +658,7 @@ export async function replaceDeliveryNote(id: string, input: ReplaceDeliveryNote
         id,
         status: "pending",
         stockPosted: false,
+        bikeScan: false,
         ...(input.expected_updated_at && { updatedAt: new Date(input.expected_updated_at) }),
       },
       data: {
@@ -651,6 +671,7 @@ export async function replaceDeliveryNote(id: string, input: ReplaceDeliveryNote
     if (claimed.count !== 1) {
       const note = await tx.deliveryNote.findUnique({ where: { id } });
       if (!note) throw httpError(404, "ไม่พบใบรับสินค้า");
+      if (note.bikeScan) throw httpError(409, NOT_THIS_SCREEN);
       throw httpError(
         409,
         note.status === "pending" && !note.stockPosted
@@ -682,11 +703,22 @@ export async function replaceDeliveryNote(id: string, input: ReplaceDeliveryNote
 // ─── Read ─────────────────────────────────────────────────────────────────────
 
 export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
-  const { page, limit, status, supplier, search, date_from, date_to } = input;
+  const { page, limit, status, goods, stage, supplier, search, date_from, date_to } = input;
   const skip = (page - 1) * limit;
 
   const where: Prisma.DeliveryNoteWhereInput = {};
   if (status) where.status = status;
+  if (goods) {
+    const withBikes: Prisma.DeliveryNoteWhereInput = {
+      OR: [{ bikeScan: true }, { documentType: "motorcycle" }, { items: { some: { itemType: "motorcycle" } } }],
+    };
+    where.AND = [goods === "motorcycle" ? withBikes : { NOT: withBikes }];
+  }
+  if (stage) {
+    where.status = "pending";
+    where.NOT = { bikeScan: true, submittedAt: stage === "receiving" ? { not: null } : null };
+    if (stage === "receiving") where.bikeScan = true;
+  }
   if (supplier) where.supplierName = { contains: supplier };
   if (search) {
     where.OR = [
@@ -695,6 +727,7 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
       { supplierDocNumber: { contains: search } },
       { items: { some: { partNumber: { contains: search } } } },
       { items: { some: { motorcycles: { some: { chassisNumber: { contains: search } } } } } },
+      { bikes: { some: { chassisNumber: { contains: search } } } },
     ];
   }
   if (date_from || date_to) {
@@ -717,18 +750,55 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
     }),
     prisma.deliveryNote.count({ where }),
   ]);
+  const progress = await bikeProgress(notes.filter((n) => n.bikeScan).map((n) => n.id));
 
   return {
     data: notes.map((n) => ({
       ...formatNote(n),
       received_by: n.receivedBy,
       item_count: n._count.items,
+      ...(n.bikeScan && { bike_progress: progress.get(n.id) ?? EMPTY_PROGRESS }),
     })),
     total,
     page,
     limit,
     totalPages: Math.ceil(total / limit),
   };
+}
+
+const EMPTY_PROGRESS = { listed: 0, received: 0, invoiced: 0 };
+
+/** Per scanned note: bikes on the paper, bikes ticked off, and bikes on a confirmed purchase tax invoice. */
+async function bikeProgress(noteIds: string[]) {
+  const progress = new Map<string, typeof EMPTY_PROGRESS>();
+  if (noteIds.length === 0) return progress;
+  const bikes = await prisma.deliveryNoteBike.findMany({
+    where: { deliveryNoteId: { in: noteIds } },
+    select: {
+      deliveryNoteId: true,
+      onDocument: true,
+      receivedAt: true,
+      motorcycle: {
+        select: {
+          _count: {
+            select: {
+              purchaseInvoiceItems: {
+                where: { activeMotorcycleId: { not: null }, purchaseInvoice: { status: "confirmed" } },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  for (const bike of bikes) {
+    const p = progress.get(bike.deliveryNoteId) ?? { ...EMPTY_PROGRESS };
+    if (bike.onDocument) p.listed++;
+    if (bike.receivedAt) p.received++;
+    if (bike.motorcycle && bike.motorcycle._count.purchaseInvoiceItems > 0) p.invoiced++;
+    progress.set(bike.deliveryNoteId, p);
+  }
+  return progress;
 }
 
 export async function getDeliveryNote(id: string) {
@@ -812,7 +882,7 @@ export async function lookupItems(query: {
       select: { partNumber: true, description: true, listPrice: true, discountPercent: true, deliveryNote: { select: { pricesIncludeVat: true } } },
     }),
     prisma.motorcycle.findMany({
-      where: { modelVersion: { in: versions } },
+      where: { modelVersion: { in: versions }, costPrice: { not: null } },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 1000,
       select: {
@@ -865,7 +935,7 @@ export async function lookupItems(query: {
         {
           model_version: version,
           model: same[0]!.model,
-          last_unit_cost: same[0]!.costPrice.toNumber(),
+          last_unit_cost: same[0]!.costPrice!.toNumber(),
           last_unit_vat: num(same[0]!.costVat),
           selling_price: same[0]!.sellingPrice.toNumber(),
           colors: [...colors].map(([model_code, color]) => ({ model_code, color })),
@@ -955,6 +1025,7 @@ export async function updateDeliveryNote(
 
   if (!note) throw httpError(404, "ไม่พบใบรับสินค้า");
 
+  if (note.bikeScan) throw httpError(409, NOT_THIS_SCREEN);
   if (note.status !== "pending") {
     throw httpError(
       422,

@@ -30,6 +30,8 @@ const ENTITY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "motorcycles", label: "รถจักรยานยนต์" },
   { value: "addons", label: "สินค้า/บริการเสริม" },
   { value: "delivery-notes", label: "ใบรับสินค้า" },
+  { value: "bike-receivings", label: "ใบรับรถ" },
+  { value: "purchase-invoices", label: "ใบกำกับภาษีซื้อ" },
   { value: "contract-imports", label: "นำเข้าสัญญาจาก Excel" },
   { value: "late-fees", label: "ค่าปรับ" },
   { value: "notifications", label: "การแจ้งเตือน" },
@@ -39,12 +41,14 @@ const ENTITY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "settings", label: "การตั้งค่า" },
 ];
 
-/** Kinds of record that have a page of their own */
+/** Kinds of record that have a page of their own: the address up to the id */
 const RECORD_PAGES: Record<string, string> = {
-  contracts: "/contracts",
-  sales: "/sales",
-  customers: "/customers",
-  "delivery-notes": "/receiving",
+  contracts: "/contracts/",
+  sales: "/sales/",
+  customers: "/customers/",
+  "delivery-notes": "/receiving/",
+  "bike-receivings": "/receiving?open=",
+  "purchase-invoices": "/purchase-invoices?open=",
 };
 
 export default function AuditLogsPage() {
@@ -209,7 +213,7 @@ export default function AuditLogsPage() {
                             {log.summary}
                             {log.entityId && RECORD_PAGES[log.entity] && (
                               <Link
-                                href={`${RECORD_PAGES[log.entity]}/${log.entityId}`}
+                                href={`${RECORD_PAGES[log.entity]}${log.entityId}`}
                                 className="block w-fit text-xs text-primary-600 hover:underline"
                               >
                                 เปิดรายการ

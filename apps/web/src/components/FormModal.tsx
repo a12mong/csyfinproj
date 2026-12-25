@@ -8,6 +8,10 @@ interface FormModalProps {
   title: string;
   /** Max-width class for the modal panel (default: max-w-lg) */
   maxWidth?: string;
+  /** Fill the whole screen on phones, for work that needs the room */
+  fullOnPhone?: boolean;
+  /** Stays in view at the bottom while the form scrolls */
+  footer?: ReactNode;
   children: ReactNode;
 }
 
@@ -23,6 +27,8 @@ export default function FormModal({
   onClose,
   title,
   maxWidth = "max-w-lg",
+  fullOnPhone = false,
+  footer,
   children,
 }: FormModalProps) {
   const handleKey = useCallback(
@@ -49,18 +55,26 @@ export default function FormModal({
   return (
     /* Backdrop */
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 backdrop-blur-sm px-4 py-10"
+      className={`fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 backdrop-blur-sm ${
+        fullOnPhone ? "sm:px-4 sm:py-10" : "px-4 py-10"
+      }`}
       onClick={onClose}
       aria-modal="true"
       role="dialog"
     >
       {/* Panel — stop propagation so clicks inside don't close the modal */}
       <div
-        className={`relative w-full ${maxWidth} animate-modal-in rounded-2xl bg-white shadow-2xl`}
+        className={`relative w-full ${maxWidth} animate-modal-in bg-white shadow-2xl ${
+          fullOnPhone ? "flex min-h-[100dvh] flex-col sm:block sm:min-h-0 sm:rounded-2xl" : "rounded-2xl"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div
+          className={`flex items-center justify-between py-4 border-b border-gray-100 ${
+            fullOnPhone ? "px-4 sm:px-6" : "px-6"
+          }`}
+        >
           <h2 className="text-base font-semibold text-gray-900">{title}</h2>
           <button
             type="button"
@@ -84,7 +98,12 @@ export default function FormModal({
         </div>
 
         {/* Body */}
-        <div className="px-6 py-5">{children}</div>
+        <div className={fullOnPhone ? "flex-1 px-4 py-4 sm:px-6 sm:py-5" : "px-6 py-5"}>{children}</div>
+        {footer && (
+          <div className="sticky bottom-0 z-10 border-t border-gray-200 bg-white px-4 py-3 sm:rounded-b-2xl sm:px-6">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

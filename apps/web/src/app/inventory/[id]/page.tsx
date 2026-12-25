@@ -22,6 +22,12 @@ import type { Motorcycle } from "@csyfinproj/shared";
 
 type MotorcycleStatus = Motorcycle["status"];
 
+interface MotorcycleDetail extends Motorcycle {
+  /** Where the bike and its cost came from; null when it was not received by scanning */
+  receiving?: { note_id: string; note_number: string; condition_note: string | null } | null;
+  purchaseInvoice?: { id: string; number: string; status: "draft" | "confirmed" } | null;
+}
+
 const STATUS_OPTIONS: { value: MotorcycleStatus; label: string }[] = [
   { value: "in_stock", label: TH.motorcycleStatus.in_stock },
   { value: "reserved", label: TH.motorcycleStatus.reserved },
@@ -44,7 +50,7 @@ const formOf = (moto: Motorcycle): EditForm => ({
   model: moto.model,
   color: moto.color,
   chassis_number: moto.chassisNumber,
-  engine_number: moto.engineNumber,
+  engine_number: moto.engineNumber ?? "",
   selling_price: moto.sellingPrice == null ? "" : String(moto.sellingPrice),
   status: moto.status,
 });
@@ -57,7 +63,7 @@ export default function MotorcycleDetailPage() {
   const { user, hasPermission, hasAction } = useAuth();
   const canEdit = hasPermission("inventory", "canEdit");
   const canSeeCost = hasAction("inventory", "view_cost_price");
-  const [moto, setMoto] = useState<Motorcycle | null>(null);
+  const [moto, setMoto] = useState<MotorcycleDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -74,11 +80,14 @@ export default function MotorcycleDetailPage() {
   const [cost, setCost] = useState<CostInput>(EMPTY_COST);
   // The API also refuses it once the bike has a sale
   const canRenumber = user?.role === "admin" && moto !== null && moto.status !== "sold";
+  const canOpenInvoice = hasAction("receiving", "purchase_invoice");
+  // The cost is on the purchase invoice then, and is corrected there
+  const costFromInvoice = moto?.purchaseInvoice?.status === "confirmed";
 
   useEffect(() => {
     async function fetchMoto() {
       try {
-        const res = await apiFetch<{ data: Motorcycle }>(
+        const res = await apiFetch<{ data: MotorcycleDetail }>(
           `/motorcycles/${params.id}`
         );
         setMoto(res.data);
@@ -112,7 +121,7 @@ export default function MotorcycleDetailPage() {
       setSaveError("ราคาขายต้องเป็นจำนวนบวก");
       return;
     }
-    const hasNewCost = canSeeCost && costChanged(cost, costOf(moto));
+    const hasNewCost = canSeeCost && !costFromInvoice && costChanged(cost, costOf(moto));
     if (hasNewCost) {
       const badCost = costError(cost);
       if (badCost) {
@@ -131,7 +140,7 @@ export default function MotorcycleDetailPage() {
       ...(showsPrice && sellingPrice !== Number(moto.sellingPrice) && { selling_price: sellingPrice }),
       ...(form.status !== moto.status && { status: form.status }),
       ...(form.chassis_number !== moto.chassisNumber && { chassis_number: form.chassis_number }),
-      ...(form.engine_number !== moto.engineNumber && { engine_number: form.engine_number }),
+      ...(form.engine_number.trim() !== (moto.engineNumber ?? "") && { engine_number: form.engine_number.trim() }),
       ...(hasNewCost && costPayload(cost)),
     };
     if (Object.keys(changes).length === 0) {
@@ -149,7 +158,8 @@ export default function MotorcycleDetailPage() {
           body: JSON.stringify(changes),
         }
       );
-      setMoto(res.data);
+      // The answer leaves out where the bike came from
+      setMoto({ ...moto, ...res.data });
       setEditing(false);
       toastSuccess("บันทึกข้อมูลรถแล้ว");
     } catch (err) {
@@ -269,18 +279,20 @@ export default function MotorcycleDetailPage() {
               />
             </div>
 
-            {canRenumber &&
-              (
-                [
-                  ["chassis_number", "เลขตัวถัง"],
-                  ["engine_number", "เลขเครื่องยนต์"],
-                ] as const
-              ).map(([key, label]) => (
+            {(
+              [
+                ["chassis_number", "เลขตัวถัง", canRenumber],
+                // Anyone who may edit can fill it in; only an admin changes one
+                ["engine_number", "เลขเครื่องยนต์", canRenumber || !moto.engineNumber],
+              ] as const
+            )
+              .filter(([, , shown]) => shown)
+              .map(([key, label]) => (
                 <label key={key} className="block text-sm font-medium text-gray-700">
                   {label}
                   <input
                     type="text"
-                    required
+                    required={key === "chassis_number" || !!moto.engineNumber}
                     value={form[key]}
                     onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
                     className={`${INPUT} mt-1 font-mono`}
@@ -288,7 +300,12 @@ export default function MotorcycleDetailPage() {
                 </label>
               ))}
 
-            {canSeeCost && (
+            {canSeeCost && costFromInvoice && (
+              <p className="text-sm text-gray-600">
+                ราคาทุนมาจากใบกำกับภาษีซื้อ {moto.purchaseInvoice!.number} ถ้าจะแก้ให้แก้ที่ใบกำกับ
+              </p>
+            )}
+            {canSeeCost && !costFromInvoice && (
               <CostField
                 value={cost}
                 onChange={(value) => {
@@ -296,7 +313,7 @@ export default function MotorcycleDetailPage() {
                   setSaveError(null);
                 }}
                 note={
-                  moto.costVat == null && !costChanged(cost, costOf(moto))
+                  moto.costPrice != null && moto.costVat == null && !costChanged(cost, costOf(moto))
                     ? "ราคาทุนเดิมไม่ได้ระบุ VAT"
                     : undefined
                 }
@@ -371,20 +388,58 @@ export default function MotorcycleDetailPage() {
               { label: "ยี่ห้อ", value: moto.brand },
               { label: "รุ่น", value: moto.model },
               ...(moto.modelVersion || moto.modelCode
-                ? [{ label: "แบบ / รหัส", value: [moto.modelVersion, moto.modelCode].filter(Boolean).join(" / ") }]
+                ? [{ label: "SKU (แบบ) / รหัส", value: [moto.modelVersion, moto.modelCode].filter(Boolean).join(" / ") }]
                 : []),
               { label: "ปี", value: moto.year },
               { label: "สี", value: moto.color },
               { label: "เลขตัวถัง", value: moto.chassisNumber },
-              { label: "เลขเครื่องยนต์", value: moto.engineNumber },
+              {
+                label: "เลขเครื่องยนต์",
+                value: moto.engineNumber ?? (
+                  <span className="text-amber-700">ยังไม่มี กด แก้ไข เพื่อใส่จากตัวรถ หรือรอใบกำกับ</span>
+                ),
+              },
+              ...(moto.receiving
+                ? [
+                    {
+                      label: "ใบรับรถ",
+                      value: (
+                        <Link href={`/receiving?open=${moto.receiving.note_id}`} className="text-primary-600 hover:underline">
+                          {moto.receiving.note_number}
+                        </Link>
+                      ),
+                    },
+                    ...(moto.receiving.condition_note
+                      ? [{ label: "ตำหนิตอนรับ", value: moto.receiving.condition_note }]
+                      : []),
+                    {
+                      label: "ใบกำกับภาษีซื้อ",
+                      value: !moto.purchaseInvoice ? (
+                        <span className="text-amber-700">รอใบกำกับ</span>
+                      ) : canOpenInvoice ? (
+                        <Link
+                          href={`/purchase-invoices?open=${moto.purchaseInvoice.id}`}
+                          className="text-primary-600 hover:underline"
+                        >
+                          {moto.purchaseInvoice.number}
+                          {moto.purchaseInvoice.status === "draft" && " (ร่าง)"}
+                        </Link>
+                      ) : (
+                        moto.purchaseInvoice.number
+                      ),
+                    },
+                  ]
+                : []),
               {
                 label:
                   moto.costPrice != null && moto.costVat == null
                     ? "ราคาทุน (ไม่ได้ระบุว่าก่อนหรือรวม VAT)"
                     : "ราคาทุนก่อน VAT",
                 value:
-                  moto.costPrice == null
+                  moto.costPrice === undefined || !canSeeCost
                     ? "ไม่มีสิทธิ์ดู"
+                    : moto.costPrice === null
+                      ? "รอใบกำกับภาษีซื้อ"
                     : Number(moto.costPrice) === 0 && moto.costVat == null
                       ? "ไม่ได้ระบุ"
                       : formatPrice(moto.costPrice),

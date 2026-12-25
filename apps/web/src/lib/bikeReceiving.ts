@@ -1,0 +1,149 @@
+import { apiErrorFrom, API_BASE_URL } from "@/lib/api";
+
+// ─── API shapes (snake_case from backend) ─────────────────────────────────────
+
+export type BikeNoteStage = "receiving" | "submitted" | "approved" | "cancelled";
+type Person = { id: string; name: string } | null;
+
+export interface FileApi {
+  id: string;
+  mime_type: string;
+}
+
+export interface BikeApi {
+  id: string;
+  chassis_number: string;
+  engine_number: string | null;
+  /** The one in stock, or before that, the one its frame number belongs to */
+  brand: string;
+  model: string | null;
+  /** SKU: the "Version" column of the supplier's invoice */
+  model_version: string | null;
+  model_code: string | null;
+  color: string | null;
+  year: number | null;
+  selling_price: number | null;
+  /** False: it came with the truck but is not on the delivery note */
+  on_document: boolean;
+  /** Fields read from a photo that nobody has confirmed */
+  unsure: string[];
+  condition_note: string | null;
+  received_at: string | null;
+  received_by: Person;
+  scan_method: "camera" | "scanner" | "manual" | null;
+  motorcycle_id: string | null;
+  motorcycle_status: "in_stock" | "reserved" | "sold" | null;
+  invoice: { id: string; invoice_number: string; status: "draft" | "confirmed" } | null;
+  /** Scanned, but not on the paper: the row of the paper that is probably this bike, read wrongly from the photo */
+  looks_like: string | null;
+}
+
+export interface BikeNoteApi {
+  id: string;
+  note_number: string;
+  supplier_name: string;
+  supplier_doc_number: string | null;
+  received_date: string;
+  notes: string | null;
+  stage: BikeNoteStage;
+  /** Number of bikes the paper says are on the truck */
+  expected_count: number | null;
+  return_reason: string | null;
+  /** Against the paper. A bike and the row it looks like count as one. */
+  counts: { received: number; on_paper: number; missing: number; extra: number };
+  received_by: Person;
+  submitted_at: string | null;
+  submitted_by: Person;
+  approved_at: string | null;
+  approved_by: Person;
+  updated_at: string;
+  files: FileApi[];
+  bikes: BikeApi[];
+}
+
+export type ScanOutcome =
+  | { result: "received" | "added" | "already"; bike_id: string }
+  | { result: "need_frame" };
+
+export interface DocumentReadApi {
+  added: number;
+  skipped: Array<{ chassis_number: string; reason: string }>;
+  problem: string | null;
+  supplier_doc_number: string | null;
+}
+
+export const STAGE_LABELS: Record<BikeNoteStage, string> = {
+  receiving: "กำลังสแกน",
+  submitted: "รออนุมัติ",
+  approved: "เข้าสต็อกแล้ว",
+  cancelled: "ยกเลิก",
+};
+
+export const STAGE_STYLES: Record<BikeNoteStage, string> = {
+  receiving: "bg-blue-50 text-blue-700",
+  submitted: "bg-yellow-50 text-yellow-700",
+  approved: "bg-green-50 text-green-700",
+  cancelled: "bg-red-50 text-red-700",
+};
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** POST a file in the field "file". */
+export async function uploadFile<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE_URL}${path}`, { method: "POST", credentials: "include", body: form });
+  if (!res.ok) throw await apiErrorFrom(res);
+  return ((await res.json()) as { data: T }).data;
+}
+
+export const DOCUMENT_TYPES = "image/jpeg,image/png,application/pdf";
+
+export const messageOf = (err: unknown, fallback: string) =>
+  err instanceof Error && err.message ? err.message : fallback;
+
+/**
+ * Bikes of one kind together: same SKU, or while that is unknown, the same
+ * model part of the frame number.
+ */
+export function groupBySku<T>(
+  rows: T[],
+  read: (row: T) => { sku: string | null | undefined; chassis: string }
+): Array<{ key: string; sku: string | null; rows: T[] }> {
+  const groups = new Map<string, { key: string; sku: string | null; rows: T[] }>();
+  for (const row of rows) {
+    const { sku, chassis } = read(row);
+    const key = sku ? `sku:${sku}` : `frame:${chassis.slice(0, 8)}`;
+    const group = groups.get(key) ?? { key, sku: sku || null, rows: [] };
+    group.rows.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** "ดำ 5 · แดง 5" */
+export function countColors(colors: Array<string | null>): string {
+  const counts = new Map<string, number>();
+  for (const color of colors) {
+    const name = color || "ไม่ระบุสี";
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].map(([name, n]) => `${name} ${n}`).join(" · ");
+}
+
+// Keys of the Thai (Kedmanee) layout in the order of the Latin ones below. A
+// barcode scanner types like a keyboard, so on a computer set to Thai its codes
+// arrive in Thai letters.
+const LATIN_KEYS = "1234567890-qwertyuiopasdfghjklzxcvbnmQWERTYUIOPASDFGHJKLZXCVBNM";
+const THAI_KEYS = "ๅ/-ภถุึคตจขๆไำพะัีรนยฟหกดเ้่าสผปแอิืท๐\"ฎฑธํ๊ณฯญฤฆฏโฌ็๋ษศ()ฉฮฺ์?";
+
+/** What was typed, as if the keyboard had been set to English. Text without Thai letters stays as it is. */
+export function fromThaiKeys(text: string): string {
+  if (!/[\u0E00-\u0E7F]/.test(text)) return text;
+  return [...text]
+    .map((c) => {
+      const at = THAI_KEYS.indexOf(c);
+      return at < 0 ? c : LATIN_KEYS[at]!;
+    })
+    .join("");
+}

@@ -252,11 +252,15 @@ function StepMotorcycle({
             <button
               key={m.id}
               type="button"
+              // The contract and the registration need it
+              disabled={!m.engineNumber}
               onClick={() => onSelect(m)}
               className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors ${
                 selected?.id === m.id
                   ? "border-primary-500 bg-primary-50"
-                  : "border-gray-200 hover:border-primary-300 hover:bg-gray-50"
+                  : m.engineNumber
+                    ? "border-gray-200 hover:border-primary-300 hover:bg-gray-50"
+                    : "border-gray-200 bg-gray-50"
               }`}
             >
               <div className="flex items-center justify-between">
@@ -267,6 +271,11 @@ function StepMotorcycle({
                   <p className="text-xs text-gray-500 mt-0.5">
                     {m.color} · {m.chassisNumber}
                   </p>
+                  {!m.engineNumber && (
+                    <p className="mt-0.5 text-xs text-amber-700">
+                      ยังไม่มีเลขเครื่องยนต์ ใส่ในหน้ารถที่คลังสินค้าก่อนขาย
+                    </p>
+                  )}
                 </div>
                 <p className="text-sm font-semibold text-gray-900 shrink-0 ml-2">
                   {formatPrice(m.sellingPrice)}

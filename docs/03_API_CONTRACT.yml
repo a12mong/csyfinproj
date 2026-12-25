@@ -93,7 +93,7 @@ endpoints:
         403: "Chassis and engine numbers: admin only"
         409: "The bike was sold (status, chassis and engine number), or a number is in use"
 
-  # --- Goods receiving --- (rules: receiving.md)
+  # --- Goods receiving --- (rules: receiving.md, which also lists /bike-receivings and /purchase-invoices)
   delivery_notes:
     - method: POST
       path: /api/v1/delivery-notes
