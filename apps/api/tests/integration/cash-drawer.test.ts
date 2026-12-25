@@ -23,7 +23,7 @@ const listed = (payments: any[], isIn: (p: any) => boolean = (p) => p.included) 
 
 async function start(counted = 1000, body = {}) {
   const { round, approved_before } = await drawer();
-  return call("POST", "/cash-drawer/start", { counted, approved_before, payments: listed(round.payments), ...body }, manager);
+  return call("POST", "/cash-drawer/start", { counted, approved_before: approved_before ?? "", payments: listed(round.payments), ...body }, manager);
 }
 
 /** Rows as the screen sends them back: with the moment they were last changed. */
@@ -81,16 +81,18 @@ async function approveAll(c: { id: string }, token = manager, body = {}) {
   return approve(fresh, { entries: seen(fresh.entries.filter((e: any) => e.status === "pending")), ...body }, token);
 }
 
-async function cashSale(price = 20000) {
+/** The admin's own cash sale is approved at once; the staff's waits for an approver. */
+async function cashSale(price = 20000, token = admin) {
   const customer = await factories.createCustomer();
   const motorcycle = await factories.createMotorcycle();
-  const sale = await call("POST", "/sales", {
+  const body = {
     invoice_customer_id: customer.id,
     buyer_customer_id: customer.id,
     motorcycle_id: motorcycle.id,
     total_price: price,
     payment_method: "cash",
-  });
+  };
+  const sale = await call("POST", "/sales", body, token);
   expect(sale.status).toBe(201);
   return prisma.payment.findFirstOrThrow({ where: { saleId: sale.body.data.id } });
 }
@@ -256,6 +258,19 @@ describe("Cash drawer", () => {
       expect(round.payments.map((p: any) => [p.id, p.included])).toEqual([[payment.id, true]]);
       expect(round.statement.money_in).toMatchObject([{ key: "motorcycle", amount: 20000 }]);
       expect(round.statement.expected).toBe(20300);
+    });
+
+    it("counts a cash sale that waits for approval, also in the starting amount", async () => {
+      const before = await cashSale(11000, staff);
+      expect((await drawer()).round.payments).toMatchObject([{ id: before.id, verified: false, included: true }]);
+      expect((await start(11300)).status).toBe(201);
+      await call("PATCH", `/payments/${before.id}/verify`, { verified: true }, admin);
+      expect((await drawer()).round).toMatchObject({ payments: [], statement: { expected: 11300 } });
+      await cashSale(20000, staff);
+      expect((await drawer()).round.statement).toMatchObject({
+        expected: 31300,
+        money_in: [{ key: "motorcycle", amount: 20000, pending: 20000 }],
+      });
     });
 
     it("leaves transfers out, counts cash that waits for approval, and counts each payment once", async () => {

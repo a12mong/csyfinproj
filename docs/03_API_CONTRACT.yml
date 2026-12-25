@@ -644,6 +644,87 @@ endpoints:
         403: "Approving a payment you recorded yourself without payments.approve_own"
         409: "Decided the other way already, or the contract or sale is cancelled (it can still be rejected)"
 
+  # --- Cash drawer (how the figures are worked out: docs/cash-drawer.md) ---
+  cash_drawer:
+    - method: GET
+      path: /api/v1/cash-drawer
+      description: "Everything since the last count, up to a day: customers' cash, money in and out, and what should be in the drawer"
+      auth: "cash_drawer.view"
+      query: { date?: "string — default today" }
+      response:
+        200: { data: { today: string, started: boolean, approved_before: "string | null — before the start; send it back with /start", last: "CashCount | null", round: "statement, payments, handed_back, entries", waiting: "CashCount[]", returned: "CashCount | null", categories: "CashCategory[]" } }
+
+    - method: POST
+      path: /api/v1/cash-drawer/start
+      description: "The amount the drawer starts with, once"
+      auth: "cash_drawer.approve_cash"
+      request:
+        body: { counted: number, denominations?: "pieces per note or coin, adds up to counted", notes?: string, payments: "{ id, verified, included }[] — every payment the form listed", approved_before: string }
+      response:
+        201: { data: CashCount }
+      errors:
+        409: "Already started, or a payment came in or was approved while counting"
+
+    - method: POST
+      path: /api/v1/cash-drawer/entries
+      description: "Money in or out, several lines on one document. The parts total goes in once a day; after that day's count a second one is accepted with a warning"
+      auth: "cash_drawer.edit"
+      request:
+        body: { date: string, lines: "{ category, description?, reference?, amount, transfer_amount? (parts_sales only) }[]", after_count?: "false = it was forgotten in that day's count" }
+      response:
+        201: { data: { doc_number: string, entries: "CashEntry[]" }, warnings?: "string[]" }
+      errors:
+        400: "Money in and money out on one document, or a line that is not complete"
+        409: "Not started yet, the day's count is approved, or the parts total is there already"
+
+    - method: POST
+      path: /api/v1/cash-drawer/entries/decide
+      description: "Approve or reject. The recorder may take back their own while it waits"
+      auth: "cash_drawer.approve_cash; one's own also needs cash_drawer.approve_own"
+      request:
+        body: { entries: "{ id, updated_at }[] — as the approver saw them", approved: boolean, reason?: "string — needed to reject someone else's" }
+      errors:
+        409: "Changed or decided meanwhile, or in an approved count"
+
+    - method: PATCH
+      path: /api/v1/cash-drawer/entries/:id
+      description: "The recorder corrects a line that waits or was rejected; it waits for approval again"
+      auth: "cash_drawer.edit"
+      request:
+        body: { category: string, description?: string, reference?: string, amount: number, transfer_amount?: number }
+
+    - method: GET
+      path: /api/v1/cash-drawer/counts
+      description: "The counts of a month, also those sent back"
+      auth: "cash_drawer.view"
+      query: { month?: "YYYY-MM — default this month" }
+
+    - method: GET
+      path: /api/v1/cash-drawer/counts/:id
+      description: "One count with its payments and entries"
+      auth: "cash_drawer.view"
+
+    - method: POST
+      path: /api/v1/cash-drawer/counts
+      description: "Count the drawer; waits for approval"
+      auth: "cash_drawer.edit"
+      request:
+        body: { date: string, counted: number, expected: "number — what the form showed", denominations?: object, notes?: "string — needed when counted differs from expected", payments: "{ id, verified, included }[]", left_out_reason?: "string — needed when an approved payment is not ticked" }
+      response:
+        201: { data: CashCount }
+      errors:
+        409: "The day is counted already, or the figures changed while counting"
+
+    - method: POST
+      path: /api/v1/cash-drawer/counts/:id/decide
+      description: "Approve the count with the entries that still wait in it, or send it back (newest count only; its recorder may too, while it waits)"
+      auth: "cash_drawer.approve_cash; one's own count also needs cash_drawer.approve_own"
+      request:
+        body: { approved: boolean, expected?: "number — with approved = true", entries?: "{ id, updated_at }[] — those still waiting", kept_payment_ids?: "payments rejected since, whose cash was in the drawer", reason?: "string — with approved = false" }
+      errors:
+        403: "One's own count or entries without cash_drawer.approve_own"
+        409: "The figures or an entry changed, or an earlier count still waits"
+
   # --- Notifications ---
   notifications:
     - method: POST

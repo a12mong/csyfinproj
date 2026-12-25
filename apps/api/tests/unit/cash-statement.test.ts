@@ -59,7 +59,7 @@ describe("isInDrawer", () => {
   /** Received with the payment form unless `over` says otherwise */
   const at = (createdAt: string, paymentDate: string, verified: boolean, counts = [evening], over = {}) =>
     isInDrawer(
-      { createdAt: new Date(createdAt), paymentDate: new Date(paymentDate), verified, batchId: "b", recordedBy: {}, ...over },
+      { createdAt: new Date(createdAt), paymentDate: new Date(paymentDate), verified, received: true, recordedBy: {}, ...over },
       counts
     );
 
@@ -85,13 +85,13 @@ describe("isInDrawer", () => {
     expect(at("2026-03-09T02:00:00Z", "2026-03-09", true).included).toBe(true);
   });
   it("waits for money a contract still owes, and ticks what a sale expects today", () => {
-    const owed = { batchId: null, recordedBy: null };
+    const owed = { received: false, recordedBy: null };
     expect(at("2026-03-11T02:00:00Z", "2025-01-08", false, [evening], owed)).toEqual({ included: false, backdated: false });
     expect(at("2026-03-11T02:00:00Z", "2025-01-08", true, [evening], owed)).toEqual({ included: true, backdated: false });
-    expect(at("2026-03-11T02:00:00Z", "2026-03-11", false, [evening], { batchId: null }).included).toBe(true);
+    expect(at("2026-03-11T02:00:00Z", "2026-03-11", false, [evening], { received: false }).included).toBe(true);
   });
   it("starts only with money staff say they received", () => {
     expect(at("2026-03-10T02:00:00Z", "2026-03-10", false, []).included).toBe(true);
-    expect(at("2026-03-10T02:00:00Z", "2026-03-10", false, [], { batchId: null }).included).toBe(false);
+    expect(at("2026-03-10T02:00:00Z", "2026-03-10", false, [], { received: false }).included).toBe(false);
   });
 });

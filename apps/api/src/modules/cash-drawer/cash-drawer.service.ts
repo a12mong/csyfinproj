@@ -203,7 +203,11 @@ async function openRound(db: Db, last: CashCount | null, date: Date) {
   return {
     payments: payments.map((row) => ({
       row,
-      ...isInDrawer(row, counts),
+      // The receive-payment form, or a cash sale: its price is taken on the spot
+      ...isInDrawer(
+        { ...row, received: row.batchId !== null || effectivePurpose(row, row.sale) === "motorcycle" },
+        counts
+      ),
     })),
     handedBack,
     entries,

@@ -129,20 +129,20 @@ export function isInDrawer(
     verified: boolean;
     createdAt: Date;
     paymentDate: Date;
-    /** Set when staff pressed "receive payment"; a sale also makes rows for money it expects */
-    batchId: string | null;
+    /** Staff say they took this money; a sale also makes rows for money it only expects */
+    received: boolean;
     recordedBy: unknown;
   },
   counts: CountMoment[]
 ): { included: boolean; backdated: boolean } {
   const [last] = counts;
   // At the start only money staff say they received can be part of the first amount
-  if (!last) return { backdated: false, included: payment.batchId !== null };
+  if (!last) return { backdated: false, included: payment.received };
 
   // Received, but entered after its day was counted: most likely its cash was in that count.
   // Judged by the counts at the time it was entered, so approving it later changes nothing
   const backdated =
-    payment.batchId !== null &&
+    payment.received &&
     counts.some((c) => c.countedAt < payment.createdAt && hadCashOf(c, payment.paymentDate));
   // A down payment still owed on an imported contract: nobody received it yet
   const stillOwed = !payment.verified && payment.recordedBy === null;
