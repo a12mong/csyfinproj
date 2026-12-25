@@ -89,6 +89,8 @@ export interface BillPayment
     "id" | "amount" | "paymentDate" | "paymentChannel" | "slipImageUrl" | "verified" | "rejectedAt" | "notes"
   > {
   purpose: PaymentPurpose;
+  /** Tax a finance company kept back from a commission; not in `amount` */
+  withheldTax: number | string | null;
   /** The same on every row made from one slip; null on old rows */
   batchId: string | null;
   /** Total of the rows of that slip, those not in this list included */
