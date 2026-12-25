@@ -76,7 +76,7 @@ const ENTITY_LABELS: Record<string, string> = {
   "late-fees": "ค่าปรับ",
   payments: "การรับชำระ",
   finance: "การเงิน",
-  "cash-drawer": "เงินในเก๊ะ",
+  "cash-drawer": "รายการเบ็ดเตล็ด",
   notifications: "การแจ้งเตือน",
   users: "ผู้ใช้งาน",
   roles: "บทบาท",

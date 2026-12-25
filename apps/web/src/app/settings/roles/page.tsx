@@ -32,7 +32,7 @@ const PAGE_LABELS: Record<string, string> = {
   contracts: "สัญญา",
   finance: "การเงิน",
   payments: "รับชำระ",
-  cash_drawer: "เงินในเก๊ะ",
+  cash_drawer: "รายการเบ็ดเตล็ด",
   settings: "ตั้งค่า",
 };
 

@@ -481,7 +481,7 @@ async function countFor(tx: Tx, date: Date, afterCount: boolean): Promise<string
   const start = await tx.cashCount.findFirst({ where: { isStart: true, status: ACTIVE } });
   if (!start) throw httpError(409, "ต้องตั้งยอดเงินเริ่มต้นในเก๊ะก่อน");
   if (date < start.businessDate) {
-    throw httpError(409, `ระบบเงินในเก๊ะเริ่มใช้วันที่ ${formatThaiDate(start.businessDate)} บันทึกก่อนวันนั้นไม่ได้`);
+    throw httpError(409, `หน้ารายการเบ็ดเตล็ดเริ่มใช้วันที่ ${formatThaiDate(start.businessDate)} บันทึกก่อนวันนั้นไม่ได้`);
   }
   const [count, next] = await tx.cashCount.findMany({
     where: { isStart: false, status: ACTIVE, businessDate: { gte: date } },
@@ -614,7 +614,7 @@ export async function decideEntries(input: DecideEntriesInput, user: DrawerUser)
     const ids = rows.map((r) => r.id);
 
     if (input.approved) {
-      if (!user.canApprove) throw httpError(403, "ไม่มีสิทธิ์อนุมัติเงินในเก๊ะ");
+      if (!user.canApprove) throw httpError(403, "ไม่มีสิทธิ์อนุมัติรายการเบ็ดเตล็ด");
       if (mine.length > 0 && !user.approvesOwn) throw httpError(403, NOT_OWN);
       if (rows.some((r) => r.status !== "pending")) throw httpError(409, "มีรายการที่อนุมัติหรือปฏิเสธไปแล้ว กรุณารีเฟรช");
       if (!sameRows(rows, input.entries)) throw httpError(409, ROW_CHANGED);
@@ -769,7 +769,7 @@ async function approveCount(
   input: Extract<DecideCountInput, { approved: true }>,
   user: DrawerUser
 ) {
-  if (!user.canApprove) throw httpError(403, "ไม่มีสิทธิ์อนุมัติเงินในเก๊ะ");
+  if (!user.canApprove) throw httpError(403, "ไม่มีสิทธิ์อนุมัติรายการเบ็ดเตล็ด");
   if (count.status === "approved") throw httpError(409, "ยอดนับนี้อนุมัติแล้ว กรุณารีเฟรช");
   if (count.countedByUserId === user.id && !user.approvesOwn) {
     throw httpError(403, "คุณเป็นผู้นับเงินรอบนี้ ต้องให้ผู้อื่นที่มีสิทธิ์เป็นผู้อนุมัติ");
