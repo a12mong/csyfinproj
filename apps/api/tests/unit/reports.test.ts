@@ -60,11 +60,30 @@ describe("splitIntoPages", () => {
     expect(second![0]).toEqual(group("A (ต่อ)"));
   });
 
-  it("gives the summary a page of its own when the last one is full", () => {
+  it("never starts a page with a total", () => {
+    const total: Row = { kind: "total", label: "รวม", cells: ["1"] };
+    for (let n = 30; n < 60; n++) {
+      const rows = [...lines(n), total, total];
+      const pages = splitIntoPages(sheet(rows));
+      expect(pages.flat()).toEqual(rows);
+      for (const page of pages) expect(page[0]!.kind).toBe("line");
+    }
+  });
+
+  it("takes the last line along when the summary needs another page", () => {
     const summary = Array.from({ length: 8 }, (_, i) => ({ label: `ยอด ${i}`, value: "1" }));
+    const totals: Row[] = [
+      { kind: "total", label: "รวม", cells: ["1"] },
+      { kind: "total", label: "ขาย", cells: ["1"] },
+    ];
     const full = splitIntoPages(sheet(lines(200)))[0]!.length;
-    expect(splitIntoPages(sheet(lines(full)))).toHaveLength(1);
-    expect(splitIntoPages(sheet(lines(full), { summary }))).toEqual([lines(full), []]);
+    const rows = [...lines(full - 2), ...totals];
+    expect(splitIntoPages(sheet(rows))).toHaveLength(1);
+    expect(splitIntoPages(sheet(rows, { summary }))).toEqual([rows.slice(0, -3), rows.slice(-3)]);
+
+    const group: Row = { kind: "group", text: "A" };
+    const [, last] = splitIntoPages(sheet([group, ...lines(full - 2), totals[0]!], { summary }));
+    expect(last).toEqual([{ kind: "group", text: "A (ต่อ)" }, line(full - 2), totals[0]]);
   });
 });
 
@@ -73,6 +92,21 @@ describe("reportsHtml", () => {
     const html = print([report([sheet(lines(80))]), report([sheet(lines(1))])]);
     expect(html.match(/หน้า \d+\/\d+/g)).toEqual(["หน้า 1/2", "หน้า 2/2", "หน้า 1/1"]);
     expect(html.match(/ยังมีหน้าต่อไป/g)).toHaveLength(1);
+  });
+
+  it("gives a column of figures the width its longest total needs", () => {
+    const widths = (amount: string) => {
+      const columns = [
+        { label: "รายการ", width: 150 },
+        { label: "ยอด", width: 10, align: "right" as const },
+      ];
+      const html = print([report([sheet([{ kind: "total", label: "รวม", cells: [amount] }], { columns })])]);
+      return [...html.matchAll(/<col style="width:([\d.]+)%">/g)].map((m) => Number(m[1]));
+    };
+    const [narrow, wide] = [widths("1.00"), widths("12,757,900.00")];
+    expect(wide[1]! / 100 * 190).toBeGreaterThan(20);
+    expect(wide[1]).toBeGreaterThan(narrow[1]!);
+    expect(Math.round(wide[0]! + wide[1]!)).toBe(100);
   });
 
   it("escapes names and shows checks on screen only", () => {

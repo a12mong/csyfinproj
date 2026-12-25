@@ -37,21 +37,54 @@ function textWidth(text: string): number {
   return ems * EM;
 }
 
+/** A column may be exactly as wide as its text: rounding must not make that two lines. */
 const linesIn = (text: string, width: number) =>
-  Math.max(1, Math.ceil(textWidth(text) / Math.max(1, width - CELL_PADDING.x * 2)));
+  Math.max(1, Math.ceil(textWidth(text) / Math.max(1, width - CELL_PADDING.x * 2) - 0.001));
 
 const heightOf = (lines: number) => lines * LINE + CELL_PADDING.y * 2;
 
-/** Width of each column in millimetres. */
-function columnWidths({ columns, orientation }: Sheet): number[] {
-  const shares = columns.reduce((sum, c) => sum + c.width, 0);
-  return columns.map((c) => (c.width / shares) * PAPER[orientation].width);
+const total = (numbers: number[]) => numbers.reduce((sum, n) => sum + n, 0);
+
+/** Totals are bold, so wider than the figures above them */
+const BOLD = 1.1;
+
+/** Longest a single word may make its column; anything longer is broken */
+const WORD_LIMIT = 45;
+
+/** Width of the longest figure, date or number in the text. Thai has no spaces and may break anywhere. */
+const longestWord = (text: string) =>
+  Math.max(0, ...text.split(/\s+/).map((word) => (/[\u0e00-\u0e7f]/.test(word) ? 0 : textWidth(word))));
+
+/** Width of each column in millimetres, as given, but wide enough to keep figures and frame numbers on one line. */
+function columnWidths({ columns, orientation, rows }: Sheet): number[] {
+  const needed = columns.map(() => 0);
+  for (const row of rows) {
+    if (row.kind === "group") continue;
+    const first = columns.length - row.cells.length;
+    row.cells.forEach((text, i) => {
+      const width = longestWord(text) * (row.kind === "total" ? BOLD : 1);
+      needed[first + i] = Math.max(needed[first + i]!, Math.min(width, WORD_LIMIT) + CELL_PADDING.x * 2);
+    });
+  }
+  const paper = PAPER[orientation].width;
+  if (total(needed) > paper) return needed.map((width) => (width / total(needed)) * paper);
+
+  // What a wide column takes comes off the others, in proportion
+  const fixed = columns.map(() => false);
+  for (;;) {
+    const room = paper - total(needed.filter((_, i) => fixed[i]));
+    const shares = total(columns.filter((_, i) => !fixed[i]).map((c) => c.width));
+    const widths = columns.map((c, i) => (fixed[i] ? needed[i]! : (c.width / shares) * room));
+    const short = widths.findIndex((width, i) => !fixed[i] && width < needed[i]!);
+    if (short < 0) return widths;
+    fixed[short] = true;
+  }
 }
 
 function rowHeight(row: Row, widths: number[]): number {
   if (row.kind === "line") return heightOf(Math.max(...row.cells.map((text, i) => linesIn(text, widths[i]!))));
   if (row.kind === "group") return heightOf(1);
-  const labelWidth = widths.slice(0, widths.length - row.cells.length).reduce((a, b) => a + b, 0);
+  const labelWidth = total(widths.slice(0, widths.length - row.cells.length));
   return heightOf(linesIn(row.label, labelWidth));
 }
 
@@ -70,6 +103,18 @@ const closingHeight = ({ summary = [], footnotes = [] }: Sheet) =>
 
 // ─── Pages ────────────────────────────────────────────────────────────────────
 
+const continued = (text: string): Row => ({ kind: "group", text: `${text.replace(/ \(ต่อ\)$/, "")} (ต่อ)` });
+
+/** Takes the last line and the totals below it off a page: totals and summaries never stand alone on the next. */
+function takeLastLine(page: Row[]): Row[] {
+  let from = page.map((row) => row.kind).lastIndexOf("line");
+  if (page[from - 1]?.kind === "group") from -= 1;
+  if (from <= 0) return [];
+  const taken = page.splice(from);
+  const above = page.filter((row) => row.kind !== "line").at(-1);
+  return taken[0]!.kind === "line" && above?.kind === "group" ? [continued(above.text), ...taken] : taken;
+}
+
 /** The sheet's rows, page by page. The last page also has room for the summary and footnotes. */
 export function splitIntoPages(sheet: Sheet): Row[][] {
   const widths = columnWidths(sheet);
@@ -78,11 +123,12 @@ export function splitIntoPages(sheet: Sheet): Row[][] {
   let used = 0;
   let group: Row | null = null;
 
-  const newPage = () => {
+  const newPage = (next?: Row) => {
     // The lines of a group that goes on need its heading again
-    const heading: Row[] = group?.kind === "group" ? [{ kind: "group", text: `${group.text} (ต่อ)` }] : [];
-    pages.push(heading);
-    used = heading.length * heightOf(1);
+    const heading = group?.kind === "group" ? [continued(group.text)] : [];
+    const rows = next?.kind === "line" || next?.kind === "group" ? heading : takeLastLine(pages.at(-1)!);
+    pages.push(rows);
+    used = total(rows.map((row) => rowHeight(row, widths)));
   };
 
   sheet.rows.forEach((row, i) => {
@@ -91,13 +137,13 @@ export function splitIntoPages(sheet: Sheet): Row[][] {
     // A group's heading never stands alone at the foot of a page
     const needed = row.kind === "group" && next ? height + rowHeight(next, widths) : height;
     if (row.kind === "group") group = null;
-    if (used + needed > room && pages.at(-1)!.length > 0) newPage();
+    if (used + needed > room && pages.at(-1)!.length > 0) newPage(row);
     if (row.kind === "group") group = row;
     pages.at(-1)!.push(row);
     used += height;
     if (row.kind === "total") group = null;
   });
-  if (used + closingHeight(sheet) > room) pages.push([]);
+  if (used + closingHeight(sheet) > room) newPage();
   return pages;
 }
 
@@ -187,6 +233,7 @@ thead { border-top: 0.3mm solid #000; border-bottom: 0.3mm solid #000; }
 tbody { border-bottom: 0.3mm solid #000; }
 tr { break-inside: avoid; }
 .right { text-align: right; }
+td.right { white-space: nowrap; }
 .center { text-align: center; }
 .group td { font-weight: bold; }
 .total td { font-weight: bold; border-top: 0.2mm solid #000; }

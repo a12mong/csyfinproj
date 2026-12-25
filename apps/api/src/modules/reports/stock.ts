@@ -275,8 +275,8 @@ function bikesOnHand(bikes: StockBike[], { period, buddhist, seesCost }: ReportC
       columns: visible([
         { label: "ลำดับ", width: 11, align: "right" },
         { label: "วันที่รับเข้า", width: 19 },
-        { label: "ใบกำกับภาษีซื้อ", width: 23 },
-        { label: "รถรุ่น", width: 20 },
+        { label: "ใบกำกับภาษีซื้อ", width: 27 },
+        { label: "รถรุ่น", width: 18 },
         { label: "สีรถ", width: 21 },
         { label: "เลขเครื่อง", width: 27 },
         { label: "เลขตัวถัง", width: 35 },
