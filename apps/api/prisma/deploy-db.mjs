@@ -64,15 +64,15 @@ async function readState(db) {
   return { appTables, applied };
 }
 
-/** Run the UPDATE statements of the given migrations, in order. */
+/** Run the UPDATE and INSERT IGNORE statements of the given migrations, in order. */
 async function runBackfills(names) {
   const db = new PrismaClient();
   try {
     for (const name of names) {
       const sql = readFileSync(join(migrationsDir, name, "migration.sql"), "utf8").replace(/^\s*--.*$/gm, "");
-      const updates = sql.split(/;\s*(?:\n|$)/).map((s) => s.trim()).filter((s) => /^UPDATE\s/i.test(s));
-      for (const statement of updates) await db.$executeRawUnsafe(statement);
-      if (updates.length > 0) console.log(`Back-filled data of ${name} (${updates.length} statements).`);
+      const backfills = sql.split(/;\s*(?:\n|$)/).map((s) => s.trim()).filter((s) => /^(?:UPDATE|INSERT\s+IGNORE)\s/i.test(s));
+      for (const statement of backfills) await db.$executeRawUnsafe(statement);
+      if (backfills.length > 0) console.log(`Back-filled data of ${name} (${backfills.length} statements).`);
     }
   } finally {
     await db.$disconnect();
@@ -107,7 +107,8 @@ async function main() {
     );
     prisma(["db", "push", "--skip-generate", ...(acceptDataLoss ? ["--accept-data-loss"] : [])]);
     // db push only creates structure. The data back-fills in the migrations
-    // (UPDATE statements that touch only rows not filled yet) still have to run.
+    // (UPDATE statements that touch only rows not filled yet, INSERT IGNORE ones
+    // that add only rows not there yet) still have to run.
     await runBackfills(missing);
     // The baseline goes last: it marks the switch as done, so a run that was
     // interrupted before it starts over in full.

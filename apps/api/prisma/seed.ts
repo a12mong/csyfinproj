@@ -86,6 +86,7 @@ const PAGES: PermissionPage[] = [
   "contracts",
   "finance",
   "payments",
+  "cash_drawer",
   "settings",
 ];
 
@@ -163,6 +164,8 @@ async function main() {
   staffPerms["contracts.import"] = false;
   staffPerms["finance.send_reminder"] = true;
   staffPerms["payments.approve_payment"] = true;
+  staffPerms["cash_drawer.approve_cash"] = false;
+  staffPerms["cash_drawer.approve_own"] = false;
 
   const viewerPerms: Record<string, boolean> = {};
   for (const p of PAGES) {
@@ -177,6 +180,8 @@ async function main() {
   viewerPerms["contracts.import"] = false;
   viewerPerms["finance.send_reminder"] = false;
   viewerPerms["payments.approve_payment"] = false;
+  viewerPerms["cash_drawer.approve_cash"] = false;
+  viewerPerms["cash_drawer.approve_own"] = false;
 
   // Manager สืบทอดจาก Staff แต่เห็นราคาทุน + ข้อมูลส่วนบุคคลเต็ม และแก้ตารางค่างวดได้
   const managerPerms: Record<string, boolean> = {
@@ -184,6 +189,7 @@ async function main() {
     "inventory.view_cost_price": true,
     "customers.view_pii": true,
     "contracts.edit_schedule": true,
+    "cash_drawer.approve_cash": true,
   };
 
   await setRolePermissions(staffRole.id, staffPerms);
