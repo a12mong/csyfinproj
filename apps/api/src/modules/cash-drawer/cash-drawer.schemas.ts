@@ -13,7 +13,6 @@ const money = z
 
 const text = (max: number) => z.string().trim().max(max, `ข้อความยาวเกิน ${max} ตัวอักษร`).optional();
 const drawerDay = businessDate({ maxFutureDays: 0, maxPastDays: 365 });
-const paymentIds = z.array(z.string().uuid()).max(5000);
 
 // ─── Money in and out ─────────────────────────────────────────────────────────
 
@@ -57,15 +56,14 @@ export const createEntriesSchema = z
   });
 export type CreateEntriesInput = z.output<typeof createEntriesSchema>;
 
-export const decideEntriesSchema = z
-  .object({
-    ids: z.array(z.string().uuid()).min(1).max(200),
-    approved: z.boolean(),
-    // What the approver saw the rows add up to: an amount changed meanwhile is not approved unseen
-    total: money.optional(),
-    reason: text(500),
-  })
-  .refine((d) => !d.approved || d.total !== undefined, { message: INVALID_AMOUNT, path: ["total"] });
+/** Rows as the approver saw them: one that was changed meanwhile is not approved unseen */
+const seenEntries = z.array(z.object({ id: z.string().uuid(), updated_at: z.string().datetime() })).max(500);
+
+export const decideEntriesSchema = z.object({
+  entries: seenEntries.min(1),
+  approved: z.boolean(),
+  reason: text(500),
+});
 export type DecideEntriesInput = z.output<typeof decideEntriesSchema>;
 
 // ─── Counting ─────────────────────────────────────────────────────────────────
@@ -91,10 +89,11 @@ const countedFields = {
     .record(z.enum(Object.keys(DENOMINATIONS) as [keyof typeof DENOMINATIONS]), z.number().int().min(0).max(100_000))
     .nullish(),
   notes: text(500),
-  // Every payment the form listed is in one of the two: a new one that came in
-  // while counting is noticed instead of being left out
-  included_payment_ids: paymentIds,
-  left_out_payment_ids: paymentIds,
+  // Every payment the form listed, and whether staff ticked it. One that came in or
+  // was approved while counting is noticed instead of being left out
+  payments: z
+    .array(z.object({ id: z.string().uuid(), verified: z.boolean(), included: z.boolean() }))
+    .max(5000),
 };
 
 function checkPieces(d: { counted: number; denominations?: Partial<Record<keyof typeof DENOMINATIONS, number>> | null }) {
@@ -107,7 +106,13 @@ function checkPieces(d: { counted: number; denominations?: Partial<Record<keyof 
 }
 const PIECES_WRONG = { message: "จำนวนธนบัตรและเหรียญรวมแล้วไม่เท่ากับยอดที่นับได้", path: ["counted"] };
 
-export const startSchema = z.object(countedFields).refine(checkPieces, PIECES_WRONG);
+export const startSchema = z
+  .object({
+    ...countedFields,
+    // Customers' cash approved so far, as the form got it: more of it means more cash than was counted
+    approved_before: z.string().max(60),
+  })
+  .refine(checkPieces, PIECES_WRONG);
 export type StartInput = z.output<typeof startSchema>;
 
 export const submitCountSchema = z
@@ -126,8 +131,11 @@ export const decideCountSchema = z.discriminatedUnion("approved", [
   z.object({
     approved: z.literal(true),
     expected: z.number(),
-    // Approve what is still pending in this count too
-    approve_entries: z.boolean().default(false),
+    // The rows still pending in this count, which are approved with it
+    entries: seenEntries.default([]),
+    // Payments rejected since the count whose cash was in the drawer when it was
+    // counted. They stay in it, and leave the drawer in the next one
+    kept_payment_ids: z.array(z.string().uuid()).max(500).default([]),
   }),
   z.object({
     approved: z.literal(false),

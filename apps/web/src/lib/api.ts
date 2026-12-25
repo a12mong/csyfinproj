@@ -63,6 +63,10 @@ const FIELD_LABELS: Record<string, string> = {
   expected_count: "จำนวนคันบนใบส่งของ",
   vat_rate: "อัตรา VAT",
   notes: "หมายเหตุ",
+  lines: "รายการ",
+  counted: "ยอดที่นับได้",
+  reason: "เหตุผล",
+  date: "วันที่",
 };
 
 const isThai = (text: string) => /[ก-๙]/.test(text);

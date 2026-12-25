@@ -49,7 +49,10 @@ function ensureLockRow(): Promise<unknown> {
 }
 
 /** Run a change while no other change of the drawer runs. Reads in it are current. */
-async function changeDrawer<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
+async function changeDrawer<T>(
+  run: (tx: Tx) => Promise<T>,
+  options: { isolationLevel?: Prisma.TransactionIsolationLevel } = {}
+): Promise<T> {
   await ensureLockRow();
   return retryOnDeadlock(() =>
     prisma.$transaction(
@@ -62,7 +65,7 @@ async function changeDrawer<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
         }
         return run(tx);
       },
-      { maxWait: 10_000, timeout: 60_000 }
+      { maxWait: 10_000, timeout: 60_000, ...options }
     )
   );
 }
@@ -80,6 +83,7 @@ const paymentFields = {
   isLateFee: true,
   addonId: true,
   installmentId: true,
+  batchId: true,
   recordedBy: person,
   addon: { select: { name: true } },
   contract: { select: { contractNumber: true, customer: { select: { name: true } } } },
@@ -146,14 +150,35 @@ const UNCOUNTED = {
 
 const ACTIVE = { in: ["submitted", "approved"] } satisfies Prisma.EnumCashCountStatusFilter;
 /** Newest first. A count on the start day comes after the start. */
-const NEWEST = [{ businessDate: "desc" }, { isStart: "asc" }] satisfies Prisma.CashCountOrderByWithRelationInput[];
+const NEWEST = [
+  { businessDate: "desc" },
+  { isStart: "asc" },
+  { createdAt: "desc" },
+] satisfies Prisma.CashCountOrderByWithRelationInput[];
 
 const lastCount = (db: Db) => db.cashCount.findFirst({ where: { status: ACTIVE }, orderBy: NEWEST });
+
+/** Changes whenever more of the customers' cash is approved. The start takes all of it as counted. */
+async function approvedMark(db: Db): Promise<string> {
+  const { _count, _sum } = await db.payment.aggregate({
+    where: { ...UNCOUNTED, verified: true },
+    _count: true,
+    _sum: { amount: true },
+  });
+  return `${_count}:${Number(_sum.amount ?? 0)}`;
+}
 
 const entryPeople = { recordedBy: person, decidedBy: person } as const;
 type EntryRow = Prisma.CashEntryGetPayload<{ include: typeof entryPeople }>;
 
 async function openRound(db: Db, last: CashCount | null, date: Date) {
+  // Payments can be entered for up to a year back
+  const counts = await db.cashCount.findMany({
+    where: { status: ACTIVE },
+    select: { businessDate: true, countedAt: true },
+    orderBy: NEWEST,
+    take: 400,
+  });
   const payments = await db.payment.findMany({
     where: { ...UNCOUNTED, paymentDate: { lte: date }, ...(!last && { verified: false }) },
     select: paymentFields,
@@ -178,7 +203,11 @@ async function openRound(db: Db, last: CashCount | null, date: Date) {
   return {
     payments: payments.map((row) => ({
       row,
-      ...(last ? isInDrawer(row, last) : { included: true, backdated: false }),
+      // The receive-payment form, or a cash sale: its price is taken on the spot
+      ...isInDrawer(
+        { ...row, received: row.batchId !== null || effectivePurpose(row, row.sale) === "motorcycle" },
+        counts
+      ),
     })),
     handedBack,
     entries,
@@ -190,8 +219,6 @@ const movement = (p: PaymentRow) => ({
   amount: p.amount,
   verified: p.verified,
 });
-
-const nameList = (rows: Array<{ id: string }>) => rows.map((r) => r.id).sort().join();
 
 // ─── A count and its figures ──────────────────────────────────────────────────
 
@@ -205,15 +232,18 @@ type FullCount = Prisma.CashCountGetPayload<{ include: typeof countRelations }>;
 
 /**
  * Until a count is approved, a payment or entry rejected meanwhile stops counting
- * in it. Approval turns those payments into left_out, so later on every
- * `received` item counts.
+ * in it, except the payments the manager says were in the drawer (`kept`).
+ * Approval turns the others into left_out, so later on every `received` item counts.
  */
-const countsIn = (count: { status: string }, item: { kind: string; payment: { rejectedAt: Date | null } }) =>
-  item.kind === "received" && (count.status !== "submitted" || !item.payment.rejectedAt);
+const countsIn = (
+  count: { status: string },
+  item: { kind: string; paymentId: string; payment: { rejectedAt: Date | null } },
+  kept: ReadonlySet<string> = new Set()
+) => item.kind === "received" && (count.status !== "submitted" || !item.payment.rejectedAt || kept.has(item.paymentId));
 
-function statementOf(count: FullCount): Statement {
+function statementOf(count: FullCount, kept?: ReadonlySet<string>): Statement {
   return buildStatement(count.openingAmount, {
-    received: count.items.filter((i) => countsIn(count, i)).map((i) => movement(i.payment)),
+    received: count.items.filter((i) => countsIn(count, i, kept)).map((i) => movement(i.payment)),
     handedBack: count.items.filter((i) => i.kind === "returned"),
     entries: count.entries,
   });
@@ -237,12 +267,13 @@ function describeEntry(e: EntryRow) {
     recorded_by: e.recordedBy,
     decided_by: e.decidedBy,
     created_at: e.createdAt,
+    updated_at: e.updatedAt,
   };
 }
 
 function describeCount(count: FullCount) {
-  const statement = count.isStart ? null : statementOf(count);
-  const expected = statement?.expected ?? Number(count.expectedAmount);
+  const live = count.status === "submitted" ? statementOf(count) : null;
+  const expected = live?.expected ?? Number(count.expectedAmount);
   const counted = Number(count.countedAmount);
   return {
     id: count.id,
@@ -250,8 +281,8 @@ function describeCount(count: FullCount) {
     is_start: count.isStart,
     status: count.status,
     opening: Number(count.openingAmount),
-    total_in: statement?.total_in ?? 0,
-    total_out: statement?.total_out ?? 0,
+    total_in: live?.total_in ?? Number(count.totalIn),
+    total_out: live?.total_out ?? Number(count.totalOut),
     expected,
     counted,
     /** Above 0 = more cash than expected */
@@ -271,7 +302,8 @@ function describeCount(count: FullCount) {
 function detailOf(count: FullCount) {
   return {
     ...describeCount(count),
-    statement: count.isStart ? null : statementOf(count),
+    // The rows of a returned count went back to the open round
+    statement: count.isStart || count.status === "returned" ? null : statementOf(count),
     entries: count.entries.map(describeEntry),
     // The start leaves out every payment approved before it, with amount 0: not worth listing
     payments: count.items
@@ -301,8 +333,9 @@ export async function getDrawer(dateInput?: string) {
   const last = await lastCount(prisma);
   const today = todayInBangkok();
   const date = dateInput ? dayOf(dateInput) : today;
-  const [round, waiting, returned] = await Promise.all([
+  const [round, mark, waiting, returned] = await Promise.all([
     openRound(prisma, last, date),
+    last ? null : approvedMark(prisma),
     prisma.cashCount.findMany({ where: { status: "submitted" }, include: countRelations, orderBy: { businessDate: "asc" } }),
     // Only while nobody has counted again
     prisma.cashCount.findFirst({
@@ -316,6 +349,7 @@ export async function getDrawer(dateInput?: string) {
     data: {
       today: iso(today),
       started: last !== null,
+      approved_before: mark,
       categories: CASH_CATEGORIES.map(({ key, label, direction, needsDescription = false, transferOnly = false }) => ({
         key,
         label,
@@ -466,21 +500,29 @@ async function countFor(tx: Tx, date: Date, afterCount: boolean): Promise<string
   return target?.id ?? null;
 }
 
-/** The parts total is one figure a day. */
-async function checkOnePartsTotal(tx: Tx, date: Date, lines: EntryLine[]) {
+/**
+ * The parts total is one figure a day. Once that day's drawer was counted, parts
+ * sold after it can come as a second one; the answer then is a warning, as it may
+ * also be the same figure typed twice.
+ */
+async function checkOnePartsTotal(tx: Tx, date: Date, lines: EntryLine[], countId: string | null): Promise<string[]> {
   const parts = lines.filter((l) => l.category === PARTS_SALES).length;
-  if (parts === 0) return;
-  const existing = await tx.cashEntry.findFirst({
+  if (parts === 0) return [];
+  const day = `ยอดขายอะไหล่ของวันที่ ${formatThaiDate(date)}`;
+  if (parts > 1) throw httpError(409, `${day} บันทึกได้รายการเดียว`);
+  const existing = await tx.cashEntry.findMany({
     where: { category: PARTS_SALES, businessDate: date, status: { not: "rejected" } },
   });
-  if (existing || parts > 1) {
+  const same = existing.find((e) => e.countId === countId);
+  if (same) {
     throw httpError(
       409,
-      `ยอดขายอะไหล่ของวันที่ ${formatThaiDate(date)} ${
-        existing ? `บันทึกแล้วในเอกสาร ${existing.docNumber} ให้แก้ไขรายการเดิม` : "บันทึกได้รายการเดียว"
+      `${day} บันทึกแล้วในเอกสาร ${same.docNumber} ${
+        same.status === "approved" ? "ให้ผู้จัดการปฏิเสธก่อน แล้วแก้ไขรายการเดิม" : "ให้แก้ไขรายการเดิม"
       }`
     );
   }
+  return existing.map((e) => `${day} มีอยู่แล้วในเอกสาร ${e.docNumber} รายการใหม่นี้นับเป็นยอดเพิ่ม ถ้าเป็นยอดเดียวกันให้กดยกเลิก`);
 }
 
 /** Buddhist year and month, R = received or P = paid, and a running number: 6912P-0001 */
@@ -506,7 +548,7 @@ export async function createEntries(input: CreateEntriesInput, userId: string) {
   const { direction } = categoryOf(input.lines[0]!.category)!;
   return changeDrawer(async (tx) => {
     const countId = await countFor(tx, date, input.after_count);
-    await checkOnePartsTotal(tx, date, input.lines);
+    const warnings = await checkOnePartsTotal(tx, date, input.lines, countId);
     const docNumber = await nextDocNumber(tx, date, direction === "cash_in" ? "R" : "P");
     await tx.cashEntry.createMany({
       data: input.lines.map((line, i) => ({
@@ -520,7 +562,7 @@ export async function createEntries(input: CreateEntriesInput, userId: string) {
       })),
     });
     const rows = await tx.cashEntry.findMany({ where: { docNumber }, include: entryPeople, orderBy: { lineNumber: "asc" } });
-    return { data: { doc_number: docNumber, entries: rows.map(describeEntry) } };
+    return { data: { doc_number: docNumber, entries: rows.map(describeEntry) }, ...(warnings.length > 0 && { warnings }) };
   });
 }
 
@@ -544,7 +586,7 @@ export async function updateEntry(id: string, line: EntryLine, userId: string) {
       throw httpError(400, "เปลี่ยนเงินเข้าเป็นเงินออก หรือเงินออกเป็นเงินเข้าไม่ได้ ให้ยกเลิกแล้วบันทึกใหม่");
     }
     if (line.category !== entry!.category || entry!.status === "rejected") {
-      await checkOnePartsTotal(tx, entry!.businessDate, [line]);
+      await checkOnePartsTotal(tx, entry!.businessDate, [line], entry!.countId);
     }
     const updated = await tx.cashEntry.update({
       where: { id },
@@ -556,10 +598,17 @@ export async function updateEntry(id: string, line: EntryLine, userId: string) {
 }
 
 const NOT_OWN = "คุณเป็นผู้บันทึกรายการนี้ ต้องให้ผู้อื่นที่มีสิทธิ์เป็นผู้อนุมัติ";
+const ROW_CHANGED = "มีรายการถูกแก้ไขระหว่างที่เปิดดู กรุณาตรวจอีกครั้ง";
+
+/** Whether these are exactly the rows the approver had on screen, unchanged since. */
+function sameRows(rows: CashEntry[], seen: Array<{ id: string; updated_at: string }>): boolean {
+  const versions = new Map(seen.map((e) => [e.id, new Date(e.updated_at).getTime()]));
+  return rows.length === versions.size && rows.every((r) => versions.get(r.id) === r.updatedAt.getTime());
+}
 
 export async function decideEntries(input: DecideEntriesInput, user: DrawerUser) {
   return changeDrawer(async (tx) => {
-    const rows = await changeableEntries(tx, input.ids);
+    const rows = await changeableEntries(tx, input.entries.map((e) => e.id));
     const mine = rows.filter((r) => r.recordedByUserId === user.id);
     const decided = { decidedByUserId: user.id, decidedAt: new Date() };
     const ids = rows.map((r) => r.id);
@@ -568,15 +617,13 @@ export async function decideEntries(input: DecideEntriesInput, user: DrawerUser)
       if (!user.canApprove) throw httpError(403, "ไม่มีสิทธิ์อนุมัติเงินในเก๊ะ");
       if (mine.length > 0 && !user.approvesOwn) throw httpError(403, NOT_OWN);
       if (rows.some((r) => r.status !== "pending")) throw httpError(409, "มีรายการที่อนุมัติหรือปฏิเสธไปแล้ว กรุณารีเฟรช");
-      if (satang(sumOf(rows, (r) => r.amount)) !== satang(input.total)) {
-        throw httpError(409, "ยอดของรายการถูกแก้ไขระหว่างที่เปิดดู กรุณาตรวจอีกครั้ง");
-      }
+      if (!sameRows(rows, input.entries)) throw httpError(409, ROW_CHANGED);
       await tx.cashEntry.updateMany({ where: { id: { in: ids } }, data: { ...decided, status: "approved" } });
     } else {
+      if (rows.some((r) => r.status === "rejected")) throw httpError(409, "รายการนี้ถูกปฏิเสธไปแล้ว กรุณารีเฟรช");
       // Taking back one's own row needs no right to approve, as long as nobody has approved it
       const ownPending = rows.every((r) => r.recordedByUserId === user.id && r.status === "pending");
       if (!user.canApprove && !ownPending) throw httpError(403, "ไม่มีสิทธิ์ปฏิเสธรายการนี้");
-      if (rows.some((r) => r.status === "rejected")) throw httpError(409, "รายการนี้ถูกปฏิเสธไปแล้ว กรุณารีเฟรช");
       if (!ownPending && (input.reason ?? "").length < 3) {
         throw httpError(400, "กรุณาระบุเหตุผลที่ปฏิเสธ (อย่างน้อย 3 ตัวอักษร)");
       }
@@ -595,27 +642,18 @@ const CHANGED = "มีรายการเปลี่ยนไประหว
 
 /** What the form listed must be what is there now; answers which payments were ticked. */
 function checkListed(
-  payments: Array<{ row: { id: string } }>,
-  input: { included_payment_ids: string[]; left_out_payment_ids: string[] }
+  payments: Array<{ row: { id: string; verified: boolean } }>,
+  listed: Array<{ id: string; verified: boolean; included: boolean }>
 ): Set<string> {
-  const listed = [...input.included_payment_ids, ...input.left_out_payment_ids].map((id) => ({ id }));
-  if (nameList(listed) !== nameList(payments.map((p) => p.row))) throw httpError(409, CHANGED);
-  return new Set(input.included_payment_ids);
+  const seen = new Map(listed.map((p) => [p.id, p.verified]));
+  if (seen.size !== payments.length || payments.some((p) => seen.get(p.row.id) !== p.row.verified)) {
+    throw httpError(409, CHANGED);
+  }
+  return new Set(listed.filter((p) => p.included).map((p) => p.id));
 }
 
 const itemsOf = (countId: string, kind: "received" | "left_out" | "returned", rows: PaymentRow[], note?: string) =>
   rows.map((p) => ({ id: randomUUID(), countId, paymentId: p.id, kind, amount: p.amount, note: note || null }));
-
-/** Write a new count, or write over the returned one of the same day. */
-async function saveCount(tx: Tx, data: Omit<Prisma.CashCountUncheckedCreateInput, "id"> & { businessDate: Date; isStart: boolean }) {
-  const { businessDate, isStart } = data;
-  const fresh = { ...data, decidedByUserId: null, decidedAt: null, decisionNote: null };
-  return tx.cashCount.upsert({
-    where: { businessDate_isStart: { businessDate, isStart } },
-    create: { ...fresh, ...data },
-    update: { ...fresh, ...data },
-  });
-}
 
 /** Put the first amount into the drawer. What came in before is part of it. */
 export async function startDrawer(input: StartInput, userId: string) {
@@ -623,21 +661,25 @@ export async function startDrawer(input: StartInput, userId: string) {
     if (await lastCount(tx)) throw httpError(409, "ตั้งยอดเงินเริ่มต้นไปแล้ว");
     const today = todayInBangkok();
     const { payments } = await openRound(tx, null, today);
-    const ticked = checkListed(payments, input);
+    const ticked = checkListed(payments, input.payments);
+    if ((await approvedMark(tx)) !== input.approved_before) {
+      throw httpError(409, "มีเงินสดจากลูกค้าเข้ามาระหว่างที่นับ กรุณานับอีกครั้งให้รวมเงินก้อนนั้น");
+    }
     const now = new Date();
-    const count = await saveCount(tx, {
-      businessDate: today,
-      isStart: true,
-      status: "approved",
-      openingAmount: 0,
-      expectedAmount: input.counted,
-      countedAmount: input.counted,
-      denominations: input.denominations ?? Prisma.DbNull,
-      notes: input.notes || null,
-      countedByUserId: userId,
-      countedAt: now,
-      decidedByUserId: userId,
-      decidedAt: now,
+    const count = await tx.cashCount.create({
+      data: {
+        businessDate: today,
+        isStart: true,
+        status: "approved",
+        expectedAmount: input.counted,
+        countedAmount: input.counted,
+        denominations: input.denominations ?? Prisma.DbNull,
+        notes: input.notes || null,
+        countedByUserId: userId,
+        countedAt: now,
+        decidedByUserId: userId,
+        decidedAt: now,
+      },
     });
     await tx.cashCountItem.createMany({
       data: itemsOf(count.id, "received", payments.map((p) => p.row).filter((p) => ticked.has(p.id))),
@@ -649,7 +691,8 @@ export async function startDrawer(input: StartInput, userId: string) {
       WHERE p.payment_channel = 'cash' AND p.verified = 1 AND p.rejected_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM cash_count_items i WHERE i.payment_id = p.id)`;
     return { data: describeCount(await requireCount(tx, count.id)) };
-  });
+    // Read committed: copying from payments would otherwise hold every row of it
+  }, { isolationLevel: "ReadCommitted" });
 }
 
 export async function submitCount(input: SubmitCountInput, userId: string) {
@@ -662,42 +705,45 @@ export async function submitCount(input: SubmitCountInput, userId: string) {
     }
 
     const round = await openRound(tx, last, date);
-    const ticked = checkListed(round.payments, input);
+    const ticked = checkListed(round.payments, input.payments);
     const received = round.payments.filter((p) => ticked.has(p.row.id)).map((p) => p.row);
-    const { expected } = buildStatement(last.countedAmount, {
+    const { expected, total_in, total_out } = buildStatement(last.countedAmount, {
       received: received.map(movement),
       handedBack: round.handedBack,
       entries: round.entries,
     });
     if (satang(expected) !== satang(input.expected)) throw httpError(409, CHANGED);
 
-    // An approved payment not in the drawer is settled here; one still waiting stays open
-    const leftOut = round.payments.filter((p) => !ticked.has(p.row.id) && p.row.verified);
-    if (leftOut.some((p) => p.included) && (input.left_out_reason ?? "").length < 3) {
+    // Not ticked: approved money that never came into the drawer, or money of a day
+    // already counted, is settled here. Any other waits: nobody has paid it yet
+    const leftOut = round.payments.filter((p) => !ticked.has(p.row.id) && (p.row.verified || p.backdated));
+    if (leftOut.some((p) => !p.backdated) && (input.left_out_reason ?? "").length < 3) {
       throw httpError(400, "กรุณาระบุเหตุผลที่เงินสดซึ่งอนุมัติแล้วไม่ได้อยู่ในเก๊ะ");
     }
     if (satang(input.counted) !== satang(expected) && (input.notes ?? "").length < 3) {
       throw httpError(400, "เงินขาดหรือเกิน กรุณาระบุเหตุผลในหมายเหตุ");
     }
 
-    const count = await saveCount(tx, {
-      businessDate: date,
-      isStart: false,
-      status: "submitted",
-      openingAmount: last.countedAmount,
-      expectedAmount: expected,
-      countedAmount: input.counted,
-      denominations: input.denominations ?? Prisma.DbNull,
-      notes: input.notes || null,
-      countedByUserId: userId,
-      countedAt: new Date(),
+    const count = await tx.cashCount.create({
+      data: {
+        businessDate: date,
+        openingAmount: last.countedAmount,
+        totalIn: total_in,
+        totalOut: total_out,
+        expectedAmount: expected,
+        countedAmount: input.counted,
+        denominations: input.denominations ?? Prisma.DbNull,
+        notes: input.notes || null,
+        countedByUserId: userId,
+        countedAt: new Date(),
+      },
     });
     await tx.cashCountItem.createMany({
       data: [
         ...itemsOf(count.id, "received", received),
         ...itemsOf(count.id, "returned", round.handedBack),
         ...leftOut.flatMap((p) =>
-          itemsOf(count.id, "left_out", [p.row], p.included ? input.left_out_reason : input.left_out_reason || "บันทึกย้อนหลัง")
+          itemsOf(count.id, "left_out", [p.row], p.backdated ? "บันทึกย้อนหลัง เงินถูกนับไปแล้วก่อนหน้านี้" : input.left_out_reason)
         ),
       ].sort((a, b) => a.paymentId.localeCompare(b.paymentId)),
     });
@@ -735,12 +781,14 @@ async function approveCount(
   if (earlier) throw httpError(409, `ต้องอนุมัติยอดของวันที่ ${formatThaiDate(earlier.businessDate)} ก่อน`);
 
   const pending = count.entries.filter((e) => e.status === "pending");
-  if (pending.length > 0 && !input.approve_entries) {
+  if (pending.length > 0 && input.entries.length === 0) {
     throw httpError(409, `ยังมีรายการเงินเข้าออกรออนุมัติ ${pending.length} รายการ`);
   }
+  if (!sameRows(pending, input.entries)) throw httpError(409, ROW_CHANGED);
   if (pending.some((e) => e.recordedByUserId === user.id) && !user.approvesOwn) throw httpError(403, NOT_OWN);
 
-  const { expected } = statementOf(count);
+  const kept = new Set(input.kept_payment_ids);
+  const { expected, total_in, total_out } = statementOf(count, kept);
   if (satang(expected) !== satang(input.expected)) {
     throw httpError(409, "ยอดที่ควรมีเปลี่ยนไประหว่างที่เปิดดู กรุณาตรวจอีกครั้ง");
   }
@@ -748,12 +796,15 @@ async function approveCount(
   const decided = { decidedByUserId: user.id, decidedAt: new Date() };
   await tx.cashEntry.updateMany({ where: { id: { in: pending.map((e) => e.id) } }, data: { ...decided, status: "approved" } });
   // Rejected since the count: they were not in the figures just approved, and must not come back later
-  const rejected = count.items.filter((i) => i.kind === "received" && i.payment.rejectedAt).map((i) => i.id);
+  const rejected = count.items.filter((i) => i.kind === "received" && !countsIn(count, i, kept)).map((i) => i.id);
   await tx.cashCountItem.updateMany({
     where: { id: { in: rejected } },
     data: { kind: "left_out", note: "ปฏิเสธการรับชำระก่อนอนุมัติยอดนับ" },
   });
-  await tx.cashCount.update({ where: { id: count.id }, data: { ...decided, status: "approved", expectedAmount: expected } });
+  await tx.cashCount.update({
+    where: { id: count.id },
+    data: { ...decided, status: "approved", totalIn: total_in, totalOut: total_out, expectedAmount: expected },
+  });
   return { data: describeCount(await requireCount(tx, count.id)) };
 }
 
@@ -763,15 +814,26 @@ async function returnCount(tx: Tx, count: FullCount, reason: string, user: Drawe
   if (!user.canApprove && !ownWaiting) throw httpError(403, "ไม่มีสิทธิ์ตีกลับยอดนับนี้");
   const last = await lastCount(tx);
   if (last?.id !== count.id) throw httpError(409, "มีการนับเงินหลังจากวันนี้แล้ว ต้องตีกลับยอดของวันที่ใหม่กว่าก่อน");
-  if (count.isStart && (await tx.cashEntry.count({ where: { status: { not: "rejected" } } })) > 0) {
-    throw httpError(409, "มีรายการเงินเข้าออกหลังตั้งยอดเริ่มต้นแล้ว ตั้งใหม่ไม่ได้");
+  // Money that moved since would vanish into a new start, with nothing to compare it to
+  const since = count.isStart ? await openRound(tx, count, todayInBangkok()) : null;
+  if (since && (since.payments.some((p) => p.included) || since.entries.some((e) => e.status !== "rejected"))) {
+    throw httpError(409, "มีเงินเข้าออกหลังตั้งยอดเริ่มต้นแล้ว ตั้งใหม่ไม่ได้ ให้นับเงินตามจริงและใส่เหตุผลแทน");
   }
 
+  const { total_in, total_out, expected } = describeCount(count);
   await tx.cashCountItem.deleteMany({ where: { countId: count.id } });
   await tx.cashEntry.updateMany({ where: { countId: count.id }, data: { countId: null } });
   await tx.cashCount.update({
     where: { id: count.id },
-    data: { status: "returned", decidedByUserId: user.id, decidedAt: new Date(), decisionNote: reason },
+    data: {
+      status: "returned",
+      totalIn: total_in,
+      totalOut: total_out,
+      expectedAmount: expected,
+      decidedByUserId: user.id,
+      decidedAt: new Date(),
+      decisionNote: reason,
+    },
   });
   return { data: describeCount(await requireCount(tx, count.id)) };
 }

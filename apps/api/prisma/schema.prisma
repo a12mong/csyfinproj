@@ -956,7 +956,8 @@ model AuditLog {
 
 /// One count of the drawer. It covers everything since the count before it, so a
 /// day without a count is simply part of the next one. The next count opens with
-/// what was counted here. A returned count takes no part in the figures.
+/// what was counted here. A returned count takes no part in the figures; it stays
+/// for the record, so a day can have several rows but only one that is not returned.
 model CashCount {
   id              String          @id @default(uuid()) @db.VarChar(36)
   businessDate    DateTime        @map("business_date") @db.Date
@@ -964,7 +965,10 @@ model CashCount {
   isStart         Boolean         @default(false) @map("is_start")
   status          CashCountStatus @default(submitted)
   openingAmount   Decimal         @default(0) @map("opening_amount") @db.Decimal(12, 2)
-  // What should be there. Worked out live until approval, fixed from then on
+  // Money in, money out and what should be there. Worked out live while the count
+  // waits, fixed once it is approved or returned
+  totalIn         Decimal         @default(0) @map("total_in") @db.Decimal(12, 2)
+  totalOut        Decimal         @default(0) @map("total_out") @db.Decimal(12, 2)
   expectedAmount  Decimal         @map("expected_amount") @db.Decimal(12, 2)
   countedAmount   Decimal         @map("counted_amount") @db.Decimal(12, 2)
   // Pieces per note or coin, e.g. {"1000": 12}; null = only the total was typed
@@ -984,7 +988,7 @@ model CashCount {
   entries   CashEntry[]
   items     CashCountItem[]
 
-  @@unique([businessDate, isStart])
+  @@index([businessDate])
   @@index([status])
   @@map("cash_counts")
 }

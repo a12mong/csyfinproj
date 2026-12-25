@@ -1,4 +1,5 @@
 import type { CashDirection } from "@prisma/client";
+import { todayInBangkok } from "../../lib/dates.js";
 import type { PaymentPurpose } from "../../lib/sale-receivables.js";
 import { satang } from "../finance/money.js";
 import { CASH_CATEGORIES, categoryOf } from "./categories.js";
@@ -108,15 +109,45 @@ export function buildStatement(
   };
 }
 
-/** Whether the count form ticks a cash payment as being in the drawer. Staff can change it. */
+export interface CountMoment {
+  /** The day that was counted, and when */
+  businessDate: Date;
+  countedAt: Date;
+}
+
+/** Whether a count already had the cash of that day: also the day itself, when it was counted the next morning. */
+const hadCashOf = (count: CountMoment, day: Date) =>
+  day < count.businessDate ||
+  (day.getTime() === count.businessDate.getTime() && todayInBangkok(count.countedAt) > count.businessDate);
+
+/**
+ * Whether a customer's cash is taken to be in the drawer until staff say otherwise.
+ * `counts` = those not returned, newest first; empty while the drawer is being started.
+ */
 export function isInDrawer(
-  payment: { verified: boolean; createdAt: Date; paymentDate: Date },
-  last: { businessDate: Date; countedAt: Date }
+  payment: {
+    verified: boolean;
+    createdAt: Date;
+    paymentDate: Date;
+    /** Staff say they took this money; a sale also makes rows for money it only expects */
+    received: boolean;
+    recordedBy: unknown;
+  },
+  counts: CountMoment[]
 ): { included: boolean; backdated: boolean } {
-  const isNew = payment.createdAt > last.countedAt;
-  // Entered now for a day before the last count: its cash was most likely in that count
-  const backdated = isNew && payment.paymentDate < last.businessDate;
-  // Listed at the last count, waiting for approval, and not ticked there: still not paid, until it is approved
-  const leftWaiting = !isNew && payment.paymentDate <= last.businessDate && !payment.verified;
-  return { backdated, included: !backdated && !leftWaiting };
+  const [last] = counts;
+  // At the start only money staff say they received can be part of the first amount
+  if (!last) return { backdated: false, included: payment.received };
+
+  // Received, but entered after its day was counted: most likely its cash was in that count.
+  // Judged by the counts at the time it was entered, so approving it later changes nothing
+  const backdated =
+    payment.received &&
+    counts.some((c) => c.countedAt < payment.createdAt && hadCashOf(c, payment.paymentDate));
+  // A down payment still owed on an imported contract: nobody received it yet
+  const stillOwed = !payment.verified && payment.recordedBy === null;
+  // Listed at the last count and not ticked there: still not paid, until it is approved
+  const leftWaiting =
+    !payment.verified && payment.createdAt <= last.countedAt && payment.paymentDate <= last.businessDate;
+  return { backdated, included: !backdated && !stillOwed && !leftWaiting };
 }
