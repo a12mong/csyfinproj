@@ -467,7 +467,13 @@ const INVOICE_TYPES = {
   addon: "addon",
 } as const satisfies Record<Exclude<PaymentPurpose, "late_fee">, string>;
 
-export async function verifyPayment(id: string, input: VerifyPaymentInput, userId: string) {
+/** Who decides on a payment, and whether they may approve what they recorded themselves. */
+export interface Approver {
+  id: string;
+  approvesOwn: boolean;
+}
+
+export async function verifyPayment(id: string, input: VerifyPaymentInput, { id: userId, approvesOwn }: Approver) {
   const withSales = { include: { contractSales: { include: { sale: true } } } } as const;
   const payment = await prisma.payment.findUnique({
     where: { id },
@@ -541,6 +547,11 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, userI
     // Already approved: don't issue a second tax invoice or receipt
     const { taxInvoices: _, ...row } = payment;
     return { data: row };
+  }
+
+  // Rejecting one's own entry stays possible: that is how a typing mistake is taken back
+  if (payment.recordedByUserId === userId && !approvesOwn) {
+    throw httpError(403, "คุณเป็นผู้บันทึกรายการนี้ ต้องให้ผู้อื่นที่มีสิทธิ์เป็นผู้อนุมัติ");
   }
 
   // Slips that arrive through LINE are saved with amount 0 — staff enter the

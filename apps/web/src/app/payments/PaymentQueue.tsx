@@ -32,10 +32,13 @@ const summaryOf = (p: PaymentRow, amount = toNum(p.amount)) =>
 
 export function PaymentQueue({
   canApprove,
+  ownEntriesOf,
   version,
   onChanged,
 }: {
   canApprove: boolean;
+  /** This user may not approve what they recorded themselves */
+  ownEntriesOf?: string;
   /** Raised when payments changed: load the list again */
   version: number;
   onChanged: () => void;
@@ -202,7 +205,15 @@ export function PaymentQueue({
                 <div className="h-3 bg-gray-50 rounded animate-pulse w-2/3" />
               </div>
             ))
-          : result.rows.map((p) => <PaymentCard key={p.id} payment={p} busy={busyId === p.id} {...actions} />)}
+          : result.rows.map((p) => (
+              <PaymentCard
+                key={p.id}
+                payment={p}
+                busy={busyId === p.id}
+                isOwnEntry={!!ownEntriesOf && p.recordedBy?.id === ownEntriesOf}
+                {...actions}
+              />
+            ))}
         {result && result.rows.length === 0 && !error && (
           <div className="px-5 py-12 text-center text-sm text-gray-400">
             {tab === "pending" ? "ไม่มีรายการรออนุมัติ" : "ไม่มีรายการรับชำระตามเงื่อนไข"}

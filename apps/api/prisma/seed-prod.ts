@@ -69,6 +69,7 @@ async function main() {
   staffPerms["contracts.import"] = false;
   staffPerms["finance.send_reminder"] = true;
   staffPerms["payments.approve_payment"] = true;
+  staffPerms["payments.approve_own"] = false;
   staffPerms["cash_drawer.approve_cash"] = false;
   staffPerms["cash_drawer.approve_own"] = false;
 
@@ -85,6 +86,7 @@ async function main() {
   viewerPerms["contracts.import"] = false;
   viewerPerms["finance.send_reminder"] = false;
   viewerPerms["payments.approve_payment"] = false;
+  viewerPerms["payments.approve_own"] = false;
   viewerPerms["cash_drawer.approve_cash"] = false;
   viewerPerms["cash_drawer.approve_own"] = false;
 

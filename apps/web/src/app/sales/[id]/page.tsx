@@ -145,6 +145,7 @@ export default function SaleDetailPage() {
   const financedLabel = isFinanceCompany ? "ยอดจัดไฟแนนซ์" : "ยอดผ่อนกับร้าน";
   const isCash = sale.paymentMethod === "cash";
   const isCancelled = sale.status === "cancelled";
+  const cashOwed = isCash && (sale.receivables ?? []).some((r) => r.purpose === "motorcycle" && r.approved < r.expected);
   const showCost = hasAction("inventory", "view_cost_price");
   const discount = toNum(sale.discountAmount);
 
@@ -215,12 +216,19 @@ export default function SaleDetailPage() {
 
         {/* Cash completed notice */}
         {isCash && !isCancelled && (
-          <div className="mb-6 flex items-center gap-2 rounded-lg bg-green-50 border border-green-200 px-4 py-3">
-            <span className="text-green-600">✓</span>
-            <p className="text-sm text-green-700">
-              รายการขายเงินสดนี้เสร็จสิ้นทันทีเมื่อสร้าง
-            </p>
-          </div>
+          cashOwed ? (
+            <div className="mb-6 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-800">
+              เงินค่ารถยังไม่ได้รับการอนุมัติ ระบบจะออกใบกำกับภาษีเมื่ออนุมัติที่{" "}
+              <Link href="/payments" className="font-semibold underline">
+                หน้ารับชำระ
+              </Link>
+            </div>
+          ) : (
+            <div className="mb-6 flex items-center gap-2 rounded-lg bg-green-50 border border-green-200 px-4 py-3">
+              <span className="text-green-600">✓</span>
+              <p className="text-sm text-green-700">รายการขายเงินสดนี้เสร็จสิ้นและรับเงินแล้ว</p>
+            </div>
+          )
         )}
 
         {/* Finance company notice */}

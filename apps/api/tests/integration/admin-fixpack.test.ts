@@ -1,9 +1,10 @@
 import type { AddressInfo } from "node:net";
 import express from "express";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
 import { TEST_API_URL, generateToken, makeRequest, parallel, postPayment } from "../helpers";
+import { DEFAULT_SHOP } from "../../src/lib/shop";
 import type { User } from "@prisma/client";
 
 const tokenOf = (user: User) => generateToken({ email: user.email, role: user.role, tv: user.tokenVersion }, user.id);
@@ -61,6 +62,78 @@ describe("Settings", () => {
       const res = await makeRequest("PUT", `/api/v1/settings/${key}`, token, { value });
       expect(res.status).toBe(200);
       expect(((await res.json()) as { data: { value: string } }).data.value).toBe(stored);
+    }
+  });
+});
+
+describe("Shop details", () => {
+  const shop = {
+    name: "ห้างหุ้นส่วนจำกัด ร้านทดสอบ",
+    short_name: "หจก. ร้านทดสอบ <b>",
+    branch: "สาขาที่ 00001",
+    tax_id: "0-9940-00000-00-6",
+    address: "1 ถนนทดสอบ\n  จังหวัดทดสอบ 10000",
+    phone: "02-000-0000, 080-000-0000",
+  };
+  const put = (token: string, body: unknown) => makeRequest("PUT", "/api/v1/settings/shop", token, body);
+  // Settings are not cleared between tests
+  const forget = () => prisma.systemSetting.deleteMany({ where: { key: { startsWith: "shop_" } } });
+  beforeEach(forget);
+  afterAll(forget);
+
+  it("starts with sample data and says so; only an admin changes it", async () => {
+    const staff = tokenOf(await factories.createUser());
+    const res = await makeRequest("GET", "/api/v1/settings/shop", staff);
+    expect(((await res.json()) as any).data).toEqual({ ...DEFAULT_SHOP, sample_fields: ["name", "short_name", "tax_id", "address", "phone"] });
+    expect((await put(staff, shop)).status).toBe(403);
+    expect((await makeRequest("GET", "/api/v1/settings/shop")).status).toBe(401);
+  });
+
+  it("refuses what cannot go on a tax invoice", async () => {
+    const token = await adminToken();
+    for (const [change, error] of [
+      [{ name: "  " }, "กรุณากรอกชื่อร้าน"],
+      [{ address: undefined }, "กรุณากรอกที่อยู่"],
+      [{ tax_id: DEFAULT_SHOP.tax_id }, "เลขประจำตัวผู้เสียภาษีไม่ถูกต้อง"],
+      [{ tax_id: "123" }, "เลขประจำตัวผู้เสียภาษีไม่ถูกต้อง"],
+      [{ phone: "โทรมาได้" }, "เบอร์โทรศัพท์ไม่ถูกต้อง"],
+      [{ address: "ก".repeat(301) }, "ที่อยู่ยาวเกินไป"],
+    ] as const) {
+      const res = await put(token, { ...shop, ...change });
+      expect(res.status).toBe(400);
+      expect(await errorOf(res)).toContain(error);
+    }
+    expect(await prisma.systemSetting.count({ where: { key: { startsWith: "shop_" } } })).toBe(0);
+  });
+
+  it("prints what was saved on tax invoices and contracts", async () => {
+    const token = await adminToken();
+    const saved = await put(token, shop);
+    expect(saved.status).toBe(200);
+    expect(((await saved.json()) as any).data).toEqual({
+      ...shop,
+      tax_id: "0994000000006",
+      address: "1 ถนนทดสอบ จังหวัดทดสอบ 10000",
+      sample_fields: [],
+    });
+    await auditRow({ entity: "settings", summary: "แก้ไขข้อมูลร้าน" });
+
+    const { contract } = await factories.createContractDeal(token);
+    const paid = (await (await postPayment(token, { contract_id: contract.id, amount: 2500 })).json()) as any;
+    await makeRequest("PATCH", `/api/v1/payments/${paid.data.id}/verify`, token, { verified: true });
+    const invoice = await prisma.taxInvoice.findFirstOrThrow();
+    const html = async (path: string) => (await makeRequest("GET", `/api/v1${path}`, token)).text();
+    const paper = await html(`/payments/invoices/${invoice.id}/print`);
+    for (const text of [`${shop.name} (สาขาที่ 00001)`, "0994000000006", "1 ถนนทดสอบ จังหวัดทดสอบ 10000", shop.phone, "ผู้มีอำนาจลงนาม หจก. ร้านทดสอบ &lt;b&gt;"]) {
+      expect(paper).toContain(text);
+    }
+    const full = await html(`/contracts/${contract.id}/print/full`);
+    const cover = await html(`/contracts/${contract.id}/print/cover`);
+    expect(full).toContain("สำนักงานตั้งอยู่เลขที่ 1 ถนนทดสอบ จังหวัดทดสอบ 10000");
+    for (const page of [paper, full, cover]) {
+      expect(page).toContain(shop.name);
+      expect(page).not.toContain("ประเสริฐยนต์");
+      expect(page).not.toContain("ข้อมูลตัวอย่าง");
     }
   });
 });

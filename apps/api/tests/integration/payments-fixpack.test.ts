@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { User } from "@prisma/client";
 import { lockSales } from "../../src/lib/locks";
-import { SHOP } from "../../src/lib/shop";
+import { DEFAULT_SHOP } from "../../src/lib/shop";
 import { createTaxInvoice } from "../../src/modules/payments/invoices.service";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
@@ -344,6 +344,54 @@ describe("Payments fix pack", () => {
     });
   });
 
+  describe("approving one's own entries", () => {
+    const userWith = async (...rights: string[]) => {
+      const role = await factories.createRole(["payments.view", "payments.edit", ...rights]);
+      return tokenOf(await factories.createUser({ roleId: role.id }));
+    };
+
+    it("needs its own right, which a role gives", async () => {
+      const { contract } = await factories.createContractDeal(admin);
+      const clerk = await userWith("payments.approve_payment");
+      const record = async (token: string) => (await pay({ contract_id: contract.id, amount: 2500 }, token)).body.data.id;
+
+      const own = await record(clerk);
+      const refused = await verify(own, { verified: true }, clerk);
+      expect([refused.status, refused.body.error]).toEqual([
+        403,
+        "คุณเป็นผู้บันทึกรายการนี้ ต้องให้ผู้อื่นที่มีสิทธิ์เป็นผู้อนุมัติ",
+      ]);
+      expect(await prisma.taxInvoice.count()).toBe(0);
+      expect((await prisma.payment.findUniqueOrThrow({ where: { id: own } })).verified).toBe(false);
+
+      // Someone else with the same rights may; so may the recorder once the role allows it
+      expect((await verify(own, { verified: true }, await userWith("payments.approve_payment"))).status).toBe(200);
+      const trusted = await userWith("payments.approve_payment", "payments.approve_own");
+      expect((await verify(await record(trusted), { verified: true }, trusted)).status).toBe(200);
+      expect((await verify(await record(admin), { verified: true })).status).toBe(200);
+      // The right adds to approve_payment, it does not replace it
+      const half = await userWith("payments.approve_own");
+      expect((await verify(await record(half), { verified: true }, half)).status).toBe(403);
+    });
+
+    it("still lets the recorder reject their entry, and approve a slip the customer sent", async () => {
+      const { contract } = await factories.createContractDeal(admin);
+      const clerk = await userWith("payments.approve_payment");
+      const own = (await pay({ contract_id: contract.id, amount: 2500 }, clerk)).body.data.id;
+      expect((await verify(own, { verified: false, notes: "กรอกผิด" }, clerk)).status).toBe(200);
+      const first = await prisma.installment.findFirstOrThrow({ where: { contractId: contract.id }, orderBy: { installmentNumber: "asc" } });
+      const slip = await lineSlip(contract.id, first.id);
+      expect((await verify(slip.id, { verified: true, amount: 2500 }, clerk)).status).toBe(200);
+    });
+
+    it("is off for staff without a role, and listed for the role screen", async () => {
+      const staff = tokenOf(await factories.createUser());
+      const { body } = await call("GET", "/me", undefined, staff);
+      expect([body.data.actions["payments.approve_payment"], body.data.actions["payments.approve_own"] ?? false]).toEqual([true, false]);
+      expect((await call("GET", "/me")).body.data.actions["payments.approve_own"]).toBe(true);
+    });
+  });
+
   describe("recording on a sale", () => {
     const finance = { payment_method: "finance_company", finance_company_name: "ไฟแนนซ์ ทดสอบ", commission_amount: 5000 };
 
@@ -364,7 +412,7 @@ describe("Payments fix pack", () => {
       const html = await print.text();
       expect(html).toContain("ยอดจัดไฟแนนซ์จาก ไฟแนนซ์ ทดสอบ");
       expect(html).not.toContain("เงินสดเต็มจำนวน");
-      for (const text of [SHOP.name, SHOP.taxId, SHOP.address, SHOP.phone]) expect(html).toContain(text);
+      for (const text of Object.values(DEFAULT_SHOP)) expect(html).toContain(text);
     });
 
     it("lets a rejected down payment be received again, up to what is owed", async () => {

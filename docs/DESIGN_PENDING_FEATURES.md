@@ -65,7 +65,7 @@ model RolePermission {
 | ทุกหน้า | `view`, `edit` |
 | inventory | + `view_cost_price` (เห็นราคาทุน), `view_selling_price` (เห็นราคาขาย) |
 | finance | + `send_reminder` (กดส่งแจ้งเตือน) |
-| payments | + `approve_payment` (approve/reject) |
+| payments | + `approve_payment` (approve/reject), `approve_own` (อนุมัติรายการที่ตัวเองบันทึกได้) |
 
 ### การสืบทอด (resolution)
 - สิทธิ์ effective ของ role = เดินจาก root ลงมาถึง role นั้น โดย child **override** parent
