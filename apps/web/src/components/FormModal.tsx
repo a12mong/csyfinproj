@@ -56,7 +56,7 @@ export default function FormModal({
     /* Backdrop */
     <div
       className={`fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 backdrop-blur-sm ${
-        fullOnPhone ? "sm:px-4 sm:py-10" : "px-4 py-10"
+        fullOnPhone ? "sm:px-4" : "px-4"
       }`}
       onClick={onClose}
       aria-modal="true"
@@ -65,7 +65,8 @@ export default function FormModal({
       {/* Panel — stop propagation so clicks inside don't close the modal */}
       <div
         className={`relative w-full ${maxWidth} animate-modal-in bg-white shadow-2xl ${
-          fullOnPhone ? "flex min-h-[100dvh] flex-col sm:block sm:min-h-0 sm:rounded-2xl" : "rounded-2xl"
+          // Margin and not padding on the backdrop, which would lift the footer off the screen's edge
+          fullOnPhone ? "flex min-h-[100dvh] flex-col sm:my-10 sm:block sm:min-h-0 sm:rounded-2xl" : "my-10 rounded-2xl"
         }`}
         onClick={(e) => e.stopPropagation()}
       >
