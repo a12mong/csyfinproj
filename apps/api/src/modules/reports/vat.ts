@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { calculateVat } from "../../lib/vat.js";
-import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
+import { LIVE_CONTRACT_STATUSES, settledBy } from "../../lib/sale-receivables.js";
 import { satang, sumOf } from "../finance/money.js";
 import { billLedger, figuresOf as billTotals } from "../wholesale/figures.js";
 import { asMoments, count, dayOf, money, monthName, monthOf, shortDate } from "./format.js";
@@ -126,7 +126,7 @@ const billsWithoutInvoice = (month: ReturnType<typeof monthOf>) =>
 export async function salesVat(context: ReportContext): Promise<Report> {
   const { period, buddhist } = context;
   const month = monthOf(period.to);
-  const [invoices, uninvoiced, bills] = await Promise.all([
+  const [invoices, uninvoiced, bills, withheld] = await Promise.all([
     prisma.taxInvoice.findMany({
       where: { issuedAt: asMoments(month) },
       include: invoiceInclude,
@@ -134,6 +134,7 @@ export async function salesVat(context: ReportContext): Promise<Report> {
     }),
     dueWithoutInvoice(month),
     billsWithoutInvoice(month),
+    withheldSheet(context, month),
   ]);
 
   const isCancelled = ({ sale, wholesaleBill, payment }: (typeof invoices)[number]) =>
@@ -194,7 +195,73 @@ export async function salesVat(context: ReportContext): Promise<Report> {
     rows,
     empty: "ไม่มีใบกำกับภาษีขายในเดือนนี้",
   });
-  return { key: "sales_vat", title, sheets: [sheet], checks };
+  return { key: "sales_vat", title, sheets: withheld ? [{ ...sheet, tab: "ใบกำกับภาษีขาย" }, withheld] : [sheet], checks };
+}
+
+/**
+ * Tax that finance companies kept back from commissions and paid in for the shop.
+ * It comes off the shop's own income tax, so the accountant matches it with the
+ * certificates the companies send.
+ */
+async function withheldSheet({ buddhist, shop }: ReportContext, month: ReturnType<typeof monthOf>): Promise<Sheet | null> {
+  const payments = await prisma.payment.findMany({
+    where: { withheldTax: { gt: 0 }, verified: true, paymentDate: { gte: month.start, lt: month.end } },
+    include: {
+      sale: { select: { financeCompanyName: true, customer: { select: { name: true } }, invoiceCustomer: { select: { name: true, type: true, idCardNumber: true, taxBranch: true } } } },
+      taxInvoices: { select: { invoiceNumber: true } },
+    },
+    orderBy: [{ paymentDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+  });
+  if (payments.length === 0) return null;
+  const figures = payments.map((p) => {
+    const { amountBeforeTax, vatAmount } = calculateVat(settledBy(p) / 100, "included");
+    return { p, net: amountBeforeTax, vat: vatAmount, withheld: Number(p.withheldTax), received: Number(p.amount) };
+  });
+  const total = (pick: (f: (typeof figures)[number]) => number) => money(sumOf(figures, pick));
+  return {
+    title: "ภาษีที่ถูกหัก ณ ที่จ่าย",
+    tab: "ถูกหัก ณ ที่จ่าย",
+    period: `เดือนภาษี ${monthName(month.start, buddhist)}`,
+    heading: [`ชื่อผู้ประกอบการ ${shop.name}`, `เลขประจำตัวผู้เสียภาษี ${shop.tax_id}`],
+    orientation: "landscape",
+    columns: [
+      { label: "วันที่รับเงิน", width: 21 },
+      { label: "ผู้หักภาษี", width: 50 },
+      { label: "เลขประจำตัวผู้เสียภาษี", width: 30 },
+      { label: "ค่าคอมมิชชันจากการขายให้", width: 46 },
+      { label: "เลขที่ใบกำกับภาษี", width: 33 },
+      { label: "ก่อน VAT", width: 24, align: "right" },
+      { label: "VAT", width: 21, align: "right" },
+      { label: "ภาษีที่ถูกหัก", width: 24, align: "right" },
+      { label: "เข้าบัญชีจริง", width: 25, align: "right" },
+    ],
+    rows: [
+      ...figures.map(({ p, net, vat, withheld, received }): Row => {
+        const company = p.sale?.invoiceCustomer;
+        return {
+          kind: "line",
+          cells: [
+            shortDate(p.paymentDate, buddhist),
+            company?.name ?? p.sale?.financeCompanyName ?? UNKNOWN,
+            company ? buyerCells(company)[0] : UNKNOWN,
+            p.sale?.customer.name ?? UNKNOWN,
+            p.taxInvoices.map((t) => t.invoiceNumber).join(", ") || UNKNOWN,
+            money(net),
+            money(vat),
+            money(withheld),
+            money(received),
+          ],
+        };
+      }),
+      {
+        kind: "total",
+        label: `รวม ${count(payments.length)} รายการ`,
+        cells: [total((f) => f.net), total((f) => f.vat), total((f) => f.withheld), total((f) => f.received)],
+      },
+    ],
+    empty: "ไม่มีภาษีที่ถูกหักในเดือนนี้",
+    footnotes: ["ให้ตรวจกับหนังสือรับรองการหักภาษี ณ ที่จ่ายที่ได้จากบริษัทไฟแนนซ์"],
+  };
 }
 
 // ─── Purchase VAT ─────────────────────────────────────────────────────────────

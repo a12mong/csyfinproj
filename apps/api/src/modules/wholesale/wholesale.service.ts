@@ -157,14 +157,14 @@ export async function listBills(filter: ListBillsInput, { page, limit, skip }: P
     defaultCreditDays(),
   ]);
 
-  // Owed until approved: money that waits may still be rejected
-  const owed = open.map((b) => {
-    const { total: price, approved } = figuresOf(b);
-    return { dueDate: b.dueDate, amount: satang(price) - satang(approved) };
-  });
+  // As on each bill: money that waits for approval is not asked for again, but it is shown
+  const owed = open.map((b) => ({ dueDate: b.dueDate, ...figuresOf(b) }));
+  const add = (bills: typeof owed, what: "outstanding" | "pending") =>
+    bills.reduce((n, b) => n + satang(b[what]), 0) / 100;
   const sum = (bills: typeof owed) => ({
     count: bills.length,
-    amount: bills.reduce((n, b) => n + b.amount, 0) / 100,
+    amount: add(bills, "outstanding"),
+    pending: add(bills, "pending"),
   });
   return {
     data: rows.map((b) => describe(b, today)),

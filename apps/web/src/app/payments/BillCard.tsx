@@ -198,9 +198,12 @@ function Section({
   const open = onReject ? payments.filter((p) => paymentState(p) === "pending") : [];
   const isOwn = (p: BillPayment) => !!ownEntriesOf && p.recordedBy?.id === ownEntriesOf;
   const own = open.filter(isOwn);
+  // Paid with a deposit whose own money must be approved first; the rest of the bill can go ahead
+  const onHold = open.filter((p) => p.paymentChannel === "deposit" && p.deposit?.waiting);
+  const mayApprove = open.filter((p) => !isOwn(p) && !onHold.includes(p));
   const ticked = open.filter((p) => !leftOut.includes(p.id));
-  const toApprove = ticked.filter((p) => !isOwn(p));
-  const canApprove = !!onApprove && !cancelled && own.length < open.length;
+  const toApprove = ticked.filter((p) => mayApprove.includes(p));
+  const canApprove = !!onApprove && !cancelled && mayApprove.length > 0;
   // The finance company still owes it: there is nothing to refuse until it comes in
   const canReject = cancelled || !ticked.some((p) => isExpected(p) && p.purpose === "finance_payout");
   const isSaving = !!saving && open.some((p) => saving.ids.includes(p.id));
@@ -267,18 +270,21 @@ function Section({
               ) : (
                 <div className="flex items-center gap-3">{item}</div>
               )}
-              {!sharesSlip && p.slipImageUrl && <SlipButton path={p.slipImageUrl} onShow={onShowSlip} />}
-              {!sharesDetails && <Details details={details[i]!} />}
-              {p.taxInvoices.map((inv) => (
-                <button
-                  key={inv.id}
-                  type="button"
-                  onClick={() => window.open(`${API_BASE_URL}/payments/invoices/${inv.id}/print`, "_blank")}
-                  className="mt-1 mr-3 text-xs font-medium text-primary-600 hover:underline"
-                >
-                  พิมพ์ใบกำกับ {inv.invoiceNumber}
-                </button>
-              ))}
+              {/* Under the name of the item, not under its checkbox */}
+              <div className={isTickable ? "pl-8" : undefined}>
+                {!sharesSlip && p.slipImageUrl && <SlipButton path={p.slipImageUrl} onShow={onShowSlip} />}
+                {!sharesDetails && <Details details={details[i]!} />}
+                {p.taxInvoices.map((inv) => (
+                  <button
+                    key={inv.id}
+                    type="button"
+                    onClick={() => window.open(`${API_BASE_URL}/payments/invoices/${inv.id}/print`, "_blank")}
+                    className="mt-1 mr-3 text-xs font-medium text-primary-600 hover:underline"
+                  >
+                    พิมพ์ใบกำกับ {inv.invoiceNumber}
+                  </button>
+                ))}
+              </div>
             </li>
           );
         })}
@@ -311,6 +317,11 @@ function Section({
           {own.length === open.length
             ? "คุณเป็นผู้บันทึกรายการนี้ ต้องให้ผู้อื่นเป็นผู้อนุมัติ"
             : `${own.map(itemLabel).join(", ")} คุณเป็นผู้บันทึก ต้องให้ผู้อื่นเป็นผู้อนุมัติ`}
+        </p>
+      )}
+      {onHold.length > 0 && !cancelled && (
+        <p className="mt-2 text-xs font-medium text-amber-700">
+          ส่วนที่หักจากมัดจำ ต้องอนุมัติเงินมัดจำ {[...new Set(onHold.map((p) => p.deposit!.depositNumber))].join(", ")} ที่รับไว้ก่อน
         </p>
       )}
       {open.length > 0 && (

@@ -29,11 +29,14 @@ export default function FinanceMoney({
   const text = (amount: number) => (amount > 0 ? String(amount) : "");
   const [payout, setPayout] = useState(text(owed));
   const [commission, setCommission] = useState(text(promised));
+  const [withheld, setWithheld] = useState("");
   const [date, setDate] = useState(todayLocalISO());
   const [slip, setSlip] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const total = round2(toNum(payout) + toNum(commission));
+  // Companies keep back tax from a commission, so less comes in than was agreed on
+  const short = toNum(commission) > 0 ? round2(promised - toNum(commission) - toNum(withheld)) : 0;
 
   async function save() {
     if (saving) return;
@@ -42,16 +45,18 @@ export default function FinanceMoney({
         ? "กรุณาใส่ยอดที่เข้าบัญชี"
         : toNum(payout) > owed
           ? `ค่ารถค้างรับ ${formatPrice(owed)} ส่วนที่เกินให้ใส่ในช่องค่าคอม`
-          : !date
-            ? "กรุณาเลือกวันที่เงินเข้า"
-            : null;
+          : toNum(withheld) > 0 && toNum(withheld) >= toNum(commission)
+            ? "ภาษีหัก ณ ที่จ่ายต้องน้อยกว่าค่าคอมที่เข้าบัญชี"
+            : !date
+              ? "กรุณาเลือกวันที่เงินเข้า"
+              : null;
     setError(refused);
     if (refused) return;
     setSaving(true);
     try {
       const { warnings } = await postWithSlip<{ warnings?: string[] }>(
         `/sales/${sale.id}/finance-money`,
-        { received_on: date, payout: toNum(payout), commission: toNum(commission) },
+        { received_on: date, payout: toNum(payout), commission: toNum(commission), withheld_tax: toNum(withheld) },
         slip
       );
       if (warnings?.length) alertInfo("บันทึกแล้ว", warnings.join("\n"));
@@ -87,6 +92,16 @@ export default function FinanceMoney({
           {money(owed > 0 ? `ค่ารถ (รอ ${formatPrice(owed)})` : "ค่ารถ (ครบแล้ว)", payout, setPayout)}
           {money(promised > 0 ? `ค่าคอม (รอ ${formatPrice(promised)})` : "ค่าคอม", commission, setCommission)}
         </div>
+        {toNum(commission) > 0 && (
+          <div>
+            {money("ภาษีที่ไฟแนนซ์หักไว้จากค่าคอม (ถ้ามี)", withheld, setWithheld)}
+            <p className="mt-1 text-xs text-gray-500">
+              {short > 0
+                ? `ค่าคอมเข้าน้อยกว่าที่ตกลง ${formatPrice(short)} ถ้าเป็นภาษีหัก ณ ที่จ่าย ให้ใส่ในช่องนี้`
+                : "ดูยอดได้จากหนังสือรับรองการหักภาษี ณ ที่จ่าย"}
+            </p>
+          </div>
+        )}
         <Field label="วันที่เงินเข้าบัญชี">
           <input type="date" max={todayLocalISO()} value={date} onChange={(e) => setDate(e.target.value)} className={INPUT} />
         </Field>
@@ -95,6 +110,7 @@ export default function FinanceMoney({
           <Line label="ค่ารถ" amount={toNum(payout)} />
           <Line label="ค่าคอม" amount={toNum(commission)} />
           <Sum label="เข้าบัญชีรวม" amount={total} />
+          {toNum(withheld) > 0 && <Line label="ค่าคอมก่อนหักภาษี" amount={round2(toNum(commission) + toNum(withheld))} />}
         </Box>
         {error && (
           <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

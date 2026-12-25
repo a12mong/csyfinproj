@@ -68,7 +68,8 @@ interface Sum {
 export interface BillsResponse {
   data: WholesaleBill[];
   total: number;
-  summary: { open: Sum; overdue: Sum; due_soon: Sum };
+  /** `amount` is still to be collected; `pending` was received and waits for approval */
+  summary: Record<"open" | "overdue" | "due_soon", Sum & { pending: number }>;
   default_credit_days: number;
 }
 

@@ -26,6 +26,9 @@ const TABS: Record<Tab, string> = {
   receipts: "ใบเสร็จ",
 };
 const isTab = (value: string | null): value is Tab => value !== null && value in TABS;
+/** The kind a new sale starts with: that of the tab it is made from */
+const kindOf = (tab: Tab): SaleKind | undefined =>
+  tab === "all" || tab === "deposits" || tab === "receipts" ? undefined : tab;
 
 /** Links from other pages: ?tab=, ?bill= (a wholesale bill), ?open=new&customer_id= or &deposit_id= */
 function SalesPageInner() {
@@ -51,7 +54,9 @@ function SalesPageInner() {
     router.replace(`/sales${next === "all" ? "" : `?tab=${next}${billId ? `&bill=${billId}` : ""}`}`, { scroll: false });
 
   useEffect(() => {
-    if (opensNew) setSelling({ customerId, depositId });
+    if (opensNew) setSelling({ kind: kindOf(tab), customerId, depositId });
+    // The kind follows the tab only when the form opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opensNew, customerId, depositId]);
 
   const button =
@@ -70,7 +75,7 @@ function SalesPageInner() {
             canSell && (
               <button
                 type="button"
-                onClick={() => setSelling({ kind: tab in { cash: 1, finance_company: 1, installment: 1, wholesale: 1 } ? (tab as SaleKind) : undefined })}
+                onClick={() => setSelling({ kind: kindOf(tab) })}
                 className={`${button} bg-primary-600 text-white hover:bg-primary-700`}
               >
                 <span>+</span> สร้างรายการขาย

@@ -22,6 +22,7 @@ export function RejectDialog({
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const receipts = [...new Set(payments.flatMap((p) => p.receipt?.receipt_number ?? []))];
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,6 +50,11 @@ export function RejectDialog({
             ))}
           </ul>
         </div>
+        {receipts.length > 0 && (
+          <Notice tone="warning">
+            ใบเสร็จ {receipts.join(", ")} จะถูกยกเลิกทั้งใบ ถ้าในใบมีรายการอื่นที่รับเงินจริง ให้ออกใบใหม่หลังปฏิเสธ
+          </Notice>
+        )}
         <div>
           <Label required htmlFor="reject-reason">
             เหตุผล

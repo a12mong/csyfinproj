@@ -1,6 +1,6 @@
 import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
-import { NOT_HELD, effectivePurpose } from "../../lib/sale-receivables.js";
+import { NOT_HELD, effectivePurpose, settledBy } from "../../lib/sale-receivables.js";
 import { CASH_CATEGORIES, categoryOf } from "../cash-drawer/categories.js";
 import { getDrawerDay, listCounts, type DrawerDay } from "../cash-drawer/cash-drawer.service.js";
 import { PAYMENT_LINES, type StatementLine } from "../cash-drawer/statement.js";
@@ -41,6 +41,8 @@ async function transfersIn({ from, to }: Period) {
     date: p.paymentDate,
     purpose: effectivePurpose(p, p.sale),
     amount: Number(p.amount),
+    /** With the tax withheld from it, which is the shop's too */
+    earned: settledBy(p) / 100,
     document: documentOf(p) ?? "-",
     customer: payerNameOf(p),
     detail: p.addon?.name ?? (p.installment ? `งวดที่ ${p.installment.installmentNumber}` : null),
@@ -404,7 +406,7 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
   ]);
   const extras: Extras = {
     commission: sumOf(
-      [...transfers, ...drawer.payments].filter((p) => p.purpose === "commission"),
+      [...transfers.map((t) => ({ ...t, amount: t.earned })), ...drawer.payments].filter((p) => p.purpose === "commission"),
       (p) => p.amount
     ),
     kept: sumOf(payouts.filter((p) => p.kind === "kept"), (p) => p.amount),

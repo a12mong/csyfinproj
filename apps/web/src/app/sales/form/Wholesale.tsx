@@ -13,7 +13,7 @@ export interface BikeLine {
   price: string;
 }
 
-const PRICE = `${INPUT} w-28 text-right font-semibold tabular-nums`;
+const PRICE = `${INPUT} !w-28 shrink-0 text-right font-semibold tabular-nums`;
 
 /** The motorcycles of the bill with one price for each model, or for each motorcycle when they differ. */
 export function BillLines({ lines, onChange }: { lines: BikeLine[]; onChange: (lines: BikeLine[]) => void }) {
@@ -144,7 +144,7 @@ export function CreditDays({
             aria-label="จำนวนวันเครดิต"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            className={`${INPUT} w-24 text-right`}
+            className={`${INPUT} !w-24 text-right`}
           />
         ) : (
           <button type="button" onClick={() => setTyping(true)} className={pill(false)}>

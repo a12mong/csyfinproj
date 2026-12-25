@@ -129,8 +129,10 @@ export async function getDeposit(id: string) {
   return { data: describe(deposit) };
 }
 
-/** Cash of the drawer is approved with the rest of the drawer, so it doesn't wait here */
-const WAITING = { payouts: { some: { status: "pending", cashEntryId: null } } } satisfies Prisma.CustomerDepositWhereInput;
+/** Money out that nobody has approved. Cash of the drawer follows its row there, see payoutStatus */
+const WAITING = {
+  payouts: { some: { OR: [{ cashEntryId: null, status: "pending" }, { cashEntry: { status: "pending" } }] } },
+} satisfies Prisma.CustomerDepositWhereInput;
 const IN_STATE: Record<ListDepositsInput["state"], Prisma.CustomerDepositWhereInput> = {
   open: { closedAt: null },
   closed: { closedAt: { not: null } },

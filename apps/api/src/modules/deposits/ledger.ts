@@ -122,12 +122,16 @@ export async function planUse(
   return plan;
 }
 
+/** Money that came into a deposit and that nobody has approved yet */
+export const UNAPPROVED_RECEIPTS = {
+  paymentChannel: { not: "deposit" },
+  verified: false,
+  rejectedAt: null,
+} satisfies Prisma.PaymentWhereInput;
+
 /** Whether everything that came into the deposit is approved: only then may its use be. */
 export async function depositApproved(db: typeof prisma | Tx, depositId: string): Promise<boolean> {
-  const waiting = await db.payment.count({
-    where: { depositId, paymentChannel: { not: "deposit" }, verified: false, rejectedAt: null },
-  });
-  return waiting === 0;
+  return (await db.payment.count({ where: { depositId, ...UNAPPROVED_RECEIPTS } })) === 0;
 }
 
 /** Pay with deposits: a payment for each, which brings in no new money and waits for approval like any other. */

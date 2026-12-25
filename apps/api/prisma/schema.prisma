@@ -583,6 +583,9 @@ model Payment {
   // Rows made by one "receive payment", e.g. a slip that covers several installments
   batchId          String?        @map("batch_id") @db.VarChar(36)
   wholesaleBillId  String?        @map("wholesale_bill_id") @db.VarChar(36)
+  // Tax the payer kept back and pays to the Revenue Department for the shop.
+  // `amount` is what reached the shop, so both together are what it earned
+  withheldTax      Decimal?       @map("withheld_tax") @db.Decimal(12, 2)
   // The deposit this money went into, or, with channel "deposit", came out of
   depositId        String?        @map("deposit_id") @db.VarChar(36)
   createdAt        DateTime       @default(now()) @map("created_at")

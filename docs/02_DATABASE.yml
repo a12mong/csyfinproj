@@ -189,6 +189,10 @@ tables:
         type: varchar(36)
         nullable: true
         description: "Same for all rows made by one receipt, e.g. a slip that covers several installments. Null on money of a finance company that is only expected"
+      - name: withheld_tax
+        type: decimal(12,2)
+        nullable: true
+        description: "Tax the payer kept back (commissions). Not in amount, which is what came in"
       - name: wholesale_bill_id
         type: varchar(36)
         references: wholesale_bills.id

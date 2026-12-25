@@ -19,6 +19,8 @@ export interface Receivable {
 export interface SalePayment {
   id: string;
   amount: number | string;
+  /** Tax the finance company kept back from a commission; `amount` is what came in */
+  withheldTax: number | string | null;
   paymentDate: string;
   paymentChannel: string;
   purpose: string;

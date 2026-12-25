@@ -2,6 +2,7 @@ import type { Payment } from "@prisma/client";
 import { parsePaging } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
 import { effectivePurpose, type PaymentPurpose } from "../../lib/sale-receivables.js";
+import { UNAPPROVED_RECEIPTS } from "../deposits/ledger.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
 import { billLedger, figuresOf } from "../wholesale/figures.js";
 import type { ListBillsQuery } from "./payments.schemas.js";
@@ -153,7 +154,9 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
         verifiedBy: person,
         rejectedBy: person,
         taxInvoices: { select: { id: true, invoiceNumber: true } },
-        deposit: { select: { id: true, depositNumber: true } },
+        deposit: {
+          select: { id: true, depositNumber: true, _count: { select: { payments: { where: UNAPPROVED_RECEIPTS } } } },
+        },
         ...RECEIPT_OF_PAYMENT,
       },
     }),
@@ -214,8 +217,10 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
     const sale = (bill.kind === "sale" && saleById.get(bill.id)) || null;
     const items = bill.paymentIds
       .flatMap((id) => paymentById.get(id) ?? [])
-      .map(({ receiptItems, ...p }) => ({
+      .map(({ receiptItems, deposit, ...p }) => ({
         ...p,
+        // Its use can't be approved before the money that came into it
+        deposit: deposit && { id: deposit.id, depositNumber: deposit.depositNumber, waiting: deposit._count.payments > 0 },
         purpose: effectivePurpose(p, sale),
         receipt: receiptOf({ receiptItems }),
         ...slipOf(p.batchId),

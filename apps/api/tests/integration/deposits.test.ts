@@ -130,11 +130,18 @@ describe("Booking deposits", () => {
     expect(await depositOf(deposit.id)).toMatchObject({ status: "closed", balance: 0, used: 2000 });
     expect(await bikeStatus()).toBe("sold");
 
-    // The deposit's own money comes first
+    // The deposit's own money comes first, and the payments screen can say so
+    const depositOnBill = async () => {
+      const { data } = await shop.manager.done("GET", "/payments/bills?kind=sale");
+      return data[0].payments.find((p: any) => p.id === payments[0]!.id).deposit;
+    };
+    const { id, deposit_number: depositNumber } = deposit;
+    expect(await depositOnBill()).toEqual({ id, depositNumber, waiting: true });
     const early = await shop.manager.verify(payments[0]!.id);
     expect(early.status).toBe(409);
-    expect(early.body.error).toContain(deposit.deposit_number);
+    expect(early.body.error).toContain(depositNumber);
     await approveIncoming(await depositOf(deposit.id));
+    expect(await depositOnBill()).toEqual({ id, depositNumber, waiting: false });
     expect((await shop.manager.verify(payments[0]!.id)).status).toBe(200);
     expect((await shop.manager.verify(payments[1]!.id)).status).toBe(200);
 
@@ -245,6 +252,11 @@ describe("Booking deposits", () => {
 });
 
 describe("Giving a deposit back", () => {
+  /** Money out that waits for someone: in the list, and as its count */
+  const waiting = async () => {
+    const { data, summary } = await shop.manager.done("GET", "/deposits?state=waiting");
+    return { found: data.length, summary: summary.waiting };
+  };
   const payOut = (id: string, body: object, who = shop.staff) => who.call("POST", `/deposits/${id}/payouts`, body);
 
   it("refunds or keeps it, each approved by someone else, and frees the motorcycle", async () => {
@@ -266,10 +278,6 @@ describe("Giving a deposit back", () => {
     expect((await decide(shop.staff, true)).status).toBe(403);
     expect((await decide(shop.manager, false)).status).toBe(400);
     // Nothing is left of the deposit, but its money out still waits for someone
-    const waiting = async () => {
-      const { data, summary } = await shop.manager.done("GET", "/deposits?state=waiting");
-      return { found: data.length, summary: summary.waiting };
-    };
     expect(await waiting()).toEqual({ found: 1, summary: 1 });
     expect((await decide(shop.manager, true)).status).toBe(200);
     expect((await decide(shop.manager, false, "ไม่ใช่")).status).toBe(409);
@@ -325,7 +333,8 @@ describe("Giving a deposit back", () => {
     expect(line(statement, "money_out", "deposit_refund")).toMatchObject({ amount: 2000, pending: 2000 });
     expect(statement.expected).toBe(5000);
 
-    // Decided in one place only, and not typed in there by hand
+    // Decided in one place only, though it is listed as waiting, and not typed in there by hand
+    expect(await waiting()).toEqual({ found: 1, summary: 1 });
     const here = await shop.manager.call("POST", `/deposits/${deposit.id}/payouts/${payout.id}/decide`, { approved: true });
     expect(here.status).toBe(409);
     const typed = { date: todayIso(), lines: [{ category: "deposit_refund", amount: 100 }] };
@@ -335,6 +344,7 @@ describe("Giving a deposit back", () => {
     const entry = await prisma.cashEntry.findFirstOrThrow();
     const entries = [{ id: entry.id, updated_at: entry.updatedAt.toISOString() }];
     await shop.manager.done("POST", "/cash-drawer/entries/decide", { entries, approved: false, reason: "ยังไม่ได้คืน" });
+    expect(await waiting()).toEqual({ found: 0, summary: 0 });
     expect(await depositOf(deposit.id)).toMatchObject({ status: "open", balance: 2000 });
     expect(await bikeStatus()).toBe("reserved");
     expect((await drawer()).round.statement.expected).toBe(7000);
