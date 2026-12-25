@@ -773,7 +773,7 @@ export default function InventoryPage() {
     </>
   );
 
-  const motoColumns = canSeeCost ? 11 : 8;
+  const motoColumns = canSeeCost ? 9 : 6;
   const partColumns = canSeeCost ? 11 : 8;
   const totalMotoPages = Math.max(1, Math.ceil(totalMotorcycles / PAGE_SIZE));
 
@@ -958,8 +958,6 @@ export default function InventoryPage() {
                   <thead>
                     <tr className="border-b border-gray-100 bg-gray-50">
                       <th className="text-left px-5 py-3 font-medium text-gray-500">รุ่น</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">ปี</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">สี</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">เลขตัวถัง</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">เลขเครื่องยนต์</th>
                       {canSeeCost && <CostHeaders />}
@@ -1004,9 +1002,10 @@ export default function InventoryPage() {
                         >
                           <td className="px-5 py-3 font-medium text-gray-900">
                             {moto.brand} {moto.model}
+                            <p className="text-xs font-normal text-gray-500">
+                              ปี {moto.year} · {moto.color}
+                            </p>
                           </td>
-                          <td className="px-5 py-3 text-gray-600">{moto.year}</td>
-                          <td className="px-5 py-3 text-gray-600">{moto.color}</td>
                           <td className="px-5 py-3 text-gray-500 font-mono text-xs">
                             {moto.chassisNumber || "-"}
                           </td>
