@@ -299,6 +299,137 @@ tables:
       - name: created_at
         type: timestamp
 
+  cash_counts:
+    description: "Counts of the cash drawer, one per counted day (more when one was sent back). Each opens with the amount counted before it; see docs/cash-drawer.md"
+    columns:
+      - name: id
+        type: uuid
+        primary: true
+      - name: business_date
+        type: date
+      - name: is_start
+        type: boolean
+        default: false
+        description: "The amount the drawer started with"
+      - name: status
+        type: enum(submitted, approved, returned)
+        default: submitted
+      - name: opening_amount
+        type: decimal(12,2)
+      - name: total_in
+        type: decimal(12,2)
+      - name: total_out
+        type: decimal(12,2)
+      - name: expected_amount
+        type: decimal(12,2)
+        description: "With total_in and total_out: worked out live while it waits, fixed once decided"
+      - name: counted_amount
+        type: decimal(12,2)
+      - name: denominations
+        type: json
+        nullable: true
+        description: "Pieces per note or coin; null = only the total was typed"
+      - name: notes
+        type: varchar(500)
+        nullable: true
+      - name: counted_by_user_id
+        type: uuid
+        references: users.id
+      - name: counted_at
+        type: timestamp
+      - name: decided_by_user_id
+        type: uuid
+        nullable: true
+        references: users.id
+      - name: decided_at
+        type: timestamp
+        nullable: true
+      - name: decision_note
+        type: varchar(500)
+        nullable: true
+        description: "Why it was sent back"
+      - name: created_at
+        type: timestamp
+      - name: updated_at
+        type: timestamp
+
+  cash_entries:
+    description: "Money into and out of the drawer that is not a customer's payment"
+    columns:
+      - name: id
+        type: uuid
+        primary: true
+      - name: doc_number
+        type: varchar(20)
+        description: "Buddhist year and month + P-0001 (out) or R-0001 (in); unique with line_number"
+      - name: line_number
+        type: int
+      - name: business_date
+        type: date
+      - name: direction
+        type: enum(cash_in, cash_out)
+      - name: category
+        type: varchar(30)
+        description: "Key from src/modules/cash-drawer/categories.ts"
+      - name: description
+        type: varchar(255)
+        nullable: true
+      - name: reference
+        type: varchar(100)
+        nullable: true
+      - name: amount
+        type: decimal(12,2)
+      - name: transfer_amount
+        type: decimal(12,2)
+        nullable: true
+        description: "parts_sales only: what went to the bank, never into the drawer"
+      - name: status
+        type: enum(pending, approved, rejected)
+        default: pending
+      - name: count_id
+        type: uuid
+        nullable: true
+        references: cash_counts.id
+        description: "The count that includes it; null = not counted yet"
+      - name: recorded_by_user_id
+        type: uuid
+        references: users.id
+      - name: decided_by_user_id
+        type: uuid
+        nullable: true
+        references: users.id
+      - name: decided_at
+        type: timestamp
+        nullable: true
+      - name: reject_reason
+        type: varchar(500)
+        nullable: true
+      - name: created_at
+        type: timestamp
+      - name: updated_at
+        type: timestamp
+
+  cash_count_items:
+    description: "What a count did with a customer's cash payment. Unique per payment and kind, so its cash is counted once"
+    columns:
+      - name: id
+        type: uuid
+        primary: true
+      - name: count_id
+        type: uuid
+        references: cash_counts.id
+      - name: payment_id
+        type: uuid
+        references: payments.id
+      - name: kind
+        type: enum(received, left_out, returned)
+        description: "returned = counted before, then rejected: the cash left the drawer"
+      - name: amount
+        type: decimal(12,2)
+      - name: note
+        type: varchar(500)
+        nullable: true
+
 indexes:
   - table: installments
     columns: [sale_id, due_date]

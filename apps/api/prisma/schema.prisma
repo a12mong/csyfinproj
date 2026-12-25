@@ -23,6 +23,7 @@ enum PermissionPage {
   finance
   payments
   settings
+  cash_drawer
 }
 
 enum MotorcycleStatus {
@@ -142,6 +143,29 @@ enum AddonType {
   service
 }
 
+enum CashDirection {
+  cash_in
+  cash_out
+}
+
+enum CashEntryStatus {
+  pending
+  approved
+  rejected
+}
+
+enum CashCountStatus {
+  submitted
+  approved
+  returned
+}
+
+enum CashCountItemKind {
+  received
+  returned
+  left_out
+}
+
 model User {
   id           String   @id @default(uuid()) @db.VarChar(36)
   username     String?  @unique @db.VarChar(100)
@@ -172,6 +196,10 @@ model User {
   createdContracts  Contract[] @relation("CreatedContracts")
   lateFeeWaivers   LateFeeWaiver[] @relation("LateFeeWaivedBy")
   notificationBatches NotificationBatch[] @relation("BatchCreatedBy")
+  recordedCashEntries   CashEntry[]         @relation("CashEntryRecordedBy")
+  decidedCashEntries    CashEntry[]         @relation("CashEntryDecidedBy")
+  cashCounts            CashCount[]         @relation("CashCountedBy")
+  decidedCashCounts     CashCount[]         @relation("CashCountDecidedBy")
   assignedRole      Role? @relation(fields: [roleId], references: [id])
 
   @@map("users")
@@ -381,6 +409,7 @@ model Payment {
   recordedBy  User?        @relation("RecordedBy", fields: [recordedByUserId], references: [id], onDelete: SetNull)
   rejectedBy  User?        @relation("RejectedBy", fields: [rejectedByUserId], references: [id], onDelete: SetNull)
   taxInvoices TaxInvoice[]
+  cashCountItems CashCountItem[]
 
   @@index([installmentId])
   @@index([contractId])
@@ -887,4 +916,101 @@ model AuditLog {
   @@index([userId])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+// ─── Cash drawer ──────────────────────────────────────────────────────────────
+
+/// One count of the drawer. It covers everything since the count before it, so a
+/// day without a count is simply part of the next one. The next count opens with
+/// what was counted here. A returned count takes no part in the figures; it stays
+/// for the record, so a day can have several rows but only one that is not returned.
+model CashCount {
+  id              String          @id @default(uuid()) @db.VarChar(36)
+  businessDate    DateTime        @map("business_date") @db.Date
+  // The amount the drawer started with when the shop began to use this
+  isStart         Boolean         @default(false) @map("is_start")
+  status          CashCountStatus @default(submitted)
+  openingAmount   Decimal         @default(0) @map("opening_amount") @db.Decimal(12, 2)
+  // Money in, money out and what should be there. Worked out live while the count
+  // waits, fixed once it is approved or returned
+  totalIn         Decimal         @default(0) @map("total_in") @db.Decimal(12, 2)
+  totalOut        Decimal         @default(0) @map("total_out") @db.Decimal(12, 2)
+  expectedAmount  Decimal         @map("expected_amount") @db.Decimal(12, 2)
+  countedAmount   Decimal         @map("counted_amount") @db.Decimal(12, 2)
+  // Pieces per note or coin, e.g. {"1000": 12}; null = only the total was typed
+  denominations   Json?
+  notes           String?         @db.VarChar(500)
+  countedByUserId String          @map("counted_by_user_id") @db.VarChar(36)
+  countedAt       DateTime        @map("counted_at")
+  decidedByUserId String?         @map("decided_by_user_id") @db.VarChar(36)
+  decidedAt       DateTime?       @map("decided_at")
+  // Why it was sent back
+  decisionNote    String?         @map("decision_note") @db.VarChar(500)
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  countedBy User            @relation("CashCountedBy", fields: [countedByUserId], references: [id])
+  decidedBy User?           @relation("CashCountDecidedBy", fields: [decidedByUserId], references: [id])
+  entries   CashEntry[]
+  items     CashCountItem[]
+
+  @@index([businessDate])
+  @@index([status])
+  @@map("cash_counts")
+}
+
+/// Cash put into or taken out of the drawer that is not a customer's payment.
+/// Rows saved together share the document number.
+model CashEntry {
+  id               String          @id @default(uuid()) @db.VarChar(36)
+  docNumber        String          @map("doc_number") @db.VarChar(20)
+  lineNumber       Int             @map("line_number")
+  businessDate     DateTime        @map("business_date") @db.Date
+  direction        CashDirection
+  // Key from CASH_CATEGORIES (src/modules/cash-drawer/categories.ts)
+  category         String          @db.VarChar(30)
+  description      String?         @db.VarChar(255)
+  reference        String?         @db.VarChar(100)
+  amount           Decimal         @db.Decimal(12, 2)
+  // Parts sales only: the part of the day's total that went to the bank, never into the drawer
+  transferAmount   Decimal?        @map("transfer_amount") @db.Decimal(12, 2)
+  status           CashEntryStatus @default(pending)
+  // The count that includes it; null = not counted yet
+  countId          String?         @map("count_id") @db.VarChar(36)
+  recordedByUserId String          @map("recorded_by_user_id") @db.VarChar(36)
+  decidedByUserId  String?         @map("decided_by_user_id") @db.VarChar(36)
+  decidedAt        DateTime?       @map("decided_at")
+  rejectReason     String?         @map("reject_reason") @db.VarChar(500)
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  count      CashCount? @relation(fields: [countId], references: [id], onDelete: SetNull)
+  recordedBy User       @relation("CashEntryRecordedBy", fields: [recordedByUserId], references: [id])
+  decidedBy  User?      @relation("CashEntryDecidedBy", fields: [decidedByUserId], references: [id])
+
+  @@unique([docNumber, lineNumber])
+  @@index([businessDate])
+  @@index([countId])
+  @@index([status])
+  @@map("cash_entries")
+}
+
+/// What a count did with a customer's cash payment, so that it is counted once:
+///   received  its cash was in the drawer
+///   left_out  its cash never came into the drawer, or was in an earlier count
+///   returned  it was rejected after a count had included it: the cash left again
+model CashCountItem {
+  id        String            @id @default(uuid()) @db.VarChar(36)
+  countId   String            @map("count_id") @db.VarChar(36)
+  paymentId String            @map("payment_id") @db.VarChar(36)
+  kind      CashCountItemKind
+  amount    Decimal           @db.Decimal(12, 2)
+  note      String?           @db.VarChar(500)
+
+  count   CashCount @relation(fields: [countId], references: [id], onDelete: Cascade)
+  payment Payment   @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentId, kind])
+  @@index([countId])
+  @@map("cash_count_items")
 }
