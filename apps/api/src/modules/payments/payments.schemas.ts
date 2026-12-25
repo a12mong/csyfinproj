@@ -64,28 +64,37 @@ const flag = z
   .transform((v) => v === "true")
   .optional();
 
-export const listPaymentsQuerySchema = z
-  .object({
-    installment_id: z.string().uuid().optional(),
-    contract_id: z.string().uuid().optional(),
-    contract_number: z.string().optional(),
-    sale_id: z.string().uuid().optional(),
-    payment_channel: paymentChannelEnum.optional(),
-    // false = waiting for approval, so without the rejected ones
-    verified: flag,
-    rejected: flag,
-    /** Day of payment */
-    date: businessDate({ maxFutureDays: 3660 }).optional(),
-    /** Day the payment was rejected or approved. An approval has no time of its own: see listPayments */
-    decided_on: businessDate({ maxFutureDays: 3660 }).optional(),
-    // Checked by parsePaging
-    page: z.unknown(),
-    limit: z.unknown(),
-  })
-  .refine((q) => !q.decided_on || q.verified || q.rejected, {
-    message: "decided_on ใช้ได้กับรายการที่อนุมัติหรือปฏิเสธแล้วเท่านั้น",
-    path: ["decided_on"],
-  });
+const listFilters = z.object({
+  installment_id: z.string().uuid().optional(),
+  contract_id: z.string().uuid().optional(),
+  contract_number: z.string().optional(),
+  sale_id: z.string().uuid().optional(),
+  payment_channel: paymentChannelEnum.optional(),
+  // false = waiting for approval, so without the rejected ones
+  verified: flag,
+  rejected: flag,
+  /** Day of payment */
+  date: businessDate({ maxFutureDays: 3660 }).optional(),
+  /** Day the payment was rejected or approved. An approval has no time of its own: see paymentsWhere */
+  decided_on: businessDate({ maxFutureDays: 3660 }).optional(),
+  /** Part of the customer's name or phone, the contract number or the frame number */
+  q: z.string().trim().max(100).optional(),
+  // Checked by parsePaging
+  page: z.unknown(),
+  limit: z.unknown(),
+});
+
+const isDecided = (q: z.infer<typeof listFilters>) => !q.decided_on || !!q.verified || !!q.rejected;
+const NOT_DECIDED = {
+  message: "decided_on ใช้ได้กับรายการที่อนุมัติหรือปฏิเสธแล้วเท่านั้น",
+  path: ["decided_on"],
+};
+
+export const listPaymentsQuerySchema = listFilters.refine(isDecided, NOT_DECIDED);
+
+export const listBillsQuerySchema = listFilters
+  .extend({ kind: z.enum(["sale", "contract"]).optional() })
+  .refine(isDecided, NOT_DECIDED);
 
 export type CreatePaymentInput = Omit<z.infer<typeof createPaymentBodySchema>, "late_fee_amount"> & {
   late_fee_amount?: number;
@@ -93,3 +102,4 @@ export type CreatePaymentInput = Omit<z.infer<typeof createPaymentBodySchema>, "
 };
 export type VerifyPaymentInput = z.infer<typeof verifyPaymentSchema>;
 export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
+export type ListBillsQuery = z.infer<typeof listBillsQuerySchema>;

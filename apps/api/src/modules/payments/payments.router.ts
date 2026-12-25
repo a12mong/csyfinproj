@@ -5,6 +5,7 @@ import {
   createPaymentBodySchema,
   verifyPaymentSchema,
   listPaymentsQuerySchema,
+  listBillsQuerySchema,
 } from "./payments.schemas.js";
 import {
   listPayments,
@@ -12,6 +13,7 @@ import {
   verifyPayment,
   getPaymentDetail,
 } from "./payments.service.js";
+import { listPaymentBills } from "./payment-bills.service.js";
 import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
 import { sendError } from "../../lib/http-error.js";
 import { uploadSlip, verifyUploadedFiles } from "../../lib/upload.js";
@@ -32,6 +34,21 @@ paymentsRouter.get("/", requireAuth, requirePermission("payments", "view"), asyn
   try {
     const result = await listPayments(parsed.data);
     res.json(result);
+  } catch (err: unknown) {
+    sendError(res, err);
+  }
+});
+
+// GET /api/v1/payments/bills — the same payments, put together by the sale or contract they belong to
+paymentsRouter.get("/bills", requireAuth, requirePermission("payments", "view"), async (req: Request, res: Response) => {
+  const parsed = listBillsQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
+    return;
+  }
+
+  try {
+    res.json(await listPaymentBills(parsed.data));
   } catch (err: unknown) {
     sendError(res, err);
   }

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess } from "@/lib/swal";
-import { Pills } from "./Tabs";
+import { Pills } from "@/components/Tabs";
 import type { ReportInfo, ReportSet } from "./types";
 
 interface SetFormProps {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Customer, PaginatedResponse } from "@csyfinproj/shared";
 import { apiFetch } from "@/lib/api";
 import { TH, formatDate, formatPrice, installmentLabel } from "@/lib/format";
@@ -11,8 +11,6 @@ import { Label, Notice, ResultButton, SearchBox, inputClass } from "./ui";
 export interface PickerProps {
   /** Preselected through the address (?installmentId= / ?contractId= / ?saleId=) */
   initialId?: string;
-  /** Raised when balances may have changed */
-  version: number;
   target: Target | null;
   /** `amount` = what to fill in for this choice */
   onSelect: (target: Target | null, amount?: number) => void;
@@ -287,18 +285,16 @@ export function ContractPicker({ initialId, target, onSelect }: PickerProps) {
 
 const payerOf = (inst: OpenInstallment) => inst.contract?.customer?.name ?? inst.sale?.customer?.name;
 
-export function InstallmentPicker({ initialId, version, onSelect }: PickerProps) {
+export function InstallmentPicker({ initialId, onSelect }: PickerProps) {
   const [list, setList] = useState<{ rows: OpenInstallment[]; total: number } | null>(null);
   const [chosenId, setChosenId] = useState("");
-  const chosen = useRef("");
   const [error, setError] = useState<string | null>(null);
   const begin = useLatest();
   const { choose, clear, ...choice } = useContractChoice(onSelect);
 
   const pick = useCallback(
     (inst: OpenInstallment | undefined) => {
-      chosen.current = inst?.id ?? "";
-      setChosenId(chosen.current);
+      setChosenId(inst?.id ?? "");
       clear();
       if (!inst) return;
       if (inst.contract) choose(inst.contract, inst.id);
@@ -308,16 +304,15 @@ export function InstallmentPicker({ initialId, version, onSelect }: PickerProps)
   );
 
   // ?installmentId= counts only while that installment is open
-  const [linkedId, setLinkedId] = useState(initialId);
   useEffect(() => {
     const isCurrent = begin();
     (async () => {
       const res = await apiFetch<PaginatedResponse<OpenInstallment>>("/installments?open=true&limit=100");
       let rows = res.data;
-      let linked = rows.find((i) => i.id === linkedId);
-      if (linkedId && !linked) {
+      let linked = rows.find((i) => i.id === initialId);
+      if (initialId && !linked) {
         // Not among the first 100: ask for it by itself and show it in the list
-        const one = await apiFetch<{ data: OpenInstallment }>(`/installments/${encodeURIComponent(linkedId)}`);
+        const one = await apiFetch<{ data: OpenInstallment }>(`/installments/${encodeURIComponent(initialId)}`);
         const payable = one.data.status !== "paid" && (!one.data.contract || isLive(one.data.contract.status));
         if (payable) {
           linked = one.data;
@@ -326,22 +321,14 @@ export function InstallmentPicker({ initialId, version, onSelect }: PickerProps)
       }
       if (!isCurrent()) return;
       setList({ rows, total: res.total });
-      setError(linkedId && !linked ? "งวดที่เลือกมาชำระครบแล้วหรือสัญญาปิดแล้ว กรุณาเลือกงวดใหม่" : null);
-      if (linkedId) {
-        setLinkedId(undefined);
-        pick(linked);
-      } else if (chosen.current && !rows.some((i) => i.id === chosen.current)) {
-        // Paid or closed meanwhile: what is no longer in the list cannot stay chosen
-        pick(undefined);
-      }
+      setError(initialId && !linked ? "งวดที่เลือกมาชำระครบแล้วหรือสัญญาปิดแล้ว กรุณาเลือกงวดใหม่" : null);
+      if (initialId) pick(linked);
     })().catch((err) => {
       if (!isCurrent()) return;
-      setList((old) => old ?? { rows: [], total: 0 });
+      setList({ rows: [], total: 0 });
       setError(lookupError(err, "งวดชำระ"));
     });
-    // linkedId is used once, on the first load
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, begin, pick]);
+  }, [initialId, begin, pick]);
 
   return (
     <div className="space-y-2">

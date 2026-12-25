@@ -24,11 +24,11 @@ import {
 
 // ─── List ─────────────────────────────────────────────────────────────────────
 
-const person = { select: { id: true, name: true } } as const;
-const bike = { select: { brand: true, model: true, color: true, chassisNumber: true } } as const;
+export const person = { select: { id: true, name: true } } as const;
+export const bike = { select: { brand: true, model: true, color: true, chassisNumber: true } } as const;
 
 /** Enough to see who paid, for which motorcycle and which item */
-const saleSummary = {
+export const saleSummary = {
   select: {
     id: true,
     status: true,
@@ -42,8 +42,19 @@ const saleSummary = {
   },
 } as const;
 
-export async function listPayments(query: ListPaymentsQuery) {
-  const { page, limit, skip } = parsePaging(query);
+/** Payments of a customer, a contract number or a motorcycle's frame number. */
+function matching(q: string): Prisma.PaymentWhereInput {
+  const customer: Prisma.CustomerWhereInput = { OR: [{ name: { contains: q } }, { phone: { contains: q } }] };
+  const motorcycle: Prisma.MotorcycleWhereInput = { chassisNumber: { contains: q } };
+  const sale: Prisma.SaleWhereInput = { OR: [{ customer }, { buyerCustomer: customer }, { motorcycle }] };
+  const contract: Prisma.ContractWhereInput = {
+    OR: [{ contractNumber: { contains: q } }, { customer }, { contractSales: { some: { sale: { motorcycle } } } }],
+  };
+  return { OR: [{ sale }, { contract }, { installment: { OR: [{ sale }, { contract }] } }] };
+}
+
+/** The payments a list request asks for. */
+export function paymentsWhere(query: ListPaymentsQuery): Prisma.PaymentWhereInput {
   const where: Prisma.PaymentWhereInput = {
     ...(query.installment_id && { installmentId: query.installment_id }),
     ...(query.contract_id && { contractId: query.contract_id }),
@@ -62,6 +73,7 @@ export async function listPayments(query: ListPaymentsQuery) {
     ...(query.verified === false && { rejectedAt: null }),
     ...(query.rejected !== undefined && { rejectedAt: query.rejected ? { not: null } : null }),
   };
+  const and: Prisma.PaymentWhereInput[] = query.q ? [matching(query.q)] : [];
   if (query.date) {
     const { start, end } = bangkokDayRange(new Date(query.date));
     where.paymentDate = { gte: start, lt: end };
@@ -75,14 +87,46 @@ export async function listPayments(query: ListPaymentsQuery) {
       // The invoice is made by the approval, so it tells the day. Payments without
       // one (late fees, paper imports) are found by the day they were paid
       const paid = bangkokDayRange(new Date(query.decided_on));
-      where.AND = {
+      and.push({
         OR: [
           { paymentDate: { gte: paid.start, lt: paid.end } },
           { taxInvoices: { some: { issuedAt: decided } } },
         ],
-      };
+      });
     }
   }
+  return { ...where, AND: and };
+}
+
+/** Newest first; rejected ones by the time of the rejection. */
+export const paymentsOrder = (query: ListPaymentsQuery): Prisma.PaymentOrderByWithRelationInput[] => [
+  ...(query.rejected ? [{ rejectedAt: "desc" as const }] : []),
+  { paymentDate: "desc" },
+  { createdAt: "desc" },
+  { id: "asc" },
+];
+
+/** What the rows made from one slip add up to, also those that are not in `rows`. */
+export async function slipTotals(rows: Array<{ batchId: string | null }>) {
+  const batchIds = [...new Set(rows.flatMap((r) => r.batchId ?? []))];
+  const batches = batchIds.length
+    ? await prisma.payment.groupBy({
+        by: ["batchId"],
+        where: { batchId: { in: batchIds } },
+        _sum: { amount: true },
+        _count: true,
+      })
+    : [];
+  const batchOf = new Map(batches.map((b) => [b.batchId, b]));
+  return (batchId: string | null) => {
+    const batch = batchOf.get(batchId);
+    return { batchTotal: batch ? Number(batch._sum.amount) : null, batchCount: batch?._count ?? 1 };
+  };
+}
+
+export async function listPayments(query: ListPaymentsQuery) {
+  const { page, limit, skip } = parsePaging(query);
+  const where = paymentsWhere(query);
 
   const [rows, total] = await Promise.all([
     prisma.payment.findMany({
@@ -107,37 +151,13 @@ export async function listPayments(query: ListPaymentsQuery) {
         rejectedBy: person,
         taxInvoices: true,
       },
-      orderBy: [
-        ...(query.rejected ? [{ rejectedAt: "desc" as const }] : []),
-        { paymentDate: "desc" },
-        { createdAt: "desc" },
-        { id: "asc" },
-      ],
+      orderBy: paymentsOrder(query),
     }),
     prisma.payment.count({ where }),
   ]);
 
-  // Rows of one slip are approved one by one, so show what they add up to
-  const batchIds = [...new Set(rows.flatMap((r) => r.batchId ?? []))];
-  const batches = batchIds.length
-    ? await prisma.payment.groupBy({
-        by: ["batchId"],
-        where: { batchId: { in: batchIds } },
-        _sum: { amount: true },
-        _count: true,
-      })
-    : [];
-  const batchOf = new Map(batches.map((b) => [b.batchId, b]));
-
-  const data = rows.map((row) => {
-    const batch = batchOf.get(row.batchId);
-    return {
-      ...row,
-      purpose: effectivePurpose(row, row.sale),
-      batchTotal: batch ? Number(batch._sum.amount) : null,
-      batchCount: batch?._count ?? 1,
-    };
-  });
+  const slipOf = await slipTotals(rows);
+  const data = rows.map((row) => ({ ...row, purpose: effectivePurpose(row, row.sale), ...slipOf(row.batchId) }));
   return { data, total, page };
 }
 

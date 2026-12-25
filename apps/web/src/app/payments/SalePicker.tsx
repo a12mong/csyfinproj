@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { PaginatedResponse } from "@csyfinproj/shared";
 import { apiFetch } from "@/lib/api";
 import { TH, formatDate, formatPrice } from "@/lib/format";
 import { bikeLabel, isLive, lookupError, useLatest } from "./helpers";
 import type { PickerProps } from "./ContractPickers";
-import type { Receivable, SaleDetail, SaleRow, Target } from "./types";
+import type { Receivable, SaleDetail, SaleRow } from "./types";
 import { Label, Notice, ResultButton, SearchBox } from "./ui";
 
 const MAX_RESULTS = 20;
@@ -26,8 +26,6 @@ interface SalePickerProps extends PickerProps {
   initialPurpose?: string;
   initialAddonId?: string;
   onOpenContract: (contractId: string) => void;
-  /** The chosen item with balances read again: what was typed stays */
-  onRefresh: (target: Target) => void;
 }
 
 /** Money for the sale itself: down payment, finance payout, commission, add-ons, cash price. */
@@ -35,11 +33,9 @@ export function SalePicker({
   initialId,
   initialPurpose,
   initialAddonId,
-  version,
   target,
   onSelect,
   onOpenContract,
-  onRefresh,
 }: SalePickerProps) {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
@@ -47,18 +43,15 @@ export function SalePicker({
   const [sale, setSale] = useState<SaleDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const begin = useLatest();
-  const chosen = useRef<string | null>(null);
 
   const choose = useCallback(
-    (detail: SaleDetail, item: Receivable | undefined) => {
-      chosen.current = item ? itemKey(item) : null;
-      onSelect(item ? { kind: "sale", sale: detail, item } : null, item?.outstanding);
-    },
+    (detail: SaleDetail, item: Receivable | undefined) =>
+      onSelect(item ? { kind: "sale", sale: detail, item } : null, item?.outstanding),
     [onSelect]
   );
 
   const load = useCallback(
-    async (id: string, pick: (items: Receivable[]) => Receivable | undefined, isReload = false) => {
+    async (id: string, pick: (items: Receivable[]) => Receivable | undefined) => {
       const isCurrent = begin();
       setError(null);
       setLoading(true);
@@ -67,16 +60,14 @@ export function SalePicker({
         if (!isCurrent()) return;
         setSale(data);
         const payable = data.status === "cancelled" ? [] : (data.receivables ?? []).filter((r) => r.outstanding > 0);
-        const item = pick(payable);
-        if (isReload && item) onRefresh({ kind: "sale", sale: data, item });
-        else choose(data, item);
+        choose(data, pick(payable));
       } catch (err) {
         if (isCurrent()) setError(lookupError(err, "รายการขาย"));
       } finally {
         if (isCurrent()) setLoading(false);
       }
     },
-    [begin, choose, onRefresh]
+    [begin, choose]
   );
 
   useEffect(() => {
@@ -89,22 +80,12 @@ export function SalePicker({
     });
   }, [initialId, initialPurpose, initialAddonId, load]);
 
-  // Balances may have changed: read the sale again, keep the item if it is still owed
-  const saleId = sale?.id;
-  const seenVersion = useRef(version);
-  useEffect(() => {
-    if (seenVersion.current === version) return;
-    seenVersion.current = version;
-    if (saleId) load(saleId, (items) => items.find((r) => itemKey(r) === chosen.current), true);
-  }, [version, saleId, load]);
-
   function reset() {
     begin();
     setLoading(false);
     setResults(null);
     setSale(null);
     setError(null);
-    chosen.current = null;
     onSelect(null);
   }
 

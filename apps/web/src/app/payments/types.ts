@@ -1,4 +1,5 @@
 import type { Installment, Payment, TaxInvoice } from "@csyfinproj/shared";
+import type { PaymentState } from "@/lib/paymentStatus";
 
 export type PaymentPurpose =
   | "installment"
@@ -75,19 +76,49 @@ export type Target =
   | { kind: "installment"; installment: OpenInstallment }
   | { kind: "sale"; sale: SaleDetail; item: Receivable };
 
-type SaleSummary = SaleRow & { financeCompanyName?: string | null };
-
-export interface PaymentRow extends Omit<Payment, "contract"> {
+/** One payment inside a bill of GET /payments/bills */
+export interface BillPayment
+  extends Pick<
+    Payment,
+    "id" | "amount" | "paymentDate" | "paymentChannel" | "slipImageUrl" | "verified" | "rejectedAt" | "notes"
+  > {
   purpose: PaymentPurpose;
-  /** Total of the rows made from the same slip; null on old rows */
+  /** The same on every row made from one slip; null on old rows */
+  batchId: string | null;
+  /** Total of the rows of that slip, those not in this list included */
   batchTotal: number | null;
   batchCount: number;
-  installment?: (Installment & { sale?: SaleSummary | null }) | null;
-  contract?: ContractRow | null;
-  sale?: SaleSummary | null;
+  installment?: Pick<Installment, "id" | "installmentNumber" | "dueDate"> | null;
   addon?: { id: string; name: string } | null;
   recordedBy?: Person | null;
   verifiedBy?: Person | null;
   rejectedBy?: Person | null;
-  taxInvoices?: TaxInvoice[];
+  taxInvoices: Array<Pick<TaxInvoice, "id" | "invoiceNumber">>;
+}
+
+export interface BillSale extends SaleRow {
+  financeCompanyName?: string | null;
+  createdAt: string;
+}
+
+export interface BillContract extends Omit<ContractRow, "contractSales"> {
+  contractSales: Array<{ sale: { id: string; motorcycle?: Bike | null } | null }>;
+}
+
+/** What one sale or one contract brought in: the payments the list asked for, and a count of the rest. */
+export interface PaymentBill {
+  /** "other" = a payment that belongs to neither */
+  kind: "sale" | "contract" | "other";
+  id: string;
+  sale: BillSale | null;
+  contract: BillContract | null;
+  payments: BillPayment[];
+  others: Record<PaymentState, { count: number; amount: number }> | null;
+}
+
+export interface BillsResponse {
+  data: PaymentBill[];
+  /** Bills, not payments */
+  total: number;
+  counts: { all: number; sale: number; contract: number };
 }

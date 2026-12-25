@@ -9,7 +9,7 @@ import { usePreview } from "@/lib/usePreview";
 import { ContractPicker, CustomerPicker, InstallmentPicker, type PickerProps } from "./ContractPickers";
 import { SalePicker, buyerOf } from "./SalePicker";
 import { AllocationPreview, ContractBalance } from "./TargetSummary";
-import { allocate, fetchOpenInstallments, owedOn } from "./helpers";
+import { allocate, owedOn } from "./helpers";
 import type { Target } from "./types";
 import { Label, Notice, inputClass } from "./ui";
 
@@ -47,16 +47,13 @@ function payerOf(target: Target): string {
 
 /**
  * One payment. The money goes to `target` and nothing else: every picker clears it
- * as soon as its search changes, and the page mounts a new form after each save.
+ * as soon as its search changes, and every payment starts with a new form.
  */
 export function ReceiveForm({
   preset,
-  version,
   onSaved,
 }: {
   preset: Preset;
-  /** Raised when a payment was approved or rejected, so balances may have changed */
-  version: number;
   /** `mode` = the way of searching in use, to go on with */
   onSaved: (message: string, mode: Mode) => void;
 }) {
@@ -77,11 +74,6 @@ export function ReceiveForm({
     setError(null);
   }, []);
 
-  const refresh = useCallback((next: Target) => {
-    setTarget(next);
-    setAmount((typed) => (toNum(typed) > balanceOf(next) ? String(balanceOf(next)) : typed));
-  }, []);
-
   function changePicker(next: Preset) {
     setPicker(next);
     select(null);
@@ -97,7 +89,7 @@ export function ReceiveForm({
   // ── Late fee owed on the chosen contract, as of the payment date ──
   const contractId = target?.kind === "contract" ? target.contract.id : null;
   const lateFees = usePreview<ContractLateFees>(
-    contractId && paymentDate ? `/late-fees/contracts/${contractId}?as_of=${paymentDate}&v=${version}` : null
+    contractId && paymentDate ? `/late-fees/contracts/${contractId}?as_of=${paymentDate}` : null
   );
   const owedFees = contractId && !lateFees.loading ? lateFees.data : null;
   const owedFee = owedFees?.outstanding ?? 0;
@@ -111,24 +103,6 @@ export function ReceiveForm({
     if (feeTyped.current) return;
     setLateFeeAmount(owedFee > 0 ? String(owedFee) : "");
   }, [owedFees, owedFee]);
-
-  // ── Someone approved or rejected: show today's balances ──
-  const seenVersion = useRef(version);
-  useEffect(() => {
-    if (seenVersion.current === version) return;
-    seenVersion.current = version;
-    if (!contractId) return;
-    let stale = false;
-    fetchOpenInstallments(contractId)
-      .then((installments) => {
-        if (stale) return;
-        setTarget((t) => (t?.kind === "contract" && t.contract.id === contractId ? { ...t, installments } : t));
-      })
-      .catch(() => {}); // the API checks the balance again on save
-    return () => {
-      stale = true;
-    };
-  }, [version, contractId]);
 
   const paid = toNum(amount);
   const fee = owedFee > 0 ? toNum(lateFeeAmount) : 0;
@@ -198,10 +172,10 @@ export function ReceiveForm({
     }
   }
 
-  const pickerProps: PickerProps = { initialId: picker.id, version, target, onSelect: select };
+  const pickerProps: PickerProps = { initialId: picker.id, target, onSelect: select };
 
   return (
-    <form onSubmit={submit} className="px-6 py-5 space-y-4">
+    <form onSubmit={submit} className="space-y-4">
       <div>
         <Label required>วิธีค้นหารายการ</Label>
         <div className="flex gap-2">
@@ -231,7 +205,6 @@ export function ReceiveForm({
           {...pickerProps}
           initialPurpose={picker.purpose}
           initialAddonId={picker.addonId}
-          onRefresh={refresh}
           onOpenContract={(id) => changePicker({ mode: "contract", id })}
         />
       )}

@@ -68,6 +68,16 @@ export function formatDateTime(d: string | Date | null | undefined): string {
   });
 }
 
+/** 14:30 */
+export function formatTime(d: string | Date): string {
+  return new Date(d).toLocaleTimeString("th-TH", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: TIME_ZONE,
+  });
+}
+
 /** Calendar day of a date-only API value (or of a Date), YYYY-MM-DD */
 function dayOf(d: string | Date): string {
   return (typeof d === "string" ? d : d.toISOString()).slice(0, 10);
