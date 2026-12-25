@@ -6,7 +6,7 @@ import { formatFile } from "../../lib/receiving-files.js";
 import { TX_OPTIONS } from "../grn/delivery-notes.service.js";
 import { priceDocument } from "../grn/document-math.js";
 import { readDocumentFile } from "../grn/document-reader.js";
-import { differingCharacters } from "../bike-receiving/bike-code.js";
+import { matchMisread } from "../bike-receiving/misread.js";
 import { UNKNOWN_COLOR } from "../bike-receiving/service.js";
 import type { ListPurchaseInvoicesInput, SavePurchaseInvoiceInput } from "./schemas.js";
 
@@ -270,9 +270,6 @@ export async function availableBikes(invoiceId?: string) {
 
 // ─── Reading the paper ────────────────────────────────────────────────────────
 
-/** A frame number read from a photo may have this many wrong characters and still be recognised. */
-const MISREAD_LIMIT = 2;
-
 /**
  * Read an invoice (photo or PDF) and find its bikes among those received. The
  * frame numbers of received bikes were scanned, so they are right; a number that
@@ -302,7 +299,11 @@ export async function readPurchaseInvoice(file: Buffer) {
       select: { chassisNumber: true, deliveryNote: { select: { noteNumber: true } } },
     }),
   ]);
-  const taken = new Set(exact.map((m) => m.chassisNumber));
+  const known = new Set([...exact, ...listed].map((m) => m.chassisNumber));
+  const misread = matchMisread(
+    read.filter((c) => !known.has(c)),
+    waiting.map((m) => m.chassisNumber).filter((c) => !known.has(c))
+  );
 
   const bikes = doc.bikes.map((b) => {
     const line = {
@@ -324,13 +325,8 @@ export async function readPurchaseInvoice(file: Buffer) {
         bike: formatBike(found),
       };
     }
-    const near = waiting.filter(
-      (m) => !taken.has(m.chassisNumber) && differingCharacters(m.chassisNumber, b.chassis_number) <= MISREAD_LIMIT
-    );
-    if (near.length === 1) {
-      taken.add(near[0]!.chassisNumber);
-      return { ...line, state: "matched" as const, misread: true, bike: formatBike(near[0]!) };
-    }
+    const real = waiting.find((m) => m.chassisNumber === misread.get(b.chassis_number));
+    if (real) return { ...line, state: "matched" as const, misread: true, bike: formatBike(real) };
     const note = listed.find((l) => l.chassisNumber === b.chassis_number)?.deliveryNote.noteNumber;
     return { ...line, state: "not_received" as const, waiting_note: note ?? null, bike: null };
   });

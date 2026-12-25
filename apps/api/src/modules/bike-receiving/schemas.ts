@@ -66,10 +66,6 @@ export const scanSchema = z.object({
   /** What the barcode says */
   code: z.string().trim().min(1).max(300),
   method: z.enum(["camera", "scanner", "manual"]),
-  /** The bike is not on the paper: add it to the note */
-  add: z.boolean().optional(),
-  /** The bike is this row, whose frame number was read wrongly from the photo */
-  instead_of: z.string().max(36).optional(),
 });
 
 export const receiveSchema = z.object({ received: z.boolean() });
@@ -77,6 +73,14 @@ export const receiveSchema = z.object({ received: z.boolean() });
 export const submitSchema = z.object({
   /** Needed when bikes on the paper were not found */
   accept_missing: z.boolean().optional(),
+  /**
+   * Scanned bikes whose number was not found on the paper, but which are on it:
+   * as the row `paper_id`, read wrongly from the photo, or (null) not read at all
+   */
+  on_paper: z
+    .array(z.object({ id: z.string().max(36), paper_id: z.string().max(36).nullable() }))
+    .max(500)
+    .optional(),
   expected_updated_at: stamp.optional(),
 });
 
@@ -97,4 +101,5 @@ export type UpdateBikeNoteInput = z.infer<typeof updateBikeNoteSchema>;
 export type AddBikeInput = z.infer<typeof addBikeSchema>;
 export type BikeUpdate = z.infer<typeof updateBikesSchema>["bikes"][number];
 export type ScanInput = z.infer<typeof scanSchema>;
+export type SubmitInput = z.infer<typeof submitSchema>;
 export type ApproveInput = z.infer<typeof approveSchema>;

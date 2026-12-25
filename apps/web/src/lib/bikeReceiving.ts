@@ -34,6 +34,8 @@ export interface BikeApi {
   motorcycle_id: string | null;
   motorcycle_status: "in_stock" | "reserved" | "sold" | null;
   invoice: { id: string; invoice_number: string; status: "draft" | "confirmed" } | null;
+  /** Scanned, but not on the paper: the row of the paper that is probably this bike, read wrongly from the photo */
+  looks_like: string | null;
 }
 
 export interface BikeNoteApi {
@@ -47,6 +49,8 @@ export interface BikeNoteApi {
   /** Number of bikes the paper says are on the truck */
   expected_count: number | null;
   return_reason: string | null;
+  /** Against the paper. A bike and the row it looks like count as one. */
+  counts: { received: number; on_paper: number; missing: number; extra: number };
   received_by: Person;
   submitted_at: string | null;
   submitted_by: Person;
@@ -59,7 +63,6 @@ export interface BikeNoteApi {
 
 export type ScanOutcome =
   | { result: "received" | "added" | "already"; bike_id: string }
-  | { result: "not_listed"; chassis_number: string; similar: string[] }
   | { result: "need_frame" };
 
 export interface DocumentReadApi {

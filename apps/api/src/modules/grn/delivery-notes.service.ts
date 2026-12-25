@@ -768,7 +768,7 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
 
 const EMPTY_PROGRESS = { listed: 0, received: 0, invoiced: 0 };
 
-/** Per scanned note: bikes on it, bikes ticked off, and bikes on a confirmed purchase tax invoice. */
+/** Per scanned note: bikes on the paper, bikes ticked off, and bikes on a confirmed purchase tax invoice. */
 async function bikeProgress(noteIds: string[]) {
   const progress = new Map<string, typeof EMPTY_PROGRESS>();
   if (noteIds.length === 0) return progress;
@@ -776,6 +776,7 @@ async function bikeProgress(noteIds: string[]) {
     where: { deliveryNoteId: { in: noteIds } },
     select: {
       deliveryNoteId: true,
+      onDocument: true,
       receivedAt: true,
       motorcycle: {
         select: {
@@ -792,7 +793,7 @@ async function bikeProgress(noteIds: string[]) {
   });
   for (const bike of bikes) {
     const p = progress.get(bike.deliveryNoteId) ?? { ...EMPTY_PROGRESS };
-    p.listed++;
+    if (bike.onDocument) p.listed++;
     if (bike.receivedAt) p.received++;
     if (bike.motorcycle && bike.motorcycle._count.purchaseInvoiceItems > 0) p.invoiced++;
     progress.set(bike.deliveryNoteId, p);
