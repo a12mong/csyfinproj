@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asMoments, dayOf, longDate, monthOf, periodText, shortDate } from "../../src/modules/reports/format";
+import { asMoments, count, dayOf, longDate, money, monthOf, periodText, shortDate } from "../../src/modules/reports/format";
 import { reportsHtml, splitIntoPages } from "../../src/modules/reports/print";
 import type { Report, Row, Sheet } from "../../src/modules/reports/report";
 
@@ -22,6 +22,13 @@ const sheet = (rows: Row[], extra: Partial<Sheet> = {}): Sheet => ({
 });
 const report = (sheets: Sheet[], checks: string[] = []): Report => ({ key: "sales_vat", title: "รายงานทดสอบ", sheets, checks });
 const print = (reports: Report[], printNow = false) => reportsHtml(reports, { shop, printNow, notices: [] });
+
+describe("Figures on a report", () => {
+  it("writes a zero without a minus", () => {
+    expect([count(-0), count(0), count(-1200)]).toEqual(["0", "0", "-1,200"]);
+    expect([money(-0), money(-0.001), money(-0.01), money(null)]).toEqual(["0.00", "0.00", "-0.01", "-"]);
+  });
+});
 
 describe("Days on a report", () => {
   it("takes the day in Thailand, not in UTC", () => {

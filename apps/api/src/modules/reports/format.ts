@@ -20,10 +20,14 @@ const MONTHS = [
 const wholeNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const twoDecimals = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export const count = (n: number): string => wholeNumber.format(n);
+/** "-0" and "-0.00" are zeros too */
+const withoutMinusZero = (figure: string) => (/^-[0.]+$/.test(figure) ? figure.slice(1) : figure);
+
+export const count = (n: number): string => withoutMinusZero(wholeNumber.format(n));
 
 /** 1,234.50; "-" for a figure nobody recorded */
-export const money = (n: unknown): string => (n == null ? "-" : twoDecimals.format(Number(n)));
+export const money = (n: unknown): string =>
+  n == null ? "-" : withoutMinusZero(twoDecimals.format(Number(n)));
 
 // ─── Days ─────────────────────────────────────────────────────────────────────
 
