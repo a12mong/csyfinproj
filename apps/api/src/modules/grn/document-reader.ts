@@ -1,7 +1,7 @@
 import { spawn } from "child_process";
 import sharp from "sharp";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "fs/promises";
-import { tmpdir } from "os";
+import { availableParallelism, tmpdir } from "os";
 import { join } from "path";
 import { printOnly, straighten } from "./document-image.js";
 import { mergeReadings, parseDocumentText, settleModels, withoutThaiFields } from "./document-parser.js";
@@ -19,7 +19,26 @@ export class ReaderUnavailableError extends Error {
   statusCode = 503;
 }
 
-function runTesseract(image: Buffer, pageMode: "4" | "6", language: string): Promise<string> {
+// Each run takes up to 150 MB, and the server is small and does more than this
+const AT_ONCE = Math.min(3, availableParallelism());
+let running = 0;
+const waiting: Array<() => void> = [];
+
+/** Read a picture as soon as fewer than AT_ONCE others are being read. */
+async function runTesseract(image: Buffer, pageMode: "4" | "6", language: string): Promise<string> {
+  if (running >= AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve));
+  else running++;
+  try {
+    return await tesseract(image, pageMode, language);
+  } finally {
+    // Hand the place on, or give it up
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
+function tesseract(image: Buffer, pageMode: "4" | "6", language: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.env.TESSERACT_PATH ?? "tesseract",
