@@ -67,6 +67,19 @@ enum DeliveryItemType {
   accessory
 }
 
+/// How a motorcycle was ticked off when it arrived
+enum BikeScanMethod {
+  camera
+  scanner
+  manual
+}
+
+enum PurchaseInvoiceStatus {
+  draft
+  confirmed
+  cancelled
+}
+
 enum SaleStatus {
   active
   completed
@@ -174,6 +187,11 @@ model User {
   rejectedPayments  Payment[] @relation("RejectedBy")
   deliveryNotes         DeliveryNote[]      @relation("ReceivedBy")
   verifiedDeliveryNotes DeliveryNote[]      @relation("DeliveryNoteVerifiedBy")
+  submittedDeliveryNotes DeliveryNote[]     @relation("DeliveryNoteSubmittedBy")
+  receivedBikes         DeliveryNoteBike[]
+  receivingFiles        ReceivingFile[]
+  createdPurchaseInvoices   PurchaseInvoice[] @relation("PurchaseInvoiceCreatedBy")
+  confirmedPurchaseInvoices PurchaseInvoice[] @relation("PurchaseInvoiceConfirmedBy")
   permissions       UserPermission[]
   createdContracts  Contract[] @relation("CreatedContracts")
   lateFeeWaivers   LateFeeWaiver[] @relation("LateFeeWaivedBy")
@@ -241,16 +259,19 @@ model Motorcycle {
   model         String           @db.VarChar(255)
   year          Int
   chassisNumber String           @unique @map("chassis_number") @db.VarChar(100)
-  engineNumber  String           @unique @map("engine_number") @db.VarChar(100)
+  // Not on the bike's label: null until read off the bike or its tax invoice
+  engineNumber  String?          @unique @map("engine_number") @db.VarChar(100)
   color         String           @db.VarChar(50)
-  costPrice     Decimal          @map("cost_price") @db.Decimal(12, 2) // before VAT
+  // Before VAT. Null while a received bike waits for its purchase tax invoice
+  costPrice     Decimal?         @map("cost_price") @db.Decimal(12, 2)
   costVat       Decimal?         @map("cost_vat") @db.Decimal(12, 2) // null: not recorded
   sellingPrice  Decimal          @map("selling_price") @db.Decimal(12, 2)
   status        MotorcycleStatus @default(in_stock)
   createdAt     DateTime         @default(now()) @map("created_at")
   updatedAt     DateTime         @updatedAt @map("updated_at")
 
-  // Codes printed on the supplier's invoice: "Version" and "Code" columns
+  // Codes printed on the supplier's invoice: "Version" and "Code" columns.
+  // The version is the shop's SKU: every bike of one model has the same one.
   modelVersion String? @map("model_version") @db.VarChar(50)
   modelCode    String? @map("model_code") @db.VarChar(50)
 
@@ -258,6 +279,8 @@ model Motorcycle {
 
   sales              Sale[]
   deliveryNoteItem   DeliveryNoteItem? @relation(fields: [deliveryNoteItemId], references: [id])
+  deliveryNoteBike   DeliveryNoteBike?
+  purchaseInvoiceItems PurchaseInvoiceItem[]
 
   @@index([status])
   @@index([modelVersion])
@@ -513,12 +536,25 @@ model DeliveryNote {
   verifiedByUserId String?   @map("verified_by_user_id") @db.VarChar(36)
   verifiedAt       DateTime? @map("verified_at")
 
+  // Motorcycles checked against the supplier's delivery note by scanning each
+  // one. Such a note has `bikes` instead of `items` and no prices: these come
+  // later, from the purchase tax invoice. While pending it is being scanned, or,
+  // once submitted, waits for the manager's approval.
+  bikeScan          Boolean   @default(false) @map("bike_scan")
+  expectedCount     Int?      @map("expected_count") // number of bikes on the paper
+  submittedAt       DateTime? @map("submitted_at")
+  submittedByUserId String?   @map("submitted_by_user_id") @db.VarChar(36)
+  returnReason      String?   @map("return_reason") @db.VarChar(500) // why the manager sent it back
+
   createdAt        DateTime           @default(now()) @map("created_at")
   updatedAt        DateTime           @updatedAt @map("updated_at")
 
-  receivedBy User               @relation("ReceivedBy", fields: [receivedByUserId], references: [id])
-  verifiedBy User?              @relation("DeliveryNoteVerifiedBy", fields: [verifiedByUserId], references: [id])
-  items      DeliveryNoteItem[]
+  receivedBy  User               @relation("ReceivedBy", fields: [receivedByUserId], references: [id])
+  verifiedBy  User?              @relation("DeliveryNoteVerifiedBy", fields: [verifiedByUserId], references: [id])
+  submittedBy User?              @relation("DeliveryNoteSubmittedBy", fields: [submittedByUserId], references: [id])
+  items       DeliveryNoteItem[]
+  bikes       DeliveryNoteBike[]
+  files       ReceivingFile[]
 
   @@index([status])
   @@index([receivedDate])
@@ -562,6 +598,123 @@ model DeliveryNoteItem {
   @@index([addonId])
   @@index([partNumber])
   @@map("delivery_note_items")
+}
+
+/// One motorcycle on a delivery note: listed on the paper, ticked off, or both
+model DeliveryNoteBike {
+  id               String          @id @default(uuid()) @db.VarChar(36)
+  deliveryNoteId   String          @map("delivery_note_id") @db.VarChar(36)
+  chassisNumber    String          @map("chassis_number") @db.VarChar(100)
+  engineNumber     String?         @map("engine_number") @db.VarChar(100)
+  model            String?         @db.VarChar(255)
+  modelVersion     String?         @map("model_version") @db.VarChar(50) // SKU
+  modelCode        String?         @map("model_code") @db.VarChar(50)
+  color            String?         @db.VarChar(50)
+  year             Int?
+  sellingPrice     Decimal?        @map("selling_price") @db.Decimal(12, 2)
+  // False: it came with the truck but is not on the paper (or no list was entered)
+  onDocument       Boolean         @default(true) @map("on_document")
+  // Names of fields read from a photo that nobody has confirmed yet
+  unsure           Json?
+  conditionNote    String?         @map("condition_note") @db.VarChar(500) // damage seen on arrival
+  receivedAt       DateTime?       @map("received_at")
+  receivedByUserId String?         @map("received_by_user_id") @db.VarChar(36)
+  scanMethod       BikeScanMethod? @map("scan_method")
+  // Set when the note is approved and the bike enters stock
+  motorcycleId     String?         @unique @map("motorcycle_id") @db.VarChar(36)
+  sortOrder        Int             @default(0) @map("sort_order")
+  createdAt        DateTime        @default(now()) @map("created_at")
+
+  deliveryNote DeliveryNote @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
+  receivedBy   User?        @relation(fields: [receivedByUserId], references: [id], onDelete: SetNull)
+  motorcycle   Motorcycle?  @relation(fields: [motorcycleId], references: [id], onDelete: SetNull)
+
+  @@unique([deliveryNoteId, chassisNumber])
+  @@index([chassisNumber])
+  @@map("delivery_note_bikes")
+}
+
+/// The supplier's tax invoice for motorcycles. It may cover part of one delivery
+/// note or several of them, and is where the cost of each bike comes from.
+model PurchaseInvoice {
+  id             String    @id @default(uuid()) @db.VarChar(36)
+  invoiceNumber  String    @map("invoice_number") @db.VarChar(50)
+  supplierName   String    @map("supplier_name") @db.VarChar(255)
+  supplierTaxId  String?   @map("supplier_tax_id") @db.VarChar(20)
+  supplierBranch String?   @map("supplier_branch") @db.VarChar(50)
+  invoiceDate    DateTime? @map("invoice_date") @db.Date
+  dueDate        DateTime? @map("due_date") @db.Date
+  orderNumber    String?   @map("order_number") @db.VarChar(100)
+  notes          String?   @db.Text
+
+  vatRate          Decimal  @map("vat_rate") @db.Decimal(5, 2)
+  pricesIncludeVat Boolean  @default(false) @map("prices_include_vat")
+  // Totals typed from the paper; null where nothing was typed
+  documentSubtotal Decimal? @map("document_subtotal") @db.Decimal(12, 2)
+  documentVat      Decimal? @map("document_vat") @db.Decimal(12, 2)
+  documentTotal    Decimal? @map("document_total") @db.Decimal(12, 2)
+  // Totals in use: the paper's where typed, otherwise from the bikes
+  subtotal         Decimal  @db.Decimal(12, 2)
+  vatAmount        Decimal  @map("vat_amount") @db.Decimal(12, 2)
+  grandTotal       Decimal  @map("grand_total") @db.Decimal(12, 2)
+  // Why it was confirmed although the bikes don't add up to the paper
+  differenceReason String?  @map("difference_reason") @db.VarChar(500)
+
+  status            PurchaseInvoiceStatus @default(draft)
+  createdByUserId   String                @map("created_by_user_id") @db.VarChar(36)
+  confirmedByUserId String?               @map("confirmed_by_user_id") @db.VarChar(36)
+  confirmedAt       DateTime?             @map("confirmed_at")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+
+  createdBy   User                  @relation("PurchaseInvoiceCreatedBy", fields: [createdByUserId], references: [id])
+  confirmedBy User?                 @relation("PurchaseInvoiceConfirmedBy", fields: [confirmedByUserId], references: [id])
+  items       PurchaseInvoiceItem[]
+  files       ReceivingFile[]
+
+  @@index([status])
+  @@index([invoiceNumber])
+  @@index([invoiceDate])
+  @@map("purchase_invoices")
+}
+
+model PurchaseInvoiceItem {
+  id                 String   @id @default(uuid()) @db.VarChar(36)
+  purchaseInvoiceId  String   @map("purchase_invoice_id") @db.VarChar(36)
+  motorcycleId       String   @map("motorcycle_id") @db.VarChar(36)
+  // The same id while the invoice counts, null once it is cancelled. Being
+  // unique, it keeps a bike from ending up on two invoices.
+  activeMotorcycleId String?  @unique @map("active_motorcycle_id") @db.VarChar(36)
+  price              Decimal? @db.Decimal(12, 2) // as printed; null in a draft
+  costPrice          Decimal? @map("cost_price") @db.Decimal(12, 2) // before VAT
+  costVat            Decimal? @map("cost_vat") @db.Decimal(12, 2) // the bike's share of the invoice's VAT
+  sortOrder          Int      @default(0) @map("sort_order")
+
+  purchaseInvoice PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  motorcycle      Motorcycle      @relation(fields: [motorcycleId], references: [id])
+
+  @@index([purchaseInvoiceId])
+  @@index([motorcycleId])
+  @@map("purchase_invoice_items")
+}
+
+/// Photo or PDF of a delivery note or a purchase tax invoice, kept in SECURE_UPLOAD_DIR
+model ReceivingFile {
+  id                String   @id @default(uuid()) @db.VarChar(36)
+  deliveryNoteId    String?  @map("delivery_note_id") @db.VarChar(36)
+  purchaseInvoiceId String?  @map("purchase_invoice_id") @db.VarChar(36)
+  fileName          String   @map("file_name") @db.VarChar(255)
+  mimeType          String   @map("mime_type") @db.VarChar(100)
+  uploadedByUserId  String?  @map("uploaded_by_user_id") @db.VarChar(36)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  deliveryNote    DeliveryNote?    @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
+  purchaseInvoice PurchaseInvoice? @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  uploadedBy      User?            @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([deliveryNoteId])
+  @@index([purchaseInvoiceId])
+  @@map("receiving_files")
 }
 
 model Contract {

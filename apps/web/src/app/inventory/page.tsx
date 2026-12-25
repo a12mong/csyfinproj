@@ -1003,6 +1003,9 @@ export default function InventoryPage() {
                           <td className="px-5 py-3 font-medium text-gray-900">
                             {moto.brand} {moto.model}
                             <p className="text-xs font-normal text-gray-500">
+                              {moto.modelVersion && (
+                                <span className="font-mono text-gray-700">{moto.modelVersion} · </span>
+                              )}
                               ปี {moto.year} · {moto.color}
                             </p>
                           </td>
@@ -1010,7 +1013,7 @@ export default function InventoryPage() {
                             {moto.chassisNumber || "-"}
                           </td>
                           <td className="px-5 py-3 text-gray-500 font-mono text-xs">
-                            {moto.engineNumber || "-"}
+                            {moto.engineNumber || <span className="font-sans text-amber-700">ยังไม่มี</span>}
                           </td>
                           {canSeeCost && <CostCells costPrice={moto.costPrice} costVat={moto.costVat} />}
                           <td className="px-5 py-3 text-right text-gray-900 font-medium">

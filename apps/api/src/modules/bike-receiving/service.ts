@@ -1,0 +1,733 @@
+import { randomUUID } from "crypto";
+import { readFile } from "fs/promises";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../../lib/prisma.js";
+import { httpError } from "../../lib/http-error.js";
+import { bangkokNow } from "../../lib/dates.js";
+import { formatFile, saveReceivingFile } from "../../lib/receiving-files.js";
+import {
+  findExistingDocument,
+  isUniqueViolation,
+  nextNoteNumber,
+  TX_OPTIONS,
+} from "../grn/delivery-notes.service.js";
+import { readDocumentFile } from "../grn/document-reader.js";
+import { brandOf, codeFits, frameModel, parseBikeCode } from "./bike-code.js";
+import { matchMisread, readAgain } from "./misread.js";
+import type {
+  AddBikeInput,
+  ApproveInput,
+  BikeUpdate,
+  CreateBikeNoteInput,
+  ScanInput,
+  SubmitInput,
+  UpdateBikeNoteInput,
+} from "./schemas.js";
+
+/**
+ * Receiving motorcycles the way the shop does it:
+ *
+ *   1. open a note and photograph the delivery note that came with the truck,
+ *      which gives the list of bikes
+ *   2. scan the barcode of every bike; each scan ticks one off the list. The
+ *      scanned number is the right one: a bike that isn't on the list, usually
+ *      because the photo was read wrongly, is received all the same and compared
+ *      with the paper once, at the end
+ *   3. submit; a manager checks it, sets selling prices and approves, and only
+ *      then do the bikes enter stock
+ *
+ * Costs are not known yet at that point. They come from the purchase tax
+ * invoice (modules/purchase-invoices).
+ */
+
+type Tx = Prisma.TransactionClient;
+
+const person = { select: { id: true, name: true } };
+const detailInclude = {
+  receivedBy: person,
+  submittedBy: person,
+  verifiedBy: person,
+  files: { orderBy: { createdAt: "asc" } },
+  bikes: {
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    include: {
+      receivedBy: person,
+      motorcycle: {
+        select: {
+          status: true,
+          brand: true,
+          purchaseInvoiceItems: {
+            where: { activeMotorcycleId: { not: null } },
+            select: { purchaseInvoice: { select: { id: true, invoiceNumber: true, status: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.DeliveryNoteInclude;
+
+type NoteDetail = Prisma.DeliveryNoteGetPayload<{ include: typeof detailInclude }>;
+type BikeDetail = NoteDetail["bikes"][number];
+type BikeRow = Prisma.DeliveryNoteBikeGetPayload<object>;
+
+export type Stage = "receiving" | "submitted" | "approved" | "cancelled";
+
+function stageOf(note: { status: string; submittedAt: Date | null }): Stage {
+  if (note.status === "verified") return "approved";
+  if (note.status === "cancelled") return "cancelled";
+  return note.submittedAt ? "submitted" : "receiving";
+}
+
+const unsureOf = (bike: { unsure: Prisma.JsonValue | null }): string[] =>
+  Array.isArray(bike.unsure) ? (bike.unsure as string[]) : [];
+
+/** What can be told about a bike from its row alone */
+type Counted = { chassisNumber: string; onDocument: boolean; receivedAt: Date | null };
+
+/** Scanned bikes that are probably on the paper under a number read wrongly (paper → scanned). */
+function misreadOn(bikes: Counted[]): Map<string, string> {
+  return matchMisread(
+    bikes.filter((b) => b.onDocument && !b.receivedAt).map((b) => b.chassisNumber),
+    bikes.filter((b) => !b.onDocument && b.receivedAt).map((b) => b.chassisNumber)
+  );
+}
+
+/** Bikes received, missing and too many, against the paper. `misread`: pairs that are one bike. */
+function countBikes(bikes: Counted[], expected: number | null, misread = 0) {
+  const paper = bikes.filter((b) => b.onDocument);
+  const received = bikes.filter((b) => b.receivedAt).length;
+  const target = Math.max(paper.length, expected ?? 0);
+  // Without a list only the number of bikes can be compared
+  const found = paper.length > 0 ? paper.filter((b) => b.receivedAt).length + misread : Math.min(received, target);
+  return { received, on_paper: target, missing: target - found, extra: target > 0 ? received - found : 0 };
+}
+
+function formatBike(b: BikeDetail) {
+  const invoice = b.motorcycle?.purchaseInvoiceItems[0]?.purchaseInvoice;
+  return {
+    id: b.id,
+    chassis_number: b.chassisNumber,
+    engine_number: b.engineNumber,
+    brand: b.motorcycle?.brand ?? brandOf(b.chassisNumber),
+    model: b.model,
+    model_version: b.modelVersion,
+    model_code: b.modelCode,
+    color: b.color,
+    year: b.year,
+    selling_price: b.sellingPrice?.toNumber() ?? null,
+    on_document: b.onDocument,
+    unsure: unsureOf(b),
+    condition_note: b.conditionNote,
+    received_at: b.receivedAt,
+    received_by: b.receivedBy,
+    scan_method: b.scanMethod,
+    motorcycle_id: b.motorcycleId,
+    motorcycle_status: b.motorcycle?.status ?? null,
+    invoice: invoice ? { id: invoice.id, invoice_number: invoice.invoiceNumber, status: invoice.status } : null,
+  };
+}
+
+function formatNote(n: NoteDetail) {
+  const stage = stageOf(n);
+  // Once submitted, staff have said which bikes are the same
+  const misread = stage === "receiving" ? misreadOn(n.bikes) : new Map<string, string>();
+  const paperOf = new Map([...misread].map(([read, real]) => [real, n.bikes.find((b) => b.chassisNumber === read)!.id]));
+  return {
+    id: n.id,
+    note_number: n.noteNumber,
+    supplier_name: n.supplierName,
+    supplier_doc_number: n.supplierDocNumber,
+    received_date: n.receivedDate,
+    notes: n.notes,
+    stage,
+    expected_count: n.expectedCount,
+    counts: countBikes(n.bikes, n.expectedCount, misread.size),
+    return_reason: n.returnReason,
+    received_by: n.receivedBy,
+    submitted_at: n.submittedAt,
+    submitted_by: n.submittedBy,
+    approved_at: n.verifiedAt,
+    approved_by: n.verifiedBy,
+    created_at: n.createdAt,
+    updated_at: n.updatedAt,
+    files: n.files.map(formatFile),
+    bikes: n.bikes.map((b) => ({ ...formatBike(b), looks_like: paperOf.get(b.chassisNumber) ?? null })),
+  };
+}
+
+export async function getBikeNote(id: string) {
+  const note = await prisma.deliveryNote.findFirst({ where: { id, bikeScan: true }, include: detailInclude });
+  if (!note) throw httpError(404, "ไม่พบใบรับรถ");
+  return formatNote(note);
+}
+
+// ─── Changing a note ──────────────────────────────────────────────────────────
+
+const WRONG_STAGE: Record<Stage, string> = {
+  receiving: "ใบรับรถนี้ยังไม่ได้ส่งให้ผู้จัดการ",
+  submitted: "ใบรับรถนี้ส่งให้ผู้จัดการแล้ว ถ้าต้องแก้ให้ผู้จัดการส่งกลับมาก่อน",
+  approved: "ใบรับรถนี้อนุมัติเข้าสต็อกแล้ว",
+  cancelled: "ใบรับรถนี้ถูกยกเลิกแล้ว",
+};
+
+/**
+ * Run a change on a note that is in one of the given stages, holding the note
+ * so that two phones scanning at once take turns. Always marks the note as
+ * changed: a manager approves only what they saw.
+ */
+async function changeNote<T>(
+  id: string,
+  stages: Stage[],
+  change: (tx: Tx, note: Prisma.DeliveryNoteGetPayload<{ include: { bikes: true } }>) => Promise<T>,
+  expectedUpdatedAt?: string
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM delivery_notes WHERE id = ${id} FOR UPDATE`;
+    const note = await tx.deliveryNote.findFirst({
+      where: { id, bikeScan: true },
+      include: { bikes: { orderBy: { sortOrder: "asc" } } },
+    });
+    if (!note) throw httpError(404, "ไม่พบใบรับรถ");
+    const stage = stageOf(note);
+    if (!stages.includes(stage)) throw httpError(409, WRONG_STAGE[stage]);
+    if (expectedUpdatedAt && note.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+      throw httpError(409, "ใบรับรถนี้ถูกแก้ไขหลังจากที่คุณเปิด กรุณาตรวจรายการอีกครั้ง");
+    }
+    const result = await change(tx, note);
+    await tx.deliveryNote.update({ where: { id }, data: { updatedAt: new Date() } });
+    return result;
+  }, TX_OPTIONS);
+}
+
+async function assertNewDocument(
+  doc: { number?: string | null; supplierName: string },
+  excludeId?: string,
+  db: Tx = prisma
+) {
+  const existing = await findExistingDocument(doc, excludeId, db);
+  if (existing) throw httpError(409, `ใบส่งของเลขที่ ${doc.number} มีอยู่แล้วในใบรับ ${existing.noteNumber}`);
+}
+
+export async function createBikeNote(input: CreateBikeNoteInput, userId: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const note = await prisma.$transaction(async (tx) => {
+        await assertNewDocument({ number: input.supplier_doc_number, supplierName: input.supplier_name }, undefined, tx);
+        return tx.deliveryNote.create({
+          data: {
+            noteNumber: await nextNoteNumber(tx, input.received_date),
+            bikeScan: true,
+            documentType: "motorcycle",
+            supplierName: input.supplier_name,
+            receivedDate: new Date(input.received_date),
+            supplierDocNumber: input.supplier_doc_number ?? null,
+            expectedCount: input.expected_count ?? null,
+            receivedByUserId: userId,
+            status: "pending",
+            stockPosted: false,
+          },
+        });
+      }, TX_OPTIONS);
+      return await getBikeNote(note.id);
+    } catch (err) {
+      // Someone else took the number at the same moment
+      if (isUniqueViolation(err, "note_number") && attempt < 4) continue;
+      throw err;
+    }
+  }
+}
+
+export async function updateBikeNote(id: string, input: UpdateBikeNoteInput) {
+  await changeNote(id, ["receiving", "submitted"], async (tx, note) => {
+    await assertNewDocument(
+      {
+        number: input.supplier_doc_number === undefined ? note.supplierDocNumber : input.supplier_doc_number,
+        supplierName: input.supplier_name ?? note.supplierName,
+      },
+      id,
+      tx
+    );
+    await tx.deliveryNote.update({
+      where: { id },
+      data: {
+        supplierName: input.supplier_name,
+        receivedDate: input.received_date && new Date(input.received_date),
+        supplierDocNumber: input.supplier_doc_number,
+        expectedCount: input.expected_count,
+        notes: input.notes,
+      },
+    });
+  });
+  return getBikeNote(id);
+}
+
+// ─── What the shop knows about a model ────────────────────────────────────────
+
+interface KnownModel {
+  model: string;
+  modelVersion: string | null;
+  sellingPrice: Prisma.Decimal;
+}
+
+/** The shop's bikes by how their frame numbers start: the newest of each SKU, newest first. */
+async function knownModels(tx: Tx, chassisNumbers: string[]): Promise<Map<string, KnownModel[]>> {
+  const known = new Map<string, KnownModel[]>();
+  for (const start of new Set(chassisNumbers.filter((c) => c.length === 17).map(frameModel))) {
+    known.set(
+      start,
+      await tx.motorcycle.findMany({
+        where: { chassisNumber: { startsWith: start } },
+        distinct: ["modelVersion"],
+        orderBy: { createdAt: "desc" },
+        select: { model: true, modelVersion: true, sellingPrice: true },
+      })
+    );
+  }
+  return known;
+}
+
+/** Where a frame number already is, in words, or null when the bike is new to the shop. */
+async function whereIs(tx: Tx, chassis: string, noteId: string): Promise<string | null> {
+  const stock = await tx.motorcycle.findUnique({ where: { chassisNumber: chassis }, select: { status: true } });
+  if (stock) return stock.status === "sold" ? "รถคันนี้อยู่ในระบบแล้ว และขายไปแล้ว" : "รถคันนี้อยู่ในสต็อกแล้ว";
+  const other = await tx.deliveryNoteBike.findFirst({
+    where: { chassisNumber: chassis, deliveryNoteId: { not: noteId }, deliveryNote: { status: "pending" } },
+    select: { deliveryNote: { select: { noteNumber: true } } },
+  });
+  return other ? `รถคันนี้อยู่ในใบรับ ${other.deliveryNote.noteNumber} ที่กำลังรับอยู่` : null;
+}
+
+// ─── The list ─────────────────────────────────────────────────────────────────
+
+type NewBike = Omit<Prisma.DeliveryNoteBikeCreateManyInput, "deliveryNoteId" | "sortOrder">;
+
+/** What the other bikes on the note with this start of frame number agree on. */
+function likeOthers(bikes: BikeRow[], start: string): Partial<KnownModel> | undefined {
+  const others = bikes.filter((b) => frameModel(b.chassisNumber) === start && b.model);
+  const first = others[0];
+  return first && others.every((b) => b.modelVersion === first.modelVersion)
+    ? { model: first.model!, modelVersion: first.modelVersion }
+    : undefined;
+}
+
+/** Add bikes to a note, completed with what the shop knows about their models. */
+async function addRows(tx: Tx, note: { id: string; bikes: BikeRow[] }, rows: NewBike[]) {
+  const known = await knownModels(tx, rows.map((r) => r.chassisNumber));
+  const start = Math.max(0, ...note.bikes.map((b) => b.sortOrder + 1));
+  await tx.deliveryNoteBike.createMany({
+    data: rows.map((row, i) => {
+      const kind = frameModel(row.chassisNumber);
+      const same = known.get(kind) ?? [];
+      const skus = same.filter((m) => m.modelVersion);
+      // Bikes with the same start can be different SKUs: then only the paper can say which
+      const model: Partial<KnownModel> | undefined = row.modelVersion
+        ? (skus.find((m) => m.modelVersion === row.modelVersion) ?? same.find((m) => !m.modelVersion))
+        : skus.length > 1
+          ? { model: skus[0]!.model }
+          : (skus[0] ?? same[0] ?? likeOthers(note.bikes, kind));
+      const unsure = Array.isArray(row.unsure) ? (row.unsure as string[]) : [];
+      return {
+        ...row,
+        // The shop's own name and SKU are surer than what was read from a photo
+        model: model?.model ?? row.model,
+        modelVersion: model?.modelVersion ?? row.modelVersion,
+        sellingPrice: row.sellingPrice ?? model?.sellingPrice,
+        unsure: unsure.filter((f) => !(f === "model" && model) && !(f === "model_version" && model?.modelVersion)),
+        deliveryNoteId: note.id,
+        sortOrder: start + i,
+      };
+    }),
+  });
+}
+
+/** Names of the parser's fields → names of a bike's fields */
+const FIELD_OF: Record<string, string> = { description: "model" };
+
+/**
+ * Keep a photo or PDF of the delivery note and put the bikes on it in the list.
+ * A document that can't be read is kept all the same: staff can still scan.
+ */
+export async function addDocument(id: string, file: Express.Multer.File, userId: string) {
+  await changeNote(id, ["receiving"], async () => undefined); // refuse before the slow part
+  await saveReceivingFile(file, { deliveryNoteId: id }, userId);
+
+  let doc: Awaited<ReturnType<typeof readDocumentFile>> | null = null;
+  let problem: string | null = null;
+  try {
+    doc = await readDocumentFile(await readFile(file.path));
+    if (doc.bikes.length === 0) problem = "อ่านรายการรถจากรูปไม่ได้ เก็บรูปไว้ให้แล้ว สแกนรถทีละคันได้เลย หรือถ่ายใหม่ให้ชัด";
+  } catch (err) {
+    const { statusCode, message } = err as { statusCode?: number; message?: string };
+    if (!statusCode) console.error("[Receiving] could not read a delivery note:", err);
+    problem = statusCode && message ? message : "อ่านรูปไม่สำเร็จ เก็บรูปไว้ให้แล้ว สแกนรถทีละคันได้เลย";
+  }
+
+  const skipped: Array<{ chassis_number: string; reason: string }> = [];
+  let added = 0;
+  let docNumber: string | null = null;
+  if (doc && doc.bikes.length > 0) {
+    const read = doc;
+    await changeNote(id, ["receiving"], async (tx, note) => {
+      const rows: NewBike[] = [];
+      const again = readAgain(
+        read.bikes.map((b) => b.chassis_number),
+        note.bikes.filter((b) => b.onDocument).map((b) => b.chassisNumber)
+      );
+      for (const b of read.bikes) {
+        const chassis = b.chassis_number;
+        if (again.has(chassis) || rows.some((r) => r.chassisNumber === chassis)) continue;
+        const listed = note.bikes.find((n) => n.chassisNumber === chassis);
+        if (listed) {
+          // Scanned before the photo was taken, or on two photos
+          if (!listed.onDocument) {
+            await tx.deliveryNoteBike.update({ where: { id: listed.id }, data: { onDocument: true } });
+          }
+          continue;
+        }
+        const reason = await whereIs(tx, chassis, id);
+        if (reason) {
+          skipped.push({ chassis_number: chassis, reason });
+          continue;
+        }
+        rows.push({
+          chassisNumber: chassis,
+          engineNumber: b.engine_number || null,
+          model: b.description.slice(0, 255) || null,
+          modelVersion: b.model_version,
+          modelCode: b.model_code,
+          color: b.color?.slice(0, 50) ?? null,
+          onDocument: true,
+          // The frame number needs no check here: scanning the bike is the check
+          unsure: b.check
+            .filter((c) => c !== "unit_cost" && c !== "chassis_number" && b[c as keyof typeof b])
+            .map((c) => FIELD_OF[c] ?? c),
+        });
+      }
+      await addRows(tx, note, rows);
+      added = rows.length;
+
+      const free =
+        read.supplier_doc_number &&
+        !note.supplierDocNumber &&
+        !(await findExistingDocument({ number: read.supplier_doc_number, supplierName: note.supplierName }, id, tx));
+      if (free) {
+        docNumber = read.supplier_doc_number;
+        await tx.deliveryNote.update({ where: { id }, data: { supplierDocNumber: docNumber } });
+      }
+    });
+  }
+  return { note: await getBikeNote(id), read: { added, skipped, problem, supplier_doc_number: docNumber } };
+}
+
+export async function addBike(id: string, input: AddBikeInput) {
+  await changeNote(id, ["receiving"], async (tx, note) => {
+    const listed = note.bikes.find((b) => b.chassisNumber === input.chassis_number);
+    if (listed && !listed.onDocument) {
+      // Scanned before: typing it here says that it is on the paper
+      await settlePaper(tx, note.bikes, [{ id: listed.id, paper_id: null }]);
+      return;
+    }
+    if (listed) throw httpError(409, `เลขตัวถัง ${input.chassis_number} อยู่ในรายการแล้ว`);
+    const reason = await whereIs(tx, input.chassis_number, id);
+    if (reason) throw httpError(409, reason);
+    await addRows(tx, note, [
+      {
+        chassisNumber: input.chassis_number,
+        engineNumber: input.engine_number,
+        model: input.model,
+        modelVersion: input.model_version,
+        modelCode: input.model_code,
+        color: input.color,
+        year: input.year,
+        sellingPrice: input.selling_price,
+        conditionNote: input.condition_note,
+        onDocument: true,
+        unsure: [],
+      },
+    ]);
+  });
+  return getBikeNote(id);
+}
+
+const COLUMN: Record<string, keyof Prisma.DeliveryNoteBikeUncheckedUpdateInput> = {
+  chassis_number: "chassisNumber",
+  engine_number: "engineNumber",
+  model: "model",
+  model_version: "modelVersion",
+  model_code: "modelCode",
+  color: "color",
+  year: "year",
+  selling_price: "sellingPrice",
+  condition_note: "conditionNote",
+};
+
+/** Write corrections. A field someone typed is no longer unsure. */
+async function applyUpdates(tx: Tx, note: { id: string; bikes: BikeRow[] }, updates: BikeUpdate[]) {
+  for (const { id: rowId, ...changes } of updates) {
+    let bike = note.bikes.find((b) => b.id === rowId);
+    if (!bike) throw httpError(404, "ไม่พบรถคันนี้ในใบรับ");
+    const fields = Object.entries(changes).filter(([, value]) => value !== undefined);
+    if (fields.length === 0) continue;
+
+    const chassis = changes.chassis_number;
+    if (chassis && chassis !== bike.chassisNumber) {
+      if (bike.receivedAt) throw httpError(409, "รถคันนี้สแกนแล้ว แก้เลขตัวถังไม่ได้ ให้ยกเลิกการรับคันนี้ก่อน");
+      const twin = note.bikes.find((b) => b.chassisNumber === chassis);
+      if (twin && !twin.onDocument && bike.onDocument) {
+        // The number was read wrongly, and the bike with the right one was scanned already
+        [bike] = await settlePaper(tx, [twin, bike], [{ id: twin.id, paper_id: bike.id }]);
+      } else if (twin) {
+        throw httpError(409, `เลขตัวถัง ${chassis} อยู่ในรายการแล้ว`);
+      } else {
+        const reason = await whereIs(tx, chassis, note.id);
+        if (reason) throw httpError(409, reason);
+      }
+    }
+    const typed = new Set(fields.map(([key]) => key));
+    await tx.deliveryNoteBike.update({
+      where: { id: bike!.id },
+      data: {
+        ...Object.fromEntries(fields.map(([key, value]) => [COLUMN[key]!, value])),
+        unsure: unsureOf(bike!).filter((f) => !typed.has(f)),
+      },
+    });
+  }
+}
+
+export async function updateBikes(id: string, updates: BikeUpdate[], mayApprove: boolean) {
+  await changeNote(id, mayApprove ? ["receiving", "submitted"] : ["receiving"], (tx, note) =>
+    applyUpdates(tx, note, updates)
+  );
+  return getBikeNote(id);
+}
+
+export async function removeBike(id: string, bikeId: string) {
+  await changeNote(id, ["receiving"], async (tx, note) => {
+    if (!note.bikes.some((b) => b.id === bikeId)) throw httpError(404, "ไม่พบรถคันนี้ในใบรับ");
+    await tx.deliveryNoteBike.delete({ where: { id: bikeId } });
+  });
+  return getBikeNote(id);
+}
+
+// ─── Scanning ─────────────────────────────────────────────────────────────────
+
+export type ScanResult =
+  /** Ticked off the list */
+  | { result: "received"; bike_id: string }
+  /** Received, though its number is not on the list */
+  | { result: "added"; bike_id: string }
+  /** Ticked off before */
+  | { result: "already"; bike_id: string }
+  /** The upper barcode of a bike that is not on the list; it has no full frame number */
+  | { result: "need_frame" };
+
+export async function scanBike(id: string, input: ScanInput, userId: string) {
+  const code = parseBikeCode(input.code);
+  if (!code) throw httpError(422, "บาร์โค้ดนี้ไม่ใช่เลขตัวถังรถ ให้สแกนบาร์โค้ดเลขตัวถัง 17 หลัก (ป้ายยามาฮ่าอยู่แถบล่าง)");
+
+  const outcome = await changeNote(id, ["receiving"], async (tx, note): Promise<ScanResult> => {
+    const receive = { receivedAt: new Date(), receivedByUserId: userId, scanMethod: input.method };
+    // Two bikes can share the short code on the upper barcode only if their last six digits do
+    const fits = note.bikes.filter((b) => codeFits(code, b.chassisNumber));
+    const open = fits.find((b) => !b.receivedAt);
+    if (open) {
+      await tx.deliveryNoteBike.update({ where: { id: open.id }, data: receive });
+      return { result: "received", bike_id: open.id };
+    }
+    if (fits[0]) return { result: "already", bike_id: fits[0].id };
+    if (code.kind === "label") return { result: "need_frame" };
+
+    const { chassis } = code;
+    const reason = await whereIs(tx, chassis, id);
+    if (reason) throw httpError(409, `${reason} (${chassis})`);
+
+    const bikeId = randomUUID();
+    await addRows(tx, note, [{ ...receive, id: bikeId, chassisNumber: chassis, onDocument: false, unsure: [] }]);
+    return { result: "added", bike_id: bikeId };
+  });
+  return { scan: outcome, note: await getBikeNote(id) };
+}
+
+/**
+ * Tick a bike off by hand (its barcode can't be read), or take the tick back. A
+ * bike that only a scan put on the list leaves it again.
+ */
+export async function setReceived(id: string, bikeId: string, received: boolean, userId: string) {
+  await changeNote(id, ["receiving"], async (tx, note) => {
+    const bike = note.bikes.find((b) => b.id === bikeId);
+    if (!bike) throw httpError(404, "ไม่พบรถคันนี้ในใบรับ");
+    if (!!bike.receivedAt === received) return;
+    if (!received && !bike.onDocument) {
+      await tx.deliveryNoteBike.delete({ where: { id: bikeId } });
+      return;
+    }
+    await tx.deliveryNoteBike.update({
+      where: { id: bikeId },
+      data: received
+        ? { receivedAt: new Date(), receivedByUserId: userId, scanMethod: "manual" }
+        : { receivedAt: null, receivedByUserId: null, scanMethod: null },
+    });
+  });
+  return getBikeNote(id);
+}
+
+// ─── Submitting and approving ─────────────────────────────────────────────────
+
+/**
+ * Write down which scanned bikes are on the paper after all. A row that was read
+ * wrongly goes away; what only the paper knows (SKU, colour) moves to the bike.
+ */
+async function settlePaper(tx: Tx, bikes: BikeRow[], answers: NonNullable<SubmitInput["on_paper"]>) {
+  const left = new Map(bikes.map((b) => [b.id, b]));
+  const take = (id: string, fits: (b: BikeRow) => boolean) => {
+    const bike = left.get(id);
+    if (!bike || !fits(bike)) throw httpError(409, "รายการเปลี่ยนไปแล้ว กรุณาเทียบกับใบส่งของอีกครั้ง");
+    left.delete(id);
+    return bike;
+  };
+  const settled: BikeRow[] = [];
+  for (const { id, paper_id } of answers) {
+    const bike = take(id, (b) => !b.onDocument && !!b.receivedAt);
+    const paper = paper_id === null ? null : take(paper_id, (b) => b.onDocument && !b.receivedAt);
+    if (paper) await tx.deliveryNoteBike.delete({ where: { id: paper.id } });
+    // The SKU on the paper wins, and with it the name and price that belong to it
+    const kind = paper?.modelVersion && paper.modelVersion !== bike.modelVersion ? paper : bike;
+    const data = {
+      onDocument: true,
+      ...(paper && {
+        sortOrder: paper.sortOrder,
+        model: kind.model ?? paper.model,
+        modelVersion: kind.modelVersion,
+        sellingPrice: kind.sellingPrice ?? paper.sellingPrice,
+        modelCode: bike.modelCode ?? paper.modelCode,
+        color: bike.color ?? paper.color,
+        year: bike.year ?? paper.year,
+        engineNumber: bike.engineNumber ?? paper.engineNumber,
+        conditionNote: bike.conditionNote ?? paper.conditionNote,
+      }),
+    };
+    const unsure = paper
+      ? unsureOf(paper).filter((f) => (data as Record<string, unknown>)[COLUMN[f]!] === paper[COLUMN[f] as keyof BikeRow])
+      : [];
+    settled.push(await tx.deliveryNoteBike.update({ where: { id }, data: { ...data, ...(paper && { unsure }) } }));
+  }
+  return [...left.values(), ...settled];
+}
+
+export async function submitNote(id: string, input: SubmitInput, userId: string) {
+  await changeNote(
+    id,
+    ["receiving"],
+    async (tx, note) => {
+      if (!note.bikes.some((b) => b.receivedAt)) throw httpError(409, "ยังไม่ได้สแกนรถสักคัน");
+      const bikes = await settlePaper(tx, note.bikes, input.on_paper ?? []);
+      const { missing } = countBikes(bikes, note.expectedCount);
+      if (missing > 0 && !input.accept_missing) {
+        throw httpError(409, `ยังขาดรถอีก ${missing} คันจากใบส่งของ`);
+      }
+      await tx.deliveryNote.update({
+        where: { id },
+        data: { submittedAt: new Date(), submittedByUserId: userId, returnReason: null },
+      });
+    },
+    input.expected_updated_at
+  );
+  return getBikeNote(id);
+}
+
+/** Send a submitted note back to be scanned or corrected again. */
+export async function returnNote(id: string, reason: string) {
+  await changeNote(id, ["submitted"], async (tx) => {
+    await tx.deliveryNote.update({
+      where: { id },
+      data: { submittedAt: null, submittedByUserId: null, returnReason: reason },
+    });
+  });
+  return getBikeNote(id);
+}
+
+export async function cancelNote(id: string) {
+  await changeNote(id, ["receiving", "submitted"], async (tx) => {
+    await tx.deliveryNote.update({ where: { id }, data: { status: "cancelled" } });
+  });
+  return getBikeNote(id);
+}
+
+/**
+ * The engine number that goes into stock. It ends up on contracts and the
+ * registration, so one that was only read from a photo stays out: the purchase
+ * tax invoice or someone at the bike fills it in.
+ */
+const engineOf = (bike: BikeRow) => (unsureOf(bike).includes("engine_number") ? null : bike.engineNumber);
+
+/** The manager's approval: the bikes that were ticked off enter stock, without a cost. */
+export async function approveNote(id: string, input: ApproveInput, userId: string) {
+  await changeNote(
+    id,
+    ["submitted"],
+    async (tx, note) => {
+      // The note keeps no brand; it goes straight to the motorcycles
+      const brands = new Map(input.bikes?.map((b) => [b.id, b.brand]));
+      if (input.bikes) await applyUpdates(tx, note, input.bikes.map(({ brand: _brand, ...rest }) => rest));
+      const bikes = await tx.deliveryNoteBike.findMany({
+        where: { deliveryNoteId: id, receivedAt: { not: null } },
+        orderBy: { sortOrder: "asc" },
+      });
+
+      const nameless = bikes.filter((b) => !b.model);
+      if (nameless.length > 0) throw httpError(409, `ยังไม่ได้ใส่รุ่นของรถ ${nameless.length} คัน`);
+      const unpriced = bikes.filter((b) => !b.sellingPrice);
+      if (unpriced.length > 0) throw httpError(409, `ยังไม่ได้ใส่ราคาขายของรถ ${unpriced.length} คัน`);
+
+      const engines = bikes.flatMap((b) => engineOf(b) ?? []);
+      const twice = engines.find((e, i) => engines.indexOf(e) !== i);
+      if (twice) throw httpError(409, `เลขเครื่องยนต์ ${twice} ซ้ำกันในใบนี้`);
+      const existing = await tx.motorcycle.findFirst({
+        where: {
+          OR: [
+            { chassisNumber: { in: bikes.map((b) => b.chassisNumber) } },
+            ...(engines.length > 0 ? [{ engineNumber: { in: engines } }] : []),
+          ],
+        },
+        select: { chassisNumber: true, engineNumber: true },
+      });
+      if (existing) {
+        throw httpError(
+          409,
+          bikes.some((b) => b.chassisNumber === existing.chassisNumber)
+            ? `รถเลขตัวถัง ${existing.chassisNumber} อยู่ในสต็อกแล้ว`
+            : `เลขเครื่องยนต์ ${existing.engineNumber} เป็นของรถเลขตัวถัง ${existing.chassisNumber} อยู่แล้ว`
+        );
+      }
+
+      const stock = bikes.map((b) => ({ bike: b, motorcycleId: randomUUID() }));
+      await tx.motorcycle.createMany({
+        data: stock.map(({ bike, motorcycleId }) => ({
+          id: motorcycleId,
+          brand: brands.get(bike.id) ?? brandOf(bike.chassisNumber),
+          model: bike.model!,
+          year: bike.year ?? bangkokNow().getUTCFullYear(),
+          chassisNumber: bike.chassisNumber,
+          engineNumber: engineOf(bike),
+          color: bike.color ?? UNKNOWN_COLOR,
+          modelVersion: bike.modelVersion,
+          modelCode: bike.modelCode,
+          sellingPrice: bike.sellingPrice!,
+          status: "in_stock" as const,
+        })),
+      });
+      for (const { bike, motorcycleId } of stock) {
+        await tx.deliveryNoteBike.update({ where: { id: bike.id }, data: { motorcycleId } });
+      }
+      await tx.deliveryNote.update({
+        where: { id },
+        data: { status: "verified", stockPosted: true, verifiedByUserId: userId, verifiedAt: new Date() },
+      });
+    },
+    input.expected_updated_at
+  );
+  return getBikeNote(id);
+}
+
+/** Colour of a bike nobody named one for. The purchase tax invoice fills it in. */
+export const UNKNOWN_COLOR = "ไม่ระบุ";

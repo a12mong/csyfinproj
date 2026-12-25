@@ -218,12 +218,21 @@ export function splitFrameEngine(cell: string): { chassis: string; engine: strin
   return m ? { chassis: fixFrame(m[1]!), engine: normalizeCode(m[2]!) } : null;
 }
 
+/** A frame number on a line without an engine number behind it: maker, model, serial number. */
+const LONE_FRAME = /^(.*?)(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{10}\d{6})(?![A-Za-z0-9])(.*)$/;
+
 function parseBikes(lines: string[]): ParsedBike[] {
   const bikes: ParsedBike[] = [];
   for (const line of lines) {
-    const m = /^(.*?)([A-Za-z0-9]{17})\s*[/|]\s*([A-Za-z0-9]{3,6}\s?-\s?\d{5,8})(.*)$/.exec(line);
-    if (!m) continue;
-    const numbers = splitFrameEngine(`${m[2]}/${m[3]}`)!;
+    const paired = /^(.*?)([A-Za-z0-9]{17})\s*[/|]\s*([A-Za-z0-9]{3,6}\s?-\s?\d{5,8})(.*)$/.exec(line);
+    // A delivery note may list the frame number alone, or the engine number in a column of its own
+    const lone = paired ? null : LONE_FRAME.exec(line);
+    if (!paired && !lone) continue;
+    const ownColumn = lone && /(?<![A-Za-z0-9])([A-Za-z0-9]{3,6}\s?-\s?\d{5,8})(?!\d)/.exec(`${lone[1]} ${lone[3]}`)?.[1];
+    const numbers = paired
+      ? splitFrameEngine(`${paired[2]}/${paired[3]}`)!
+      : { chassis: fixFrame(lone![2]!), engine: ownColumn ? normalizeCode(ownColumn) : "" };
+    const m = paired ?? ["", lone![1]!.replace(ownColumn ?? "\0", ""), "", "", lone![3]!];
 
     const left = m[1]!
       .replace(/[—–|~]+|\s-+\s*$/g, " ")
@@ -232,7 +241,9 @@ function parseBikes(lines: string[]): ParsedBike[] {
       .trim();
     const readColor = new RegExp(`([${THAI}][${THAI}\\s/-]*)$`).exec(left)?.[1]?.trim() ?? null;
     const rest = (readColor ? left.slice(0, left.length - readColor.length) : left).trim().split(" ");
-    const color = readColor?.replace(/^นำเงิน/, "น้ำเงิน") ?? null; // tone mark often missed
+    // The tone mark is often missed or read twice, and ำ read as า
+    const color =
+      readColor?.replace(/น้*[ำา](?=เงิน|ตาล)/g, "น้ำ").replace(new RegExp(`ดา(?![${THAI}])`, "g"), "ดำ") ?? null;
 
     let code: string | null = null;
     let version: string | null = null;
@@ -384,12 +395,113 @@ function score(doc: ParsedDocument): number {
   return doc.parts.filter((p) => p.check.length === 0).length * 2 + doc.parts.length + doc.bikes.length * 3;
 }
 
+/**
+ * Bikes whose frame numbers start the same are one model, so what most of their
+ * lines say about the model corrects the lines that were read badly.
+ */
+export function settleModels(bikes: ParsedBike[]): ParsedBike[] {
+  const words = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return bikes.map((bike) => {
+    const same = bikes.filter((b) => b.chassis_number.slice(0, 8) === bike.chassis_number.slice(0, 8));
+    // The code ends in a letter, which is easily read as a digit
+    const code = bike.model_code?.replace(/^(\d{3})8$/, "$1B") ?? null;
+    const sure = code && /^\d{3}[A-Z]$/.test(code) ? code : null;
+    if (same.length < 3) return { ...bike, model_code: sure ?? code };
+    const version = vote(same.map((b) => b.model_version)).value;
+    const names = same.map((b) => {
+      const cut = version ? b.description.toUpperCase().indexOf(version) : -1;
+      return (cut > 0 ? b.description.slice(0, cut) : b.description).replace(/^\s*(?:\S{1,2}\s+)*(?=[A-Z][A-Z0-9 .-]{2,}\s*:)/, "").trim();
+    });
+    const usual = vote(names.map(words)).value;
+    return {
+      ...bike,
+      model_code: sure,
+      model_version: version,
+      description: names.find((n) => words(n) === usual) ?? bike.description,
+    };
+  });
+}
+
 /** The value most readings agree on (the earliest on a tie), and whether all do. */
 function vote<T>(values: Array<T | null | undefined>): { value: T | null; unanimous: boolean } {
   const counts = new Map<T, number>();
   for (const v of values) if (v != null && v !== "") counts.set(v, (counts.get(v) ?? 0) + 1);
   const winner = [...counts].sort((a, b) => b[1] - a[1])[0];
   return { value: winner?.[0] ?? null, unanimous: counts.size <= 1 };
+}
+
+/** How many characters have to be changed, added or left out to turn one text into the other. */
+function edits(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next.push(Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    }
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+/**
+ * One frame number from several readings of it: what most of them see at each
+ * position. A reading that lost a character is out of step, and doesn't count.
+ */
+function voteByCharacter(numbers: string[]): string {
+  const differs = (a: string, b: string) => [...a].filter((c, i) => c !== b[i]).length;
+  const total = (n: string) => numbers.reduce((sum, other) => sum + differs(n, other), 0);
+  const usual = numbers.reduce((best, n) => (total(n) < total(best) ? n : best));
+  const inStep = numbers.filter((n) => differs(n, usual) <= LEFT_OUT);
+  return [...usual].map((_, i) => vote(inStep.map((n) => n[i])).value).join("");
+}
+
+/** As far apart as two lines are when only one of the readings has them */
+const LEFT_OUT = 3;
+
+/**
+ * Which lines of several readings are the same bike, in the order of the paper.
+ * A reading can leave lines out and get characters wrong, and bikes made on one
+ * day have numbers that look alike, so whole lists are laid side by side in the
+ * way that differs least. Two numbers that one reading has on two lines are
+ * never the same bike.
+ */
+function sameBikes(readings: ParsedBike[][]): ParsedBike[][] {
+  const neighbours = new Map<string, Set<string>>();
+  for (const bikes of readings) {
+    const numbers = bikes.map((b) => b.chassis_number);
+    for (const n of numbers) neighbours.set(n, new Set([...(neighbours.get(n) ?? []), ...numbers.filter((o) => o !== n)]));
+  }
+  let rows: ParsedBike[][] = [];
+  for (const bikes of readings) {
+    const apart = (row: ParsedBike[], { chassis_number: number }: ParsedBike) =>
+      row.some((b) => neighbours.get(number)!.has(b.chassis_number))
+        ? Infinity
+        : Math.min(...row.map((b) => edits(b.chassis_number, number)));
+    // cost[i][j]: the least difference between the rows from i on and the bikes from j on
+    const cost = Array.from({ length: rows.length + 1 }, () => Array<number>(bikes.length + 1).fill(0));
+    for (let i = rows.length; i >= 0; i--) {
+      for (let j = bikes.length; j >= 0; j--) {
+        if (i === rows.length || j === bikes.length) cost[i]![j] = (rows.length - i + bikes.length - j) * LEFT_OUT;
+        else {
+          cost[i]![j] = Math.min(
+            apart(rows[i]!, bikes[j]!) + cost[i + 1]![j + 1]!,
+            LEFT_OUT + cost[i + 1]![j]!,
+            LEFT_OUT + cost[i]![j + 1]!
+          );
+        }
+      }
+    }
+    const next: ParsedBike[][] = [];
+    for (let i = 0, j = 0; i < rows.length || j < bikes.length; ) {
+      const here = cost[i]![j]!;
+      if (i < rows.length && j < bikes.length && here === apart(rows[i]!, bikes[j]!) + cost[i + 1]![j + 1]!) {
+        next.push([...rows[i++]!, bikes[j++]!]);
+      } else if (i < rows.length && here === LEFT_OUT + cost[i + 1]![j]!) next.push(rows[i++]!);
+      else next.push([bikes[j++]!]);
+    }
+    rows = next;
+  }
+  return rows;
 }
 
 /**
@@ -435,8 +547,8 @@ export function mergeReadings(readings: ParsedDocument[]): ParsedDocument & { ch
   // A line only some readings saw may be missing here
   if (others.some((r) => r.parts.length > best.parts.length)) check.push("items");
 
-  merged.bikes = best.bikes.map((bike, i) => {
-    const all = ordered.filter((r) => r.bikes.length === best.bikes.length).map((r) => r.bikes[i]!);
+  merged.bikes = sameBikes(ordered.map((r) => r.bikes)).map((all) => {
+    const bike = all[0]!;
     const out = { ...bike, check: [...bike.check] };
     for (const key of Object.keys(bike) as Array<keyof ParsedBike>) {
       if (key === "check") continue;
@@ -444,8 +556,10 @@ export function mergeReadings(readings: ParsedDocument[]): ParsedDocument & { ch
       (out as Record<string, unknown>)[key] = value ?? bike[key];
       if (!unanimous && !out.check.includes(key)) out.check.push(key);
     }
+    out.chassis_number = voteByCharacter(all.map((b) => b.chassis_number));
     return out;
   });
 
+  merged.bikes = settleModels(merged.bikes);
   return { ...merged, check };
 }

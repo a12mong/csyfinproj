@@ -18,7 +18,7 @@ export default function EditReceivingPage() {
   useEffect(() => {
     apiFetch<{ data: DeliveryNoteDetailApi }>(`/delivery-notes/${params.id}`)
       .then((res) => {
-        if (res.data.status !== "pending" || res.data.stock_posted) {
+        if (res.data.status !== "pending" || res.data.stock_posted || res.data.bike_scan) {
           setError("แก้ไขได้เฉพาะใบรับที่ยังไม่ได้รับของเข้าสต็อก");
         } else {
           setNote(res.data);

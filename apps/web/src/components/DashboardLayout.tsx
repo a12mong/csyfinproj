@@ -31,12 +31,21 @@ interface NavItem {
   label: string;
   exact: boolean;
   page: PermissionPage;
+  /** Shown only to users with this action on the page */
+  action?: string;
 }
 
 const navItems: NavItem[] = [
   { href: "/", label: "แดชบอร์ด", exact: true, page: "dashboard" },
   { href: "/inventory", label: "คลังสินค้า", exact: false, page: "inventory" },
   { href: "/receiving", label: "รับสินค้า", exact: false, page: "receiving" },
+  {
+    href: "/purchase-invoices",
+    label: "ใบกำกับภาษีซื้อ",
+    exact: false,
+    page: "receiving",
+    action: "purchase_invoice",
+  },
   { href: "/sales", label: "การขาย", exact: false, page: "sales" },
   { href: "/customers", label: "ลูกค้า", exact: false, page: "customers" },
   { href: "/contracts", label: "สัญญา", exact: false, page: "contracts" },
@@ -52,7 +61,7 @@ const adminNavItems: NavItem[] = [
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout, hasPermission } = useAuth();
+  const { user, logout, hasPermission, hasAction } = useAuth();
   const runtimeEnv = useRuntimeEnv();
   const isDevEnv = runtimeEnv === "dev";
   // On phones the sidebar is hidden until opened from the top bar
@@ -64,7 +73,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     router.push("/login");
   }
 
-  const visibleNavItems = navItems.filter((item) => hasPermission(item.page, "canView"));
+  const visibleNavItems = navItems.filter((item) =>
+    item.action ? hasAction(item.page, item.action) : hasPermission(item.page, "canView")
+  );
   const visibleAdminItems = adminNavItems.filter((item) => hasPermission(item.page, "canView"));
   const showAdminSection = visibleAdminItems.length > 0;
 

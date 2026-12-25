@@ -66,6 +66,8 @@ const ENTITY_LABELS: Record<string, string> = {
   motorcycles: "รถจักรยานยนต์",
   addons: "สินค้า/บริการเสริม",
   "delivery-notes": "ใบรับสินค้า",
+  "bike-receivings": "ใบรับรถ",
+  "purchase-invoices": "ใบกำกับภาษีซื้อ",
   sales: "รายการขาย",
   customers: "ลูกค้า",
   contracts: "สัญญา",
@@ -101,6 +103,17 @@ const ROUTE_ACTIONS: Record<string, string> = {
   // The account is switched off, not deleted
   "DELETE users/:id": "ปิดใช้งานผู้ใช้",
   "PUT roles/:id/permissions": "กำหนดสิทธิ์ของบทบาท",
+  "POST bike-receivings": "เปิดใบรับรถ",
+  "POST bike-receivings/:id/files": "เพิ่มรูปใบส่งของ",
+  "POST bike-receivings/:id/bikes": "เพิ่มรถในใบรับ",
+  "PATCH bike-receivings/:id/bikes": "แก้ข้อมูลรถในใบรับ",
+  "DELETE bike-receivings/:id/bikes/:id": "ลบรถออกจากใบรับ",
+  "POST bike-receivings/:id/submit": "ส่งใบรับรถให้ผู้จัดการ",
+  "POST bike-receivings/:id/return": "ส่งใบรับรถกลับให้ตรวจใหม่",
+  "POST bike-receivings/:id/approve": "อนุมัติรถเข้าสต็อก",
+  "POST bike-receivings/:id/cancel": "ยกเลิกใบรับรถ",
+  "POST purchase-invoices/:id/cancel": "ยกเลิกใบกำกับภาษีซื้อ",
+  "POST purchase-invoices/:id/files": "แนบไฟล์ใบกำกับภาษีซื้อ",
   "POST customers/:id/line-link-code": "ออกรหัสเชื่อม LINE ใหม่",
   "POST customers/:id/link-line": "เชื่อม LINE",
   "POST customers/:id/unlink-line": "ยกเลิกการเชื่อม LINE",
@@ -170,6 +183,13 @@ function actionText({ method, segments, body }: AuditCall): string {
     const what = segments[1] === "counts" ? "ยอดนับเงินในเก๊ะ" : "รายการเงินในเก๊ะ";
     return `${sent.approved ? "อนุมัติ" : segments[1] === "counts" ? "ตีกลับ" : "ปฏิเสธ"}${what}`;
   }
+  if (route === "bike-receivings/:id/scan") return `สแกนรับรถ ${textOf(sent.code)}`;
+  if (route === "bike-receivings/:id/bikes/:id/received") {
+    return sent.received === true ? "รับรถด้วยมือ" : "ยกเลิกการรับรถหนึ่งคัน";
+  }
+  if (entity === "purchase-invoices" && (method === "PUT" || route === entity) && sent.confirm === true) {
+    return "ยืนยันใบกำกับภาษีซื้อและบันทึกต้นทุนรถ";
+  }
   if (route === "addons/:id" && method === "PATCH") {
     const { stock_delta: delta, stock_qty: counted, expected_stock_qty: before } = sent;
     if (typeof delta === "number") return `ปรับสต็อก ${delta > 0 ? "+" : ""}${delta}`;
@@ -193,8 +213,8 @@ function referenceFrom(entity: string, source: Fields): string {
   const invoice = fieldsOf(Array.isArray(source.taxInvoices) ? source.taxInvoices[0] : undefined);
   const parts = [
     textOf(source.contractNumber ?? source.contract_number ?? contract.contractNumber),
-    textOf(source.noteNumber ?? source.note_number),
-    textOf(source.invoiceNumber ?? invoice.invoiceNumber),
+    textOf(source.noteNumber ?? source.note_number ?? fieldsOf(source.note).note_number),
+    textOf(source.invoiceNumber ?? source.invoice_number ?? invoice.invoiceNumber),
     textOf(source.doc_number),
   ];
   if (entity === "addons") parts.push([textOf(source.sku), textOf(source.name)].filter(Boolean).join(" "));
@@ -246,7 +266,7 @@ export function auditTap(req: Request, res: Response, next: NextFunction): void 
   }
 
   // Reads a document into the form without saving anything
-  if (req.path === "/delivery-notes/read") {
+  if (req.path === "/delivery-notes/read" || req.path === "/purchase-invoices/read") {
     next();
     return;
   }

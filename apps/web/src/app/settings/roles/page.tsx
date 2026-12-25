@@ -49,6 +49,8 @@ const ACTION_LABELS: Record<string, string> = {
   approve_payment: "อนุมัติ/ปฏิเสธการชำระ",
   approve_cash: "อนุมัติเงินเข้าออกและยอดนับ",
   approve_own: "อนุมัติรายการที่ตัวเองบันทึกได้",
+  approve: "อนุมัติรับรถเข้าสต็อก",
+  purchase_invoice: "ทำใบกำกับภาษีซื้อ (เห็นราคาทุน)",
 };
 
 // ─── Name dialog ──────────────────────────────────────────────────────────────
@@ -289,6 +291,8 @@ export default function RolesSettingsPage() {
     "approve_payment",
     "approve_cash",
     "approve_own",
+    "approve",
+    "purchase_invoice",
   ]);
 
   return (

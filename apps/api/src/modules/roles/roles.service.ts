@@ -19,6 +19,7 @@ export const PAGES: PermissionPage[] = [
 export const BASE_ACTIONS = ["view", "edit"] as const;
 export const SPECIAL_ACTIONS: Partial<Record<PermissionPage, string[]>> = {
   inventory: ["view_cost_price", "view_selling_price"],
+  receiving: ["approve", "purchase_invoice"],
   customers: ["view_pii"],
   contracts: ["edit_schedule", "import", "late_fee"],
   finance: ["send_reminder"],
