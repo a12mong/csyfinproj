@@ -11,6 +11,8 @@ CREATE TABLE `cash_counts` (
     `is_start` BOOLEAN NOT NULL DEFAULT false,
     `status` ENUM('submitted', 'approved', 'returned') NOT NULL DEFAULT 'submitted',
     `opening_amount` DECIMAL(12, 2) NOT NULL DEFAULT 0,
+    `total_in` DECIMAL(12, 2) NOT NULL DEFAULT 0,
+    `total_out` DECIMAL(12, 2) NOT NULL DEFAULT 0,
     `expected_amount` DECIMAL(12, 2) NOT NULL,
     `counted_amount` DECIMAL(12, 2) NOT NULL,
     `denominations` JSON NULL,
@@ -23,8 +25,8 @@ CREATE TABLE `cash_counts` (
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `updated_at` DATETIME(3) NOT NULL,
 
+    INDEX `cash_counts_business_date_idx`(`business_date`),
     INDEX `cash_counts_status_idx`(`status`),
-    UNIQUE INDEX `cash_counts_business_date_is_start_key`(`business_date`, `is_start`),
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 

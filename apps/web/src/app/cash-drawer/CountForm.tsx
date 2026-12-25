@@ -11,39 +11,69 @@ import { Button, Difference, StatementTable, errorText, paymentDetail, paymentLa
 import { PiecesInput, countedAmount, countedPieces, emptyCounted } from "./PiecesInput";
 import { PARTS_SALES, type Drawer, type RoundPayment } from "./types";
 
-/** Which customers' cash is in the drawer. New payments start ticked. */
+/**
+ * Which customers' cash is in the drawer. New payments start ticked. For one entered
+ * after its day was counted nobody but the staff can know, so they have to choose.
+ */
 function PaymentTicks({
   payments,
-  isTicked,
-  onToggle,
+  ticks,
+  onChoose,
 }: {
   payments: RoundPayment[];
-  isTicked: (p: RoundPayment) => boolean;
-  onToggle: (p: RoundPayment, ticked: boolean) => void;
+  ticks: Record<string, boolean>;
+  onChoose: (p: RoundPayment, inDrawer: boolean) => void;
 }) {
   return (
-    <ul className="max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200">
-      {payments.map((p) => (
-        <li key={p.id}>
-          <label className="flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-gray-50">
-            <input
-              type="checkbox"
-              checked={isTicked(p)}
-              onChange={(e) => onToggle(p, e.target.checked)}
-              className="mt-1 rounded border-gray-300"
-            />
+    <ul className="max-h-72 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200">
+      {payments.map((p) => {
+        const row = (
+          <>
             <span className="min-w-0 flex-1">
               <span className="block text-sm text-gray-900">
                 {paymentLabel(p)}
                 {!p.verified && <span className="ml-2 text-xs text-amber-700">รออนุมัติ</span>}
-                {p.backdated && <span className="ml-2 text-xs text-amber-700">บันทึกย้อนหลัง</span>}
               </span>
               <span className="block text-xs text-gray-500">{paymentDetail(p)}</span>
             </span>
             <span className="whitespace-nowrap text-sm font-medium tabular-nums text-gray-900">{formatPrice(p.amount)}</span>
-          </label>
-        </li>
-      ))}
+          </>
+        );
+        if (p.backdated) {
+          return (
+            <li key={p.id} className="bg-amber-50 px-3 py-2">
+              <div className="flex items-start gap-3">{row}</div>
+              <fieldset className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-xs text-amber-900">
+                <legend className="mb-1">บันทึกย้อนหลังของวันที่นับเงินไปแล้ว เงินก้อนนี้</legend>
+                {(
+                  [
+                    [false, "นับไปแล้วรอบก่อน"],
+                    [true, "เพิ่งใส่เก๊ะรอบนี้"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={label} className="flex items-center gap-1.5">
+                    <input type="radio" name={`backdated-${p.id}`} checked={ticks[p.id] === value} onChange={() => onChoose(p, value)} />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+            </li>
+          );
+        }
+        return (
+          <li key={p.id}>
+            <label className="flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-gray-50">
+              <input
+                type="checkbox"
+                checked={ticks[p.id] ?? p.included}
+                onChange={(e) => onChoose(p, e.target.checked)}
+                className="mt-1 rounded border-gray-300"
+              />
+              {row}
+            </label>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -53,6 +83,7 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
   const isStart = !drawer.started;
   const [date, setDate] = useState(drawer.today);
   const [round, setRound] = useState(drawer.round);
+  const [approvedBefore, setApprovedBefore] = useState(drawer.approved_before);
   const [loading, setLoading] = useState(false);
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const [counted, setCounted] = useState(emptyCounted);
@@ -69,7 +100,9 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
       setLoading(true);
       try {
         const res = await apiFetch<{ data: Drawer }>(`/cash-drawer?date=${day}`);
-        if (isCurrent()) setRound(res.data.round);
+        if (!isCurrent()) return;
+        setRound(res.data.round);
+        setApprovedBefore(res.data.approved_before);
       } catch (err) {
         if (isCurrent()) setError(errorText(err, "โหลดยอดไม่สำเร็จ"));
       } finally {
@@ -92,7 +125,8 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
   const amount = countedAmount(counted);
   const difference = amount === null ? null : round2(amount - expected);
   // Approved money that should be there: staff must say why it isn't
-  const needsReason = !isStart && leftOut.some((p) => p.verified && p.included);
+  const needsReason = !isStart && leftOut.some((p) => p.verified && !p.backdated);
+  const unanswered = round.payments.some((p) => p.backdated && ticks[p.id] === undefined);
   const lastDate = drawer.last?.date ?? "";
   const missingParts =
     !isStart && !round.entries.some((e) => e.category === PARTS_SALES && e.date === date && e.status !== "rejected");
@@ -109,6 +143,7 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
     e.preventDefault();
     if (saving || loading) return;
     if (amount === null) return setError("กรุณากรอกจำนวนเงินที่นับได้ ถ้าไม่มีเงินให้ใส่ 0");
+    if (unanswered) return setError("กรุณาเลือกว่าเงินที่บันทึกย้อนหลังนับไปแล้วรอบก่อน หรือเพิ่งใส่เก๊ะรอบนี้");
     if (needsReason && reason.trim().length < 3) return setError("กรุณาระบุเหตุผลที่เงินสดซึ่งอนุมัติแล้วไม่ได้อยู่ในเก๊ะ");
     if (!isStart && difference !== 0 && notes.trim().length < 3) return setError("เงินขาดหรือเกิน กรุณาระบุเหตุผลในหมายเหตุ");
     setSaving(true);
@@ -117,9 +152,10 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
       counted: amount,
       denominations: countedPieces(counted),
       notes: notes.trim() || undefined,
-      included_payment_ids: ticked.map((p) => p.id),
-      left_out_payment_ids: leftOut.map((p) => p.id),
-      ...(!isStart && { date, expected, left_out_reason: reason.trim() || undefined }),
+      payments: round.payments.map((p) => ({ id: p.id, verified: p.verified, included: isTicked(p) })),
+      ...(isStart
+        ? { approved_before: approvedBefore }
+        : { date, expected, left_out_reason: needsReason ? reason.trim() : undefined }),
     };
     try {
       await apiFetch(isStart ? "/cash-drawer/start" : "/cash-drawer/counts", { method: "POST", body: JSON.stringify(body) });
@@ -213,8 +249,8 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
             </p>
             <PaymentTicks
               payments={round.payments}
-              isTicked={isTicked}
-              onToggle={(p, value) => {
+              ticks={ticks}
+              onChoose={(p, value) => {
                 setTicks((prev) => ({ ...prev, [p.id]: value }));
                 setError(null);
               }}

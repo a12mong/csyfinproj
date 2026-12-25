@@ -53,6 +53,7 @@ export interface Entry {
   reject_reason: string | null;
   recorded_by: Person;
   decided_by: Person | null;
+  updated_at: string;
 }
 
 export interface CashPayment {
@@ -100,6 +101,7 @@ export interface CountSummary {
 }
 
 export interface CountDetail extends CountSummary {
+  /** Null for the start and for a returned count, whose rows went back to the open round */
   statement: Statement | null;
   entries: Entry[];
   payments: Array<CashPayment & { kind: "received" | "returned" | "left_out"; note: string | null; rejected: boolean }>;
@@ -116,6 +118,8 @@ export interface Round {
 export interface Drawer {
   today: string;
   started: boolean;
+  /** Before the start: changes when more of the customers' cash is approved */
+  approved_before: string | null;
   categories: Category[];
   last: { id: string; date: string; is_start: boolean; status: CountStatus; counted: number; counted_at: string } | null;
   round: Round;

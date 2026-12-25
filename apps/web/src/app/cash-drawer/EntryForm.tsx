@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import FormModal from "@/components/FormModal";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, sumMoney } from "@/lib/format";
-import { confirm, toastSuccess } from "@/lib/swal";
+import { alertInfo, confirm, toastSuccess } from "@/lib/swal";
 import { Label, Notice, inputClass } from "../payments/ui";
 import { Button, errorText, parseMoney } from "./parts";
 import { PARTS_SALES, type Category, type Direction, type Drawer, type Entry } from "./types";
@@ -142,11 +142,12 @@ export function EntryForm({
         await apiFetch(`/cash-drawer/entries/${mode.entry.id}`, { method: "PATCH", body: JSON.stringify(toBody(lines[0]!)) });
         toastSuccess("แก้ไขแล้ว รอผู้จัดการอนุมัติ");
       } else {
-        const res = await apiFetch<{ data: { doc_number: string } }>("/cash-drawer/entries", {
+        const res = await apiFetch<{ data: { doc_number: string }; warnings?: string[] }>("/cash-drawer/entries", {
           method: "POST",
           body: JSON.stringify({ date, lines: lines.map(toBody), after_count: afterCount }),
         });
-        toastSuccess(`บันทึก ${res.data.doc_number} แล้ว รอผู้จัดการอนุมัติ`);
+        if (res.warnings?.length) alertInfo(`บันทึก ${res.data.doc_number} แล้ว`, res.warnings.join("\n"));
+        else toastSuccess(`บันทึก ${res.data.doc_number} แล้ว รอผู้จัดการอนุมัติ`);
       }
       onSaved();
     } catch (err) {

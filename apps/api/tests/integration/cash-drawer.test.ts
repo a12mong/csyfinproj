@@ -18,17 +18,18 @@ async function call(method: string, path: string, body?: unknown, token = staff)
 }
 const drawer = async (date?: string) => (await call("GET", `/cash-drawer${date ? `?date=${date}` : ""}`)).body.data;
 
-const noPayments = { included_payment_ids: [], left_out_payment_ids: [] };
+const listed = (payments: any[], isIn: (p: any) => boolean = (p) => p.included) =>
+  payments.map((p) => ({ id: p.id, verified: p.verified, included: isIn(p) }));
 
 async function start(counted = 1000, body = {}) {
-  const { round } = await drawer();
-  return call(
-    "POST",
-    "/cash-drawer/start",
-    { counted, included_payment_ids: round.payments.map((p: any) => p.id), left_out_payment_ids: [], ...body },
-    manager
-  );
+  const { round, approved_before } = await drawer();
+  return call("POST", "/cash-drawer/start", { counted, approved_before, payments: listed(round.payments), ...body }, manager);
 }
+
+/** Rows as the screen sends them back: with the moment they were last changed. */
+const seen = (entries: any[]) => entries.map((e) => ({ id: e.id, updated_at: e.updated_at }));
+const decide = (entries: any[], approved: boolean, token = manager, reason?: string) =>
+  call("POST", "/cash-drawer/entries/decide", { entries: seen(entries), approved, reason }, token);
 
 /** Move the start and everything in it into the past, as if the drawer had been in use for days. */
 async function startedDaysAgo(n: number, counted = 1000) {
@@ -53,7 +54,6 @@ async function count(options: { date?: string; counted?: number; untick?: string
   const { round } = await drawer(date);
   const isIn = (p: any) =>
     options.untick?.includes(p.id) ? false : options.tick?.includes(p.id) ? true : p.included;
-  const inIds = round.payments.filter(isIn).map((p: any) => p.id);
   const change = round.payments.reduce(
     (sum: number, p: any) => sum + (isIn(p) ? p.amount : 0) - (p.included ? p.amount : 0),
     0
@@ -66,8 +66,7 @@ async function count(options: { date?: string; counted?: number; untick?: string
       date,
       counted: options.counted ?? expected,
       expected,
-      included_payment_ids: inIds,
-      left_out_payment_ids: round.payments.map((p: any) => p.id).filter((id: string) => !inIds.includes(id)),
+      payments: listed(round.payments, isIn),
       ...options.body,
     },
     options.token ?? staff
@@ -75,6 +74,12 @@ async function count(options: { date?: string; counted?: number; untick?: string
 }
 const approve = (c: { id: string; expected: number }, body = {}, token = manager) =>
   call("POST", `/cash-drawer/counts/${c.id}/decide`, { approved: true, expected: c.expected, ...body }, token);
+const countDetail = async (id: string) => (await call("GET", `/cash-drawer/counts/${id}`)).body.data;
+/** Approve a count with everything still pending in it, as the button does. */
+async function approveAll(c: { id: string }, token = manager, body = {}) {
+  const fresh = await countDetail(c.id);
+  return approve(fresh, { entries: seen(fresh.entries.filter((e: any) => e.status === "pending")), ...body }, token);
+}
 
 async function cashSale(price = 20000) {
   const customer = await factories.createCustomer();
@@ -118,21 +123,20 @@ describe("Cash drawer", () => {
       const other = generateToken({ email: user.email, role: "staff" }, user.id);
       expect((await call("GET", "/cash-drawer", undefined, other)).status).toBe(403);
       expect((await call("GET", "/cash-drawer/counts", undefined, other)).status).toBe(403);
-      expect((await call("POST", "/cash-drawer/start", { counted: 1, ...noPayments })).status).toBe(403);
+      expect((await call("POST", "/cash-drawer/start", { counted: 1, approved_before: "0:0", payments: [] })).status).toBe(403);
       expect((await call("GET", "/cash-drawer")).status).toBe(200);
     });
 
     it("needs a second person, unless the role may approve its own", async () => {
       await start();
       const mine = (await call("POST", "/cash-drawer/entries", { date: day(), lines: [{ category: "food", amount: 100 }] }, manager)).body.data;
-      const ids = [mine.entries[0].id];
-      const own = await call("POST", "/cash-drawer/entries/decide", { ids, approved: true, total: 100 }, manager);
+      const own = await decide(mine.entries, true);
       expect([own.status, own.body.error]).toEqual([403, "คุณเป็นผู้บันทึกรายการนี้ ต้องให้ผู้อื่นที่มีสิทธิ์เป็นผู้อนุมัติ"]);
 
       const counted = await count({ token: manager });
-      expect((await approve(counted.body.data, { approve_entries: true })).status).toBe(403);
-      expect((await approve(counted.body.data, { approve_entries: true }, admin)).status).toBe(200);
-      expect((await call("POST", "/cash-drawer/entries/decide", { ids, approved: true, total: 100 }, staff)).status).toBe(409);
+      expect((await approveAll(counted.body.data)).status).toBe(403);
+      expect((await approveAll(counted.body.data, admin)).status).toBe(200);
+      expect((await decide(mine.entries, true, staff)).status).toBe(409);
     });
   });
 
@@ -192,12 +196,9 @@ describe("Cash drawer", () => {
       const twice = await parts(500);
       expect(twice.status).toBe(409);
       expect(twice.body.error).toContain(first.body.data.doc_number);
-      // All of it transferred: nothing for the drawer, still recorded
       const { id } = first.body.data.entries[0];
-
-      const reject = { ids: [id], approved: false };
-      expect((await call("POST", "/cash-drawer/entries/decide", reject, manager)).status).toBe(400);
-      expect((await call("POST", "/cash-drawer/entries/decide", { ...reject, reason: "ยอดไม่ตรงใบงาน" }, manager)).status).toBe(200);
+      expect((await decide(first.body.data.entries, false)).status).toBe(400);
+      expect((await decide(first.body.data.entries, false, manager, "ยอดไม่ตรงใบงาน")).status).toBe(200);
       expect((await drawer()).round.statement.expected).toBe(1000);
 
       const line = { category: "parts_sales", amount: 450, transfer_amount: 250 };
@@ -207,22 +208,37 @@ describe("Cash drawer", () => {
       expect((await drawer()).round.statement).toMatchObject({ expected: 1450, parts_transfer: 250 });
     });
 
-    it("approves only the amount the manager saw", async () => {
+    it("takes a second parts total for what was sold after the count, with a warning", async () => {
+      await startedDaysAgo(1, 1000);
+      const first = (await parts(500)).body.data;
+      await approveAll((await count()).body.data);
+      const more = await parts(120);
+      expect(more.status).toBe(201);
+      expect((more.body as any).warnings[0]).toContain(first.doc_number);
+      expect((await parts(120)).status).toBe(409);
+      expect((await drawer()).round.statement.expected).toBe(1620);
+    });
+
+    it("approves only what the manager saw, also when just the transfer changed", async () => {
       await start();
+      const total = (await parts(100, 80)).body.data.entries;
+      await new Promise((r) => setTimeout(r, 5));
+      const line = { category: "parts_sales", amount: 100, transfer_amount: 8000 };
+      const changed = (await call("PATCH", `/cash-drawer/entries/${total[0].id}`, line)).body.data;
+      expect((await decide(total, true)).status).toBe(409);
+      expect((await decide([changed], true)).status).toBe(200);
+
       const { id } = (await out([["food", 100]])).body.data.entries[0];
-      await call("PATCH", `/cash-drawer/entries/${id}`, { category: "food", amount: 900 });
-      const decide = (total: number) =>
-        call("POST", "/cash-drawer/entries/decide", { ids: [id], approved: true, total }, manager);
-      expect((await decide(100)).status).toBe(409);
-      expect((await decide(900)).status).toBe(200);
+      const now = (await call("PATCH", `/cash-drawer/entries/${id}`, { category: "food", amount: 900 })).body.data;
+      expect((await decide([now], true)).status).toBe(200);
       expect((await call("PATCH", `/cash-drawer/entries/${id}`, { category: "food", amount: 1 })).status).toBe(409);
     });
 
     it("lets staff take back their own waiting row, and nobody else's", async () => {
       await start();
-      const mine = (await out([["food", 100]])).body.data.entries[0].id;
-      const theirs = (await call("POST", "/cash-drawer/entries", { date: day(), lines: [{ category: "food", amount: 70 }] }, manager)).body.data.entries[0].id;
-      const takeBack = (id: string) => call("POST", "/cash-drawer/entries/decide", { ids: [id], approved: false });
+      const mine = (await out([["food", 100]])).body.data.entries;
+      const theirs = (await call("POST", "/cash-drawer/entries", { date: day(), lines: [{ category: "food", amount: 70 }] }, manager)).body.data.entries;
+      const takeBack = (entries: any[]) => decide(entries, false, staff);
       expect((await takeBack(mine)).status).toBe(200);
       expect((await takeBack(mine)).status).toBe(409);
       expect((await takeBack(theirs)).status).toBe(403);
@@ -319,15 +335,78 @@ describe("Cash drawer", () => {
       expect(round.statement.expected).toBe(6000);
     });
 
-    it("does not tick a payment entered late for a day already counted", async () => {
-      await startedDaysAgo(3, 1000);
+    it("asks about a payment entered late for a day already counted, and keeps the answer when it is approved", async () => {
+      await startedDaysAgo(4, 1000);
       const { contract } = await factories.createContractDeal(manager);
-      const yesterday = await count({ date: day(-1) });
-      await prisma.cashCount.update({ where: { id: yesterday.body.data.id }, data: { countedAt: new Date(Date.now() - 1000) } });
-      await postPayment(staff, { contract_id: contract.id, amount: 2500, payment_date: day(-2) });
-      const { round } = await drawer();
-      expect(round.payments).toMatchObject([{ included: false, backdated: true }]);
+      const first = await count({ date: day(-2) });
+      await prisma.cashCount.update({ where: { id: first.body.data.id }, data: { countedAt: new Date(Date.now() - 2 * DAY) } });
+      await postPayment(staff, { contract_id: contract.id, amount: 2500, payment_date: day(-3) });
+      const late = await prisma.payment.findFirstOrThrow({ where: { contractId: contract.id } });
+      const { round } = await drawer(day(-1));
+      expect(round.payments).toMatchObject([{ included: false, backdated: true, verified: false }]);
       expect(round.statement.expected).toBe(1000);
+
+      // "Already counted" settles it, though nobody has approved it yet
+      expect((await count({ date: day(-1) })).body.data).toMatchObject({ expected: 1000, left_out_count: 1 });
+      expect((await call("PATCH", `/payments/${late.id}/verify`, { verified: true }, admin)).status).toBe(200);
+      expect((await drawer()).round).toMatchObject({ payments: [], statement: { expected: 1000 } });
+    });
+
+    it("counts a late entry whose cash went into the drawer only now", async () => {
+      await startedDaysAgo(4, 1000);
+      const { contract } = await factories.createContractDeal(manager);
+      await count({ date: day(-1) });
+      await postPayment(staff, { contract_id: contract.id, amount: 2500, payment_date: day(-2) });
+      const late = await prisma.payment.findFirstOrThrow({ where: { contractId: contract.id } });
+      expect((await count({ tick: [late.id] })).body.data.expected).toBe(3500);
+    });
+
+    it("treats a day counted the next morning as closed for that day's payments", async () => {
+      await startedDaysAgo(4, 1000);
+      const { contract } = await factories.createContractDeal(manager);
+      await count({ date: day(-1) });
+      await postPayment(staff, { contract_id: contract.id, amount: 2500, payment_date: day(-1) });
+      expect((await drawer()).round.payments).toMatchObject([{ included: false, backdated: true }]);
+    });
+
+    it("keeps a down payment still owed on an imported contract out until it is approved", async () => {
+      await startedDaysAgo(1, 1000);
+      const { sale } = await factories.createContractDeal(manager);
+      const owed = await prisma.payment.create({
+        data: { saleId: sale.id, amount: 3000, paymentDate: new Date(day(-300)), paymentChannel: "cash", notes: "เงินดาวน์ส่วนที่ยังค้าง (นำเข้าจากกระดาษ)" },
+      });
+      expect((await drawer()).round.payments).toMatchObject([{ included: false, backdated: false }]);
+      expect((await count({ date: day() })).body.data.expected).toBe(1000);
+      await prisma.payment.update({ where: { id: owed.id }, data: { verified: true } });
+      expect((await drawer()).round.payments).toMatchObject([{ included: true, backdated: false }]);
+    });
+
+    it("notices a payment that was approved while the drawer was being counted", async () => {
+      await startedDaysAgo(1, 1000);
+      const { contract } = await factories.createContractDeal(manager);
+      await postPayment(staff, { contract_id: contract.id, amount: 2500 });
+      const opened = (await drawer()).round;
+      const { id } = opened.payments[0];
+      await call("PATCH", `/payments/${id}/verify`, { verified: true }, admin);
+      const body = { date: day(), counted: 1000, expected: 1000, payments: listed(opened.payments, () => false) };
+      expect((await call("POST", "/cash-drawer/counts", body)).status).toBe(409);
+    });
+
+    it("hands cash back in the next count when it was in the drawer and rejected before the approval", async () => {
+      await startedDaysAgo(2, 1000);
+      const { contract } = await factories.createContractDeal(manager);
+      await postPayment(staff, { contract_id: contract.id, amount: 2500 });
+      const counted = (await count({ date: day() })).body.data;
+      expect(counted).toMatchObject({ expected: 3500, difference: 0 });
+      const payment = await prisma.payment.findFirstOrThrow({ where: { contractId: contract.id } });
+      await call("PATCH", `/payments/${payment.id}/verify`, { verified: false, notes: "ลูกค้าขอคืน" }, manager);
+      expect(await countDetail(counted.id)).toMatchObject({ expected: 1000, difference: 2500 });
+
+      expect((await approve({ id: counted.id, expected: 3500 }, { kept_payment_ids: [payment.id] })).status).toBe(200);
+      expect(await countDetail(counted.id)).toMatchObject({ expected: 3500, difference: 0 });
+      const { round } = await drawer();
+      expect(round.statement).toMatchObject({ opening: 3500, expected: 1000 });
+      expect(round.handed_back).toMatchObject([{ id: payment.id, amount: 2500 }]);
     });
 
     it("never takes in history imported from the paper cards", async () => {
@@ -358,7 +437,7 @@ describe("Cash drawer", () => {
 
       expect((await approve(counted.body.data, {}, staff)).status).toBe(403);
       expect((await approve(counted.body.data)).status).toBe(409);
-      expect((await approve(counted.body.data, { approve_entries: true })).status).toBe(200);
+      expect((await approveAll(counted.body.data)).status).toBe(200);
       expect(await prisma.cashEntry.count({ where: { status: "approved" } })).toBe(4);
       expect((await approve(counted.body.data)).status).toBe(409);
 
@@ -371,7 +450,7 @@ describe("Cash drawer", () => {
 
     it("refuses a count made on figures that changed meanwhile", async () => {
       await startedDaysAgo(1, 1000);
-      const body = { date: day(), counted: 1000, expected: 1000, ...noPayments };
+      const body = { date: day(), counted: 1000, expected: 1000, payments: [] };
       await out([["food", 100]]);
       expect((await call("POST", "/cash-drawer/counts", body)).status).toBe(409);
       await cashSale(500);
@@ -381,7 +460,7 @@ describe("Cash drawer", () => {
 
     it("saves one count when two people send it at the same moment", async () => {
       await startedDaysAgo(1, 1000);
-      const body = { date: day(), counted: 1000, expected: 1000, ...noPayments };
+      const body = { date: day(), counted: 1000, expected: 1000, payments: [] };
       const sent = await parallel(5, () => call("POST", "/cash-drawer/counts", body));
       expect(sent.map((s) => s.status).sort()).toEqual([201, 409, 409, 409, 409]);
     });
@@ -396,7 +475,7 @@ describe("Cash drawer", () => {
       expect(fresh).toMatchObject({ expected: 940, difference: 0 });
       expect((await drawer()).round.statement).toMatchObject({ opening: 940, expected: 900 });
 
-      await approve(fresh, { approve_entries: true });
+      await approveAll(fresh);
       // The day is closed: even a "forgotten" row can only go to the next count
       expect((await out([["food", 10]], day(), { after_count: false })).status).toBe(201);
       expect((await drawer()).round.statement.expected).toBe(890);
@@ -412,10 +491,9 @@ describe("Cash drawer", () => {
       const second = (await count({ date: day(-1) })).body.data;
       expect(second).toMatchObject({ opening: 900, expected: 850 });
 
-      const early = await approve(second, { approve_entries: true });
-      expect(early.status).toBe(409);
-      expect((await approve(first, { approve_entries: true })).status).toBe(200);
-      expect((await approve(second, { approve_entries: true })).status).toBe(200);
+      expect((await approveAll(second)).status).toBe(409);
+      expect((await approveAll(first)).status).toBe(200);
+      expect((await approveAll(second)).status).toBe(200);
       const closed = await out([["food", 5]], day(-2));
       expect(closed.status).toBe(409);
       expect(closed.body.error).toContain("ปิดยอดเงินในเก๊ะวันที่");
@@ -441,19 +519,40 @@ describe("Cash drawer", () => {
       expect(now.round.statement).toMatchObject({ opening: 1000, expected: 1500 });
       const again = await count({ date: day(-1) });
       expect(again.status).toBe(201);
-      expect(again.body.data).toMatchObject({ id: first.id, status: "submitted", decision_note: null });
+      expect(again.body.data).toMatchObject({ status: "submitted", decision_note: null, expected: 1500 });
+      // The one sent back stays on record with the figures it had
+      const { counts } = (await call("GET", `/cash-drawer/counts?month=${day(-1).slice(0, 7)}`)).body.data;
+      expect(counts.find((c: any) => c.id === first.id)).toMatchObject({ status: "returned", total_in: 500, expected: 1500, difference: 0 });
     });
 
     it("sets the starting amount again only while nothing followed it", async () => {
       const made = (await start(500)).body.data;
       const back = () => call("POST", `/cash-drawer/counts/${made.id}/decide`, { approved: false, reason: "พิมพ์ผิด" }, manager);
-      const { id } = (await out([["food", 10]])).body.data.entries[0];
+      const { entries } = (await out([["food", 10]])).body.data;
       expect((await back()).status).toBe(409);
-      await call("POST", "/cash-drawer/entries/decide", { ids: [id], approved: false });
+      await decide(entries, false, staff);
       expect((await back()).status).toBe(200);
       expect((await drawer()).started).toBe(false);
       expect((await start(5000)).status).toBe(201);
       expect((await drawer()).round.statement.opening).toBe(5000);
+    });
+
+    it("cannot be started over to make a customer's cash disappear", async () => {
+      const made = (await start(1000)).body.data;
+      await cashSale(20000);
+      const back = await call("POST", `/cash-drawer/counts/${made.id}/decide`, { approved: false, reason: "ตั้งใหม่" }, manager);
+      expect(back.status).toBe(409);
+      expect((await drawer()).round.statement.expected).toBe(21000);
+    });
+
+    it("notices cash that was approved while the starting amount was being counted", async () => {
+      const opened = await drawer();
+      await cashSale(20000);
+      const send = (d: any) =>
+        call("POST", "/cash-drawer/start", { counted: 5000, approved_before: d.approved_before, payments: listed(d.round.payments) }, manager);
+      expect((await send(opened)).status).toBe(409);
+      expect((await send(await drawer())).status).toBe(201);
+      expect((await drawer()).round.statement.expected).toBe(5000);
     });
 
     it("lists a month with its differences and what was spent on what", async () => {
@@ -483,7 +582,7 @@ describe("Cash drawer", () => {
     it("writes the audit log in words", async () => {
       await start();
       const { doc_number, entries } = (await out([["food", 100]])).body.data;
-      await call("POST", "/cash-drawer/entries/decide", { ids: [entries[0].id], approved: true, total: 100 }, manager);
+      await decide(entries, true);
       await new Promise((r) => setTimeout(r, 200));
       const log = await prisma.auditLog.findMany({ where: { entity: "cash-drawer" }, orderBy: { createdAt: "desc" }, take: 2 });
       expect(log.map((l) => l.summary)).toEqual(["อนุมัติรายการเงินในเก๊ะ", `บันทึกเงินเข้าออกเก๊ะ · ${doc_number}`]);

@@ -66,7 +66,7 @@ function DrawerContent() {
   async function decideEntries(entries: Entry[], body: Record<string, unknown>, done: string) {
     await apiFetch("/cash-drawer/entries/decide", {
       method: "POST",
-      body: JSON.stringify({ ids: entries.map((e) => e.id), ...body }),
+      body: JSON.stringify({ entries: entries.map((e) => ({ id: e.id, updated_at: e.updated_at })), ...body }),
     });
     toastSuccess(done);
   }
@@ -85,7 +85,7 @@ function DrawerContent() {
   const summary = (entries: Entry[]) =>
     entries.length === 1
       ? `${entries[0]!.doc_number} · ${entries[0]!.description || entries[0]!.category_label} · ${formatPrice(entries[0]!.amount)}`
-      : `${entries.length} รายการ`;
+      : `${entries.length} รายการ รวม ${formatPrice(sumMoney(entries, (e) => e.amount))}`;
 
   const actions: EntryActions = {
     userId: user?.id,
@@ -96,7 +96,7 @@ function DrawerContent() {
       const ok = await confirm({ title: "อนุมัติรายการเงินในเก๊ะ?", text: summary(entries), confirmText: "อนุมัติ" });
       if (!ok) return;
       await fromList(() =>
-        decideEntries(entries, { approved: true, total: sumMoney(entries, (e) => e.amount) }, `อนุมัติ ${entries.length} รายการแล้ว`)
+        decideEntries(entries, { approved: true }, `อนุมัติ ${entries.length} รายการแล้ว`)
       );
     },
     onReject: setRejecting,
@@ -111,6 +111,7 @@ function DrawerContent() {
   const toApprove = round ? approvable(round.entries, actions) : [];
   const unpaid = round?.payments.filter((p) => !p.included) ?? [];
   const inDrawer = round?.payments.filter((p) => p.included) ?? [];
+  const countedToday = drawer?.last !== null && !drawer?.last?.is_start && drawer?.last?.date === drawer?.today;
 
   return (
     <div className="space-y-6 px-8 py-6">
@@ -124,8 +125,8 @@ function DrawerContent() {
             <Button onClick={() => setForm({ kind: "new", direction: "cash_in" })}>+ เงินเข้า</Button>
             <Button onClick={() => setForm({ kind: "new", direction: "cash_out" })}>− เงินออก</Button>
             <Button onClick={() => setForm({ kind: "parts" })}>ยอดขายอะไหล่</Button>
-            <Button tone="primary" onClick={() => setCounting(true)}>
-              นับเงิน
+            <Button tone="primary" disabled={countedToday} onClick={() => setCounting(true)}>
+              {countedToday ? "นับเงินของวันนี้แล้ว" : "นับเงิน"}
             </Button>
           </div>
         )}
@@ -243,7 +244,7 @@ function DrawerContent() {
                 <EntryTable entries={round.entries} actions={actions} />
               </Card>
 
-              {(inDrawer.length > 0 || unpaid.length > 0) && (
+              {(inDrawer.length > 0 || unpaid.length > 0 || round.handed_back.length > 0) && (
                 <Card
                   title="เงินสดจากลูกค้า"
                   action={
@@ -262,7 +263,7 @@ function DrawerContent() {
                           <span className="block text-xs text-gray-500">{paymentDetail(p)}</span>
                           {!p.included && (
                             <span className="block text-xs text-amber-700">
-                              ยังไม่นับรวม: {p.backdated ? "บันทึกย้อนหลังของวันที่นับไปแล้ว" : "ครั้งก่อนเงินยังไม่อยู่ในเก๊ะ และยังรออนุมัติ"}
+                              ยังไม่นับรวม: {p.backdated ? "บันทึกย้อนหลังของวันที่นับไปแล้ว ระบบจะถามตอนนับเงิน" : "ลูกค้ายังไม่ได้จ่าย และยังรออนุมัติ"}
                             </span>
                           )}
                         </span>
@@ -273,6 +274,16 @@ function DrawerContent() {
                           </span>
                           {!p.verified && <Badge status="pending" />}
                         </span>
+                      </li>
+                    ))}
+                    {round.handed_back.map((p) => (
+                      <li key={p.id} className="flex items-start justify-between gap-4 px-5 py-2.5 text-sm">
+                        <span className="min-w-0">
+                          <span className="block text-gray-900">{paymentLabel(p)}</span>
+                          <span className="block text-xs text-gray-500">{paymentDetail(p)}</span>
+                          <span className="block text-xs text-red-600">ถูกปฏิเสธหลังนับเงินไปแล้ว ถือว่าคืนลูกค้า</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-red-600">− {formatPrice(p.amount)}</span>
                       </li>
                     ))}
                   </ul>
@@ -286,7 +297,11 @@ function DrawerContent() {
       {drawer && counting && (
         <CountForm
           drawer={drawer}
-          onClose={() => setCounting(false)}
+          onClose={() => {
+            setCounting(false);
+            // What made someone give up may be that another person was faster
+            changed();
+          }}
           onSaved={() => {
             setCounting(false);
             changed();
@@ -302,6 +317,10 @@ function DrawerContent() {
           onClose={() => setOpenCount(null)}
           onChanged={() => {
             setOpenCount(null);
+            changed();
+          }}
+          onStale={() => {
+            showCount(openCount.id);
             changed();
           }}
         />

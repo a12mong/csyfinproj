@@ -72,7 +72,8 @@ export function EntryTable({ entries, actions }: { entries: Entry[]; actions?: E
                           อนุมัติ
                         </button>
                       )}
-                      {actions.canApprove && !mine && e.status !== "rejected" && (
+                      {/* One's own waiting row has "cancel" instead */}
+                      {actions.canApprove && (mine ? e.status === "approved" : e.status !== "rejected") && (
                         <button type="button" onClick={() => actions.onReject(e)} className={`${linkClass} text-red-600`}>
                           ปฏิเสธ
                         </button>
