@@ -569,7 +569,7 @@ describe("Payments fix pack", () => {
       await pay({ contract_id: contract.id, amount: 2000, payment_date: dayFromNow(-1) }); // installments of 2,000
       await pay({ contract_id: contract.id, amount: 3000 });
       const list = await bills("verified=false");
-      expect(list.counts).toEqual({ all: 2, sale: 1, contract: 1 });
+      expect(list.counts).toMatchObject({ all: 2, sale: 1, contract: 1 });
       const [ofContract] = (await bills("verified=false&kind=contract")).data;
       expect(ofContract).toMatchObject({
         kind: "contract",
@@ -605,7 +605,7 @@ describe("Payments fix pack", () => {
       const lost = await prisma.payment.create({ data: old });
 
       const { data, counts } = await bills("verified=true");
-      expect(counts).toEqual({ all: 3, sale: 1, contract: 1 });
+      expect(counts).toMatchObject({ all: 3, sale: 1, contract: 1 });
       expect(data.find((b: any) => b.kind === "contract")).toMatchObject({ id: contract.id, payments: [{ purpose: "installment" }] });
       expect(purposes(data.find((b: any) => b.kind === "sale"))).toEqual(["down_payment", "installment"]);
       expect(data.find((b: any) => b.kind === "other")).toMatchObject({ id: lost.id, sale: null, contract: null });

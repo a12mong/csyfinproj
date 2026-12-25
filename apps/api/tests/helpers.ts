@@ -89,3 +89,11 @@ export function postPayment(
     body: form,
   });
 }
+
+/** POST a form that can carry a slip (src/lib/form.ts): the fields as JSON, the picture beside them. */
+export function postWithSlip(path: string, token: string, data: unknown): Promise<Response> {
+  const form = new FormData();
+  form.append("data", JSON.stringify(data));
+  form.append("slip_image", new Blob([PNG], { type: "image/png" }), "slip.png");
+  return fetch(`${TEST_API_URL}/api/v1${path}`, { method: "POST", headers: createAuthHeader(token), body: form });
+}

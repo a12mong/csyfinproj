@@ -257,6 +257,89 @@ describe("Daily cash report", () => {
     expect(after.checks.join()).not.toContain("การขายที่ยกเลิกแล้ว");
   });
 
+  it("adds the commission and a kept deposit to the profit, and leaves customers' own money out of it", async () => {
+    await start(admin, 1000);
+    // 10,700 on the motorcycle, and 1,500 that the finance company sends on top
+    const { sale } = await sell(admin, {
+      payment_method: "finance_company",
+      finance_company_name: "ไฟแนนซ์ทดสอบ",
+      down_payment: 4200,
+      commission_amount: 1500,
+    });
+    await admin.done("POST", `/sales/${sale.id}/finance-money`, { received_on: today, payout: 60000, commission: 1500 });
+    const customer = await factories.createCustomer();
+    const deposit = await admin.done("POST", "/deposits", { kind: "booking", customer_id: customer.id, amount: 3000, wanted: "Fino" });
+    for (const p of await prisma.payment.findMany()) await admin.done("PATCH", `/payments/${p.id}/verify`, { verified: true });
+    const payOut = async (body: object) => (await admin.done("POST", `/deposits/${deposit.id}/payouts`, body)).movements.at(-1);
+    await payOut({ kind: "refund", amount: 2000, channel: "cash" });
+    const kept = await payOut({ kind: "kept", amount: 1000, notes: "ไม่มารับรถ" });
+    await admin.done("POST", `/deposits/${deposit.id}/payouts/${kept.id}/decide`, { approved: true });
+
+    const [sheet, , income, expenses] = (await read(admin, "daily_cash_flow", oneDay)).sheets;
+    // 1,000 + 4,200 + 3,000 − 2,000
+    expect(summary(sheet, "เงินสดประจำวัน")).toBe("6,200.00 บาท");
+    expect(summary(sheet, "รวมค่าคอมมิชชันที่ได้รับ")).toBe("1,500.00 บาท");
+    expect(summary(sheet, "รวมมัดจำที่ร้านเก็บไว้")).toBe("1,000.00 บาท");
+    expect(summary(sheet, "กำไรสุทธิขั้นต้นประจำวัน")).toBe("13,200.00 บาท");
+    const line = (label: string) => cells(sheet).find((c) => c[0] === label || c[3] === label);
+    expect(line("เงินมัดจำจองรถ")![1]).toBe("3,000.00");
+    expect(line("คืนเงินมัดจำ/เงินฝาก")!.at(-1)).toBe("2,000.00");
+    expect(cells(income).some((c) => c[0] === deposit.deposit_number)).toBe(true);
+    // Each side adds up to its total on the summary, the 1,000 brought forward aside
+    expect(cells(sheet, "total")[0]![0]).toBe("69,700.00");
+    expect(cells(income, "total")).toEqual([["68,700.00"]]);
+    expect(cells(expenses, "total")).toEqual([[cells(sheet, "total")[0]!.at(-1)]]);
+  });
+
+  it("counts a deposit on the day it came in, not again when it pays", async () => {
+    await start(admin, 0);
+    const customer = await factories.createCustomer();
+    const deposit = await admin.done("POST", "/deposits", { kind: "booking", customer_id: customer.id, amount: 5000, wanted: "Fino" });
+    await admin.done("PATCH", `/payments/${deposit.movements[0].id}/verify`, { verified: true });
+    const bike = await factories.createMotorcycle({ costPrice: 50000 as never, costVat: 3500 as never });
+    await admin.done("POST", "/sales", {
+      invoice_customer_id: customer.id,
+      buyer_customer_id: customer.id,
+      motorcycle_id: bike.id,
+      total_price: 64200,
+      payment_method: "cash",
+      deposits: [{ id: deposit.id }],
+    });
+    const [sheet, sold] = (await read(admin, "daily_cash_flow", oneDay)).sheets;
+    expect(summary(sheet, "เงินสดประจำวัน")).toBe("64,200.00 บาท");
+    expect(summary(sheet, "กำไรสุทธิขั้นต้นประจำวัน")).toBe("10,700.00 บาท");
+    expect(cells(sold, "total")).toEqual([["64,200.00", "64,200.00", "0.00"]]);
+  });
+
+  it("lists wholesale motorcycles, and the bill's invoice on every report that names one", async () => {
+    await start(admin, 0);
+    const dealer = await factories.createCustomer();
+    const motorcycles = [];
+    for (let i = 0; i < 2; i++) {
+      const bike = await factories.createMotorcycle({ costPrice: 50000 as never, costVat: 3500 as never });
+      motorcycles.push({ id: bike.id, price: 57000 });
+    }
+    const bill = await admin.done("POST", "/wholesale-bills", { customer_id: dealer.id, motorcycles });
+    const { sheets } = await read(admin, "daily_cash_flow", oneDay);
+    expect(column(sheets[1], "ประเภท")).toEqual(["ขายส่ง", "ขายส่ง"]);
+    expect(column(sheets[1], "เลขบัญชี")).toEqual([bill.bill_number, bill.bill_number]);
+    expect(cells(sheets[1], "total")).toEqual([["114,000.00", "0.00", "114,000.00"]]);
+    expect(summary(sheets[0], "กำไรสุทธิขั้นต้นประจำวัน")).toBe("7,000.00 บาท");
+
+    const without = await read(admin, "sales_vat");
+    expect(without.checks.join()).toContain(`${bill.bill_number} ยอด 114,000.00 บาท`);
+    const { tax_invoices: made } = await admin.done("POST", `/wholesale-bills/${bill.id}/tax-invoice`);
+    const vat = await read(admin, "sales_vat");
+    expect(vat.checks.join()).not.toContain(bill.bill_number);
+    expect(column(vat.sheets[0], "รวม")).toEqual(["114,000.00"]);
+    expect(column(vat.sheets[0], "หมายเหตุ")).toEqual(["ขายส่ง"]);
+    const movement = await read(admin, "stock_movement");
+    expect(JSON.stringify(movement.sheets[0].rows)).toContain(made[0].invoice_number);
+
+    await admin.done("POST", `/wholesale-bills/${bill.id}/cancel`, { reason: "คืนรถ" });
+    expect(column((await read(admin, "sales_vat")).sheets[0], "หมายเหตุ")).toEqual(["ขายส่ง, ยกเลิกการขาย"]);
+  });
+
   it("says nothing of profit to who may not see costs", async () => {
     await start(admin, 100);
     await sell(admin);

@@ -30,6 +30,9 @@ beforeAll(async () => {
 
 afterEach(async () => {
   // Clean up test data after each test
+  await testPrisma.receiptItem.deleteMany({});
+  await testPrisma.receipt.deleteMany({});
+  await testPrisma.depositPayout.deleteMany({});
   await testPrisma.cashEntry.deleteMany({});
   await testPrisma.cashCount.deleteMany({});
   await testPrisma.taxInvoice.deleteMany({});
@@ -42,7 +45,9 @@ afterEach(async () => {
   await testPrisma.contractSale.deleteMany({});
   await testPrisma.contractParty.deleteMany({});
   await testPrisma.contract.deleteMany({});
+  await testPrisma.customerDeposit.deleteMany({});
   await testPrisma.sale.deleteMany({});
+  await testPrisma.wholesaleBill.deleteMany({});
   await testPrisma.purchaseInvoice.deleteMany({});
   await testPrisma.motorcycle.deleteMany({});
   await testPrisma.deliveryNoteItem.deleteMany({});
