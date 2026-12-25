@@ -120,13 +120,19 @@ export function paymentLabel(p: CashPayment): string {
       return p.item ?? "สินค้า/บริการเสริม";
     case "finance_payout":
       return "ยอดจัดไฟแนนซ์";
+    case "wholesale":
+      return "รับชำระขายส่ง";
+    case "booking_deposit":
+      return "มัดจำจองรถ";
+    case "transfer_fee":
+      return "ฝากค่าโอนเล่ม";
     default:
       return "ค่าคอมมิชชัน";
   }
 }
 
 export const paymentDetail = (p: CashPayment) =>
-  [p.customer_name, p.contract_number, formatDate(p.payment_date), p.recorded_by && `บันทึกโดย ${p.recorded_by.name}`]
+  [p.customer_name, p.document, formatDate(p.payment_date), p.recorded_by && `บันทึกโดย ${p.recorded_by.name}`]
     .filter(Boolean)
     .join(" · ");
 

@@ -184,11 +184,20 @@ tables:
       - name: purpose
         type: varchar(20)
         nullable: true
-        description: "installment | late_fee | down_payment | motorcycle | finance_payout | commission | addon; null on some old rows"
+        description: "installment | late_fee | down_payment | motorcycle | finance_payout | commission | addon | wholesale | booking_deposit | transfer_fee; null on some old rows"
       - name: batch_id
         type: varchar(36)
         nullable: true
-        description: "Same for all rows made by one receipt, e.g. a slip that covers several installments"
+        description: "Same for all rows made by one receipt, e.g. a slip that covers several installments. Null on money of a finance company that is only expected"
+      - name: wholesale_bill_id
+        type: varchar(36)
+        references: wholesale_bills.id
+        nullable: true
+      - name: deposit_id
+        type: varchar(36)
+        references: customer_deposits.id
+        nullable: true
+        description: "The deposit the money went into, or, with payment_channel deposit, came out of"
       - name: payment_date
         type: date
       - name: slip_image_url
@@ -470,6 +479,67 @@ tables:
       - name: note
         type: varchar(500)
         nullable: true
+
+  # How these work together: docs/sales.md
+  wholesale_bills:
+    description: "Motorcycles sold to another shop on credit. Its sales (sales.wholesale_bill_id) are its motorcycles, one each; total and what is owed are worked out from the sales not cancelled and the payments"
+    columns:
+      - { name: id, type: uuid, primary: true }
+      - { name: bill_number, type: varchar(20), unique: true, description: "e.g. 6912S-0001" }
+      - { name: customer_id, type: uuid, references: customers.id }
+      - { name: bill_date, type: date }
+      - { name: credit_days, type: int }
+      - { name: due_date, type: date }
+      - { name: status, type: "enum(open, paid, cancelled)" }
+      - { name: notes, type: text, nullable: true }
+      - { name: sold_by_user_id, type: uuid, references: users.id }
+
+  customer_deposits:
+    description: "Money a customer left with the shop. Balance = payments into it − payments with channel deposit − payouts, without the rejected ones"
+    columns:
+      - { name: id, type: uuid, primary: true }
+      - { name: deposit_number, type: varchar(20), unique: true, description: "e.g. 6912F-0001" }
+      - { name: kind, type: "enum(booking, transfer_fee)" }
+      - { name: customer_id, type: uuid, references: customers.id }
+      - { name: motorcycle_id, type: uuid, references: motorcycles.id, nullable: true, description: "Held for the customer" }
+      - { name: wanted, type: varchar(255), nullable: true, description: "What they want, while it is not in stock" }
+      - { name: sale_id, type: uuid, references: sales.id, nullable: true }
+      - { name: notes, type: varchar(500), nullable: true }
+      - { name: closed_at, type: datetime, nullable: true, description: "Null while the shop holds money" }
+      - { name: created_by_user_id, type: uuid, references: users.id }
+
+  deposit_payouts:
+    description: "Money that left a deposit other than into a sale"
+    columns:
+      - { name: id, type: uuid, primary: true }
+      - { name: deposit_id, type: uuid, references: customer_deposits.id }
+      - { name: kind, type: "enum(refund, fee_paid, kept)" }
+      - { name: amount, type: "decimal(12,2)" }
+      - { name: paid_on, type: date }
+      - { name: channel, type: payment_channel, nullable: true, description: "Null when the shop keeps the money" }
+      - { name: cash_entry_id, type: uuid, references: cash_entries.id, nullable: true, unique: true, description: "Cash of the drawer: its entry there is what gets approved" }
+      - { name: status, type: "enum(pending, approved, rejected)", description: "Unused with a cash_entry_id" }
+
+  receipts:
+    description: "Receipt for money the shop took. One payer, one time"
+    columns:
+      - { name: id, type: uuid, primary: true }
+      - { name: receipt_number, type: varchar(20), unique: true, description: "e.g. 69W-0001, a new count every year" }
+      - { name: customer_id, type: uuid, references: customers.id }
+      - { name: received_on, type: date }
+      - { name: total_amount, type: "decimal(12,2)", description: "New money only, without what came out of a deposit" }
+      - { name: balance_after, type: "decimal(12,2)", nullable: true, description: "Still owed on the contract or bill" }
+      - { name: issued_by_user_id, type: uuid, references: users.id }
+      - { name: voided_at, type: datetime, nullable: true }
+
+  receipt_items:
+    description: "Payments on a receipt"
+    columns:
+      - { name: receipt_id, type: uuid, references: receipts.id }
+      - { name: payment_id, type: uuid, references: payments.id }
+      - { name: active_payment_id, type: uuid, unique: true, nullable: true, description: "The payment while the receipt counts, null once void: keeps a payment on one receipt" }
+      - { name: amount, type: "decimal(12,2)" }
+      - { name: sort_order, type: int }
 
 indexes:
   - table: installments

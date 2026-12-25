@@ -21,29 +21,39 @@ export const inOrder = (a: StockEvent, b: StockEvent) =>
 
 export const totalOf = (events: readonly StockEvent[]): number => events.reduce((sum, e) => sum + e.change, 0);
 
+export const WHOLESALE_DOCUMENTS = {
+  select: { billNumber: true, taxInvoices: { select: { invoiceNumber: true }, orderBy: { issuedAt: "asc" } } },
+} satisfies { select: Prisma.WholesaleBillSelect };
+
 const saleDocuments = {
   taxInvoices: {
     select: { invoiceNumber: true, type: true },
     orderBy: [{ issuedAt: "asc" }, { invoiceNumber: "asc" }],
   },
   contractSales: { select: { contract: { select: { contractNumber: true } } } },
+  wholesaleBill: WHOLESALE_DOCUMENTS,
 } satisfies Prisma.SaleInclude;
 
 interface SaleDocuments {
   taxInvoices: Array<{ invoiceNumber: string; type: string }>;
   contractSales: Array<{ contract: { contractNumber: string } }>;
+  wholesaleBill: { billNumber: string; taxInvoices: Array<{ invoiceNumber: string }> } | null;
 }
 
-/** Invoices for the motorcycle itself. One sold on installments has only the down payment's. */
-export function bikeInvoices({ taxInvoices }: Pick<SaleDocuments, "taxInvoices">): string[] {
+/**
+ * Invoices for the motorcycle itself. One sold on installments has only the down
+ * payment's; one sold wholesale shares the invoice of its bill.
+ */
+export function bikeInvoices({ taxInvoices, wholesaleBill }: Pick<SaleDocuments, "taxInvoices" | "wholesaleBill">): string[] {
+  if (wholesaleBill) return wholesaleBill.taxInvoices.map((i) => i.invoiceNumber);
   const numbers = (type: string) => taxInvoices.filter((i) => i.type === type).map((i) => i.invoiceNumber);
   const whole = numbers("motorcycle");
   return whole.length > 0 ? whole : numbers("down_payment");
 }
 
-/** A sale has no number of its own: staff know it by its invoice or contract. */
+/** A sale has no number of its own: staff know it by its invoice, contract or wholesale bill. */
 const saleDocument = (sale: SaleDocuments) =>
-  bikeInvoices(sale)[0] ?? sale.contractSales[0]?.contract.contractNumber ?? "-";
+  bikeInvoices(sale)[0] ?? sale.contractSales[0]?.contract.contractNumber ?? sale.wholesaleBill?.billNumber ?? "-";
 
 /** updatedAt: sales cancelled before cancelledAt existed were given it then, so this is only a safeguard */
 const cancelledAt = (sale: { cancelledAt: Date | null; updatedAt: Date }) => sale.cancelledAt ?? sale.updatedAt;

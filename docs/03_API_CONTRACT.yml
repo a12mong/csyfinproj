@@ -17,8 +17,8 @@ api:
 
 # ─── Enums (from Prisma schema) ───
 enums:
-  PaymentMethod: "cash | installment | finance_company"
-  PaymentChannel: "cash | bank_transfer | line"
+  PaymentMethod: "cash | installment | finance_company | wholesale"
+  PaymentChannel: "cash | bank_transfer | line | deposit — deposit = taken from money the customer left earlier"
   SaleStatus: "active | completed | defaulted | cancelled"
   ContractStatus: "active | completed | defaulted | cancelled"
   InstallmentStatus: "pending | paid | overdue | partially_paid"
@@ -164,7 +164,8 @@ endpoints:
         200: { data: Customer }
 
   # --- Sales ---
-  # Updated to support 3 payment methods: cash, installment (in-house), finance_company
+  # The four kinds of sale, deposits and receipts: docs/sales.md
+  # Wholesale sales are made through wholesale_bills, one sale for each motorcycle
   sales:
     - method: GET
       path: /api/v1/sales
@@ -174,15 +175,16 @@ endpoints:
         status?: "SaleStatus"
         customer_id?: string
         payment_method?: "PaymentMethod"
-        q?: "string — customer name or phone, chassis or engine number"
+        waiting_finance?: "true = the finance company has not sent all of its money yet"
+        q?: "string — customer name or phone, chassis or engine number, wholesale bill number"
         page?: number
         limit?: number
       response:
-        200: { data: Sale[], total: number, page: number }
+        200: { data: "Sale[] — with wholesaleBill and financeWaiting (what the finance company still owes)", total: number, page: number }
 
     - method: GET
       path: /api/v1/sales/:id
-      description: "Get sale detail with installments, contract info, and addons"
+      description: "Get sale detail with installments, contract info, and addons. Its payments say whether they are only expected, and carry their deposit and receipt"
       auth: required
       response:
         200: { data: SaleWithDetails }
@@ -195,8 +197,10 @@ endpoints:
         payments.approve_payment and payments.approve_own; otherwise it waits for approval.
         For installment/finance_company, sale is created but contract and
         installment schedule are created separately via /contracts endpoints.
-      auth: required
+        What a finance company will send is listed as expected until it arrives (finance-money).
+      auth: "sales.edit"
       request:
+        content_type: "application/json, or multipart/form-data with the same JSON in the part `data` and the slip in `slip_image`"
         body:
           customer_id: string
           motorcycle_id: string
@@ -210,15 +214,39 @@ endpoints:
           finance_company_name?: "string — required when payment_method is finance_company"
           finance_reference_number?: "string — optional reference from finance company"
           addon_ids?: string[]
+          deposits?: "[{ id, amount? }] — booking deposits of this customer, taken off what is paid today; no amount = as much as fits"
+          transfer_fee?: "number — money left for the registration book; becomes a deposit"
+          payment_channel?: "cash (default) | bank_transfer — how today's money was paid; a transfer needs the slip"
+          issue_receipt?: "boolean — also write the receipt for today's money"
           notes?: string
       response:
-        201: { data: "SaleWithDetails & { cashApproved: boolean | null } — whether the cash is approved, null for other sales" }
+        201:
+          data: "SaleWithDetails & { cashApproved: boolean | null, receipt } — whether the cash is approved, null for other sales"
+          warnings?: "string[] — e.g. saved, but the receipt could not be written"
       errors:
         400: "VALIDATION_ERROR — missing required fields or invalid values"
         400: "FINANCE_COMPANY_REQUIRED — finance_company_name required when payment_method is finance_company"
         404: "CUSTOMER_NOT_FOUND"
         404: "MOTORCYCLE_NOT_FOUND"
-        409: "MOTORCYCLE_NOT_AVAILABLE — motorcycle status is not in_stock"
+        409: "MOTORCYCLE_NOT_AVAILABLE — not in_stock and not held by a deposit used in this sale"
+
+    - method: POST
+      path: /api/v1/sales/:id/finance-money
+      description: |
+        The finance company's transfer is in the bank: the price, the commission, or both.
+        Less than the financed amount leaves the rest expected; the commission is whatever came in.
+      auth: "sales.edit or payments.edit"
+      request:
+        content_type: "application/json, or multipart as for POST /sales"
+        body:
+          received_on: "string — not in the future, at most 365 days back"
+          payout?: number
+          commission?: number
+      response:
+        200: { data: SaleWithDetails, warnings?: "string[]" }
+      errors:
+        400: "More than the finance company still owes, or nothing at all"
+        409: "Not a sale through a finance company, cancelled, or already received in full"
 
     - method: PATCH
       path: /api/v1/sales/:id
@@ -237,6 +265,167 @@ endpoints:
         403: "Cancelling a sale with approved money: admin only"
         404: "SALE_NOT_FOUND"
         409: "Already cancelled, a contract that is not cancelled is linked, or (completed) installments or the down payment not paid and approved in full"
+
+  # --- Wholesale bills ---
+  wholesale_bills:
+    - method: GET
+      path: /api/v1/wholesale-bills
+      description: "Bills, those owed the most urgent first"
+      auth: "sales.view or payments.view"
+      query:
+        state?: "open (default) | overdue | paid | cancelled | all"
+        customer_id?: string
+        q?: "string — bill number, customer, chassis number"
+        page?: number
+        limit?: number
+      response:
+        200:
+          data: "WholesaleBill[] — { id, bill_number, customer, bill_date, credit_days, due_date, status, days_overdue, days_left, total, approved, pending, outstanding, bikes, payments, tax_invoices, notes, sold_by }"
+          total: number
+          summary: "{ open, overdue, due_soon } — each { count, amount }; due_soon = within 7 days"
+          default_credit_days: number
+
+    - method: POST
+      path: /api/v1/wholesale-bills
+      description: "Sell 1 to 50 motorcycles on one bill. Makes a sale for each of them"
+      auth: "sales.edit"
+      request:
+        content_type: "application/json, or multipart/form-data with the same JSON in the part `data` and the slip in `slip_image`"
+        body:
+          customer_id: string
+          motorcycles: "[{ id, price }] — price including VAT"
+          credit_days?: "number — 0 to 365; left out = the setting wholesale_credit_days"
+          deposits?: "[{ id, amount? }]"
+          paid_now?: number
+          payment_channel?: "cash (default) | bank_transfer"
+          issue_receipt?: boolean
+          notes?: string
+      response:
+        201: { data: WholesaleBill, receipt?: "{ id, receipt_number }", warnings?: "string[]" }
+      errors:
+        400: "Invalid, or more paid than the bill's total"
+        409: "A motorcycle is not in stock any more"
+
+    - method: GET
+      path: "/api/v1/wholesale-bills/:id and /:id/print"
+      description: "One bill, as data or as a page to print"
+      auth: "sales.view or payments.view"
+
+    - method: PATCH
+      path: /api/v1/wholesale-bills/:id
+      description: "Change the credit days (counted from the bill's date) or the note, while it is open"
+      auth: "sales.edit"
+      request:
+        body: { credit_days?: number, notes?: string }
+
+    - method: POST
+      path: /api/v1/wholesale-bills/:id/cancel
+      description: "Take motorcycles off the bill, or cancel all of it: they go back into stock"
+      auth: "sales.edit; a bill with approved money or a tax invoice: admin only"
+      request:
+        body: { sale_ids?: "string[] — left out = the whole bill", reason: string }
+      response:
+        200: { data: WholesaleBill, approved_amount: "number — money to give back outside the system" }
+      errors:
+        409: "More money received than the motorcycles left are worth, or some of them after the tax invoice"
+
+    - method: POST
+      path: /api/v1/wholesale-bills/:id/tax-invoice
+      description: "One tax invoice for the whole bill"
+      auth: "payments.approve_payment"
+
+  # --- Deposits: money of the customer that the shop holds ---
+  deposits:
+    - method: GET
+      path: /api/v1/deposits
+      auth: "sales.view or payments.view"
+      query:
+        state?: "open (default) | closed | waiting (a payout to approve here) | all"
+        kind?: "booking | transfer_fee"
+        customer_id?: string
+        q?: "string — number, customer"
+      response:
+        200:
+          data: "Deposit[] — { id, deposit_number, kind, status, customer, motorcycle, wanted, sale_id, notes, received, pending, used, paid_out, balance, movements }"
+          total: number
+          summary: "{ booking, transfer_fee, waiting } — { count, amount } still held of each kind, and the number of deposits with a payout to approve"
+
+    - method: POST
+      path: /api/v1/deposits
+      description: "Take money. A booking holds a motorcycle in stock, or says what the customer wants. More money later: POST /payments with deposit_id"
+      auth: "sales.edit or payments.edit"
+      request:
+        content_type: "application/json, or multipart with `data` and `slip_image`"
+        body:
+          kind: "booking | transfer_fee"
+          customer_id: string
+          amount: number
+          payment_channel?: "cash (default) | bank_transfer"
+          payment_date?: string
+          motorcycle_id?: "string — booking"
+          wanted?: "string — booking, when no motorcycle is chosen"
+          sale_id?: "string — transfer_fee"
+          notes?: string
+
+    - method: PATCH
+      path: /api/v1/deposits/:id
+      description: "Hold another motorcycle, or none (null)"
+      auth: "sales.edit or payments.edit"
+      request:
+        body: { motorcycle_id?: "string | null", wanted?: string, notes?: string }
+
+    - method: POST
+      path: /api/v1/deposits/:id/payouts
+      description: |
+        Give money back, pay the fee, or keep it. Cash goes through the cash drawer once the
+        shop counts it in the system, and is approved there; anything else waits for /decide.
+      auth: "sales.edit or payments.edit"
+      request:
+        body:
+          kind: "refund | fee_paid | kept"
+          amount: "number — at most the balance"
+          channel?: "cash | bank_transfer — not for kept"
+          paid_on?: string
+          notes?: "string — required for kept"
+
+    - method: POST
+      path: /api/v1/deposits/:id/payouts/:payoutId/decide
+      auth: "payments.approve_payment; one's own also needs payments.approve_own. Whoever recorded it may take it back with sales.edit or payments.edit"
+      request:
+        body: { approved: boolean, reason?: string }
+
+  # --- Receipts: given when money is taken, before anyone approves it ---
+  receipts:
+    - method: GET
+      path: /api/v1/receipts
+      auth: "sales.view or payments.view"
+      query:
+        q?: "string — number, customer"
+        state?: "valid | void | all (default)"
+        date?: string
+        customer_id?: string
+
+    - method: POST
+      path: /api/v1/receipts
+      description: "One receipt for payments of one payer. The finance company's money never shares one with the buyer's"
+      auth: "sales.edit or payments.edit"
+      request:
+        body: "{ payment_ids: string[] } or { batch_id: string } — batch_id = everything recorded together"
+      response:
+        201: { data: "{ id, receipt_number, total_amount }" }
+      errors:
+        409: "On another receipt already, rejected, of different payers, or only money out of a deposit"
+
+    - method: GET
+      path: "/api/v1/receipts/:id and /:id/print"
+      auth: "sales.view or payments.view"
+
+    - method: POST
+      path: /api/v1/receipts/:id/void
+      description: "The payments stay and can get a new receipt. Rejecting a payment voids its receipt by itself"
+      auth: "payments.approve_payment"
+      request:
+        body: { reason: string }
 
   # --- Contracts (NEW — TDS-54) ---
   # Contract groups one or more sales under a single financing agreement.
@@ -608,24 +797,24 @@ endpoints:
       path: /api/v1/payments/bills
       description: |
         The same payments, put together by what they belong to: the contract for installments
-        and late fees, the sale for everything else. The bill with the newest payment comes
-        first and a bill is never split over two pages.
+        and late fees, the wholesale bill, the deposit, the sale for everything else. The bill
+        with the newest payment comes first and a bill is never split over two pages.
       auth: "payments.view"
       query:
-        kind?: "sale | contract"
+        kind?: "sale | contract | wholesale | deposit"
         "...": "everything GET /payments takes; page and limit count bills"
       response:
         200:
-          data: "Bill[] — { kind: sale | contract | other, id, sale, contract, payments, others }. payments = what the filter asked for; others = count and amount per state of the rest of a sale's bill"
+          data: "Bill[] — { kind: sale | contract | wholesale | deposit | other, id, sale, contract, wholesale, deposit, payments, others }. payments = what the filter asked for; others = count and amount per state of the rest of a sale's bill"
           total: number
-          counts: "{ all, sale, contract } — bills, whatever kind was asked for"
+          counts: "{ all, sale, contract, wholesale, deposit } — bills, whatever kind was asked for"
 
     - method: POST
       path: /api/v1/payments
       description: |
         Record money, to be approved. It goes to a contract (installment_id or contract_id;
-        oldest open installment first, one payment per installment) or to one item of a sale
-        (sale_id + purpose).
+        oldest open installment first, one payment per installment), to one item of a sale
+        (sale_id + purpose), to a wholesale bill or to a deposit.
       auth: "payments.edit"
       request:
         content_type: multipart/form-data
@@ -635,6 +824,8 @@ endpoints:
           sale_id?: string
           purpose?: "down_payment | finance_payout | commission | addon | motorcycle — with sale_id"
           addon_id?: "string — with purpose addon"
+          wholesale_bill_id?: string
+          deposit_id?: string
           amount: "number — at most what is owed"
           late_fee_amount?: number
           payment_date: "string — not in the future, at most 365 days back"
@@ -651,15 +842,15 @@ endpoints:
 
     - method: PATCH
       path: /api/v1/payments/:id/verify
-      description: "Approve (true) or reject (false, reason in notes). Approving issues the tax invoice, except for late fees"
+      description: "Approve (true) or reject (false, reason in notes). Approving issues the tax invoice, except for late fees, wholesale bills, deposits and money left for the registration book. Rejecting voids the receipt; rejected money of a finance company is expected again"
       auth: "payments.approve_payment"
       request:
-        body: { verified: boolean, notes?: string, amount?: "number — LINE slips: the amount on the slip" }
+        body: { verified: boolean, notes?: string, amount?: "number — LINE slips: the amount on the slip", payment_date?: "string — money expected from a finance company: the day it came in, today when left out" }
       response:
         200: { data: Payment }
       errors:
         403: "Approving a payment you recorded yourself without payments.approve_own"
-        409: "Decided the other way already, or the contract or sale is cancelled (it can still be rejected)"
+        409: "Decided the other way already, changed since it was read, or the contract or sale is cancelled (it can still be rejected). The price a finance company has not sent yet can't be rejected"
 
   # --- Cash drawer (how the figures are worked out: docs/cash-drawer.md) ---
   cash_drawer:
@@ -983,10 +1174,17 @@ workflows:
     description: "Financing through external company (e.g. bank, leasing)"
     steps:
       - "POST /api/v1/sales (payment_method: finance_company, finance_company_name: '...')"
-      - "POST /api/v1/contracts (sale_ids: [sale_id], terms from finance company)"
-      - "→ Contract tracks the finance company's installment schedule"
-      - "POST /api/v1/contracts/:id/installments/:iid/pay — record each payment"
-      - "→ Finance company name stored on sale for reference"
+      - "→ The rest of the price and the commission are listed as expected"
+      - "POST /api/v1/sales/:id/finance-money — when the transfer is in the bank, once or in parts"
+      - "PATCH /api/v1/payments/:id/verify — approve; each gets its tax invoice"
+
+  wholesale_sale:
+    description: "Motorcycles sold to another shop on credit"
+    steps:
+      - "POST /api/v1/wholesale-bills — motorcycles → sold, due date = today + credit days"
+      - "POST /api/v1/payments (wholesale_bill_id), as often as it takes"
+      - "→ When the approved money covers the bill it is paid, and its sales completed"
+      - "POST /api/v1/wholesale-bills/:id/tax-invoice — when the shop wants it"
 
   installment_formula:
     description: "apps/api/src/modules/contracts/installment-schedule.ts"

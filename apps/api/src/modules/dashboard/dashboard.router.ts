@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
 import { bangkokDayRange, bangkokMonthRange, todayInBangkok } from "../../lib/dates.js";
 import { sendError } from "../../lib/http-error.js";
@@ -69,6 +70,7 @@ async function buildSummary(day: Date) {
             contract: { select: { contractNumber: true, customer: { select: { name: true } } } },
           },
         },
+        ...BILL_AND_DEPOSIT,
       },
     }),
     prisma.installment.findMany({
@@ -120,13 +122,8 @@ async function buildSummary(day: Date) {
       is_late_fee: p.isLateFee,
       payment_date: p.paymentDate,
       created_at: p.createdAt,
-      customer_name:
-        p.contract?.customer?.name ??
-        p.installment?.contract?.customer?.name ??
-        p.sale?.customer?.name ??
-        null,
-      contract_number:
-        p.contract?.contractNumber ?? p.installment?.contract?.contractNumber ?? null,
+      customer_name: payerNameOf(p),
+      contract_number: documentOf(p),
     })),
     upcoming_installments: upcomingInstallments.map((i) => ({
       id: i.id,

@@ -1,21 +1,33 @@
+import type { Payment } from "@prisma/client";
 import { parsePaging } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
 import { effectivePurpose, type PaymentPurpose } from "../../lib/sale-receivables.js";
+import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
+import { billLedger, figuresOf } from "../wholesale/figures.js";
 import type { ListBillsQuery } from "./payments.schemas.js";
 import { bike, paymentsOrder, paymentsWhere, person, saleSummary, slipTotals } from "./payments.service.js";
 
 // A bill is what a payment belongs to: the contract for installments and late
-// fees, the sale for everything paid on the sale itself (and for the installments
-// of old sales without a contract). The same choice as when a payment is approved.
+// fees, the wholesale bill for what another shop pays, the sale for everything
+// paid on the sale itself (also with a deposit, and for the installments of old
+// sales without a contract), and the deposit for money a customer only leaves
+// with the shop. The same choice as when a payment is approved.
 
-type Links = { id: string; contractId: string | null; saleId: string | null; installmentId: string | null };
+type Links = Pick<Payment, "id" | "contractId" | "saleId" | "installmentId" | "wholesaleBillId" | "depositId">;
 
 interface Bill {
-  kind: "sale" | "contract" | "other";
+  kind: "sale" | "contract" | "wholesale" | "deposit" | "other";
   id: string;
 }
 
-const LINKS = { id: true, contractId: true, saleId: true, installmentId: true } as const;
+const LINKS = {
+  id: true,
+  contractId: true,
+  saleId: true,
+  installmentId: true,
+  wholesaleBillId: true,
+  depositId: true,
+} as const;
 
 /** Tells the bill of each of `rows`. Some old rows hang only on an installment. */
 async function billFinder(rows: Links[]) {
@@ -32,9 +44,11 @@ async function billFinder(rows: Links[]) {
     const installment = installmentOf.get(row.installmentId ?? "");
     const contractId = row.contractId ?? installment?.contractId;
     if (contractId) return { kind: "contract", id: contractId };
+    if (row.wholesaleBillId) return { kind: "wholesale", id: row.wholesaleBillId };
     const saleId = row.saleId ?? installment?.saleId;
-    // Never made by the system, but money without a bill must not go missing from the list
-    return saleId ? { kind: "sale", id: saleId } : { kind: "other", id: row.id };
+    if (saleId) return { kind: "sale", id: saleId };
+    // Without a bill: never made by the system, but the money must not go missing from the list
+    return row.depositId ? { kind: "deposit", id: row.depositId } : { kind: "other", id: row.id };
   };
 }
 
@@ -43,6 +57,9 @@ const ITEM_ORDER: PaymentPurpose[] = [
   "motorcycle",
   "down_payment",
   "addon",
+  "wholesale",
+  "booking_deposit",
+  "transfer_fee",
   "installment",
   "late_fee",
   "finance_payout",
@@ -114,16 +131,19 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
   }
 
   const all = [...groups.values()];
+  const countOf = (wanted: Bill["kind"]) => all.filter((b) => b.kind === wanted).length;
   const counts = {
     all: all.length,
-    sale: all.filter((b) => b.kind === "sale").length,
-    contract: all.filter((b) => b.kind === "contract").length,
+    sale: countOf("sale"),
+    contract: countOf("contract"),
+    wholesale: countOf("wholesale"),
+    deposit: countOf("deposit"),
   };
   const bills = all.filter((b) => !kind || b.kind === kind).slice(skip, skip + limit);
   const idsOf = (wanted: Bill["kind"]) => bills.filter((b) => b.kind === wanted).map((b) => b.id);
   const paymentIds = bills.flatMap((b) => b.paymentIds);
 
-  const [payments, sales, contracts, othersOf] = await Promise.all([
+  const [payments, sales, contracts, wholesaleBills, deposits, othersOf] = await Promise.all([
     prisma.payment.findMany({
       where: { id: { in: paymentIds } },
       include: {
@@ -133,6 +153,8 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
         verifiedBy: person,
         rejectedBy: person,
         taxInvoices: { select: { id: true, invoiceNumber: true } },
+        deposit: { select: { id: true, depositNumber: true } },
+        ...RECEIPT_OF_PAYMENT,
       },
     }),
     prisma.sale.findMany({
@@ -149,18 +171,55 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
         contractSales: { select: { sale: { select: { id: true, motorcycle: bike } } } },
       },
     }),
+    prisma.wholesaleBill.findMany({
+      where: { id: { in: idsOf("wholesale") } },
+      select: {
+        id: true,
+        billNumber: true,
+        billDate: true,
+        dueDate: true,
+        status: true,
+        customer: person,
+        sales: {
+          where: { status: { not: "cancelled" } },
+          select: { ...billLedger.sales.select, id: true, motorcycle: bike },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        },
+        payments: billLedger.payments,
+      },
+    }),
+    prisma.customerDeposit.findMany({
+      where: { id: { in: idsOf("deposit") } },
+      select: { id: true, depositNumber: true, kind: true, wanted: true, customer: person, motorcycle: bike },
+    }),
     otherPaymentsOfSales(idsOf("sale"), paymentIds),
   ]);
   const slipOf = await slipTotals(payments);
   const paymentById = new Map(payments.map((p) => [p.id, p]));
   const saleById = new Map(sales.map((s) => [s.id, s]));
   const contractById = new Map(contracts.map((c) => [c.id, c]));
+  const wholesaleById = new Map(
+    wholesaleBills.map(({ payments, sales, ...bill }) => [
+      bill.id,
+      {
+        ...bill,
+        ...figuresOf({ sales, payments }),
+        sales: sales.map(({ id, motorcycle }) => ({ id, motorcycle })),
+      },
+    ])
+  );
+  const depositById = new Map(deposits.map((d) => [d.id, d]));
 
   const data = bills.map((bill) => {
     const sale = (bill.kind === "sale" && saleById.get(bill.id)) || null;
     const items = bill.paymentIds
       .flatMap((id) => paymentById.get(id) ?? [])
-      .map((p) => ({ ...p, purpose: effectivePurpose(p, sale), ...slipOf(p.batchId) }));
+      .map(({ receiptItems, ...p }) => ({
+        ...p,
+        purpose: effectivePurpose(p, sale),
+        receipt: receiptOf({ receiptItems }),
+        ...slipOf(p.batchId),
+      }));
     const orderOf = (p: (typeof items)[number]) => [
       ITEM_ORDER.indexOf(p.purpose),
       slipOrder.get(p.batchId ?? p.id)!,
@@ -178,6 +237,8 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
       id: bill.id,
       sale,
       contract: (bill.kind === "contract" && contractById.get(bill.id)) || null,
+      wholesale: (bill.kind === "wholesale" && wholesaleById.get(bill.id)) || null,
+      deposit: (bill.kind === "deposit" && depositById.get(bill.id)) || null,
       payments: items,
       others: sale && othersOf(sale.id),
     };

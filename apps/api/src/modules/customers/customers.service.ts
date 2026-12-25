@@ -390,6 +390,8 @@ export async function anonymizeCustomer(id: string, lockYears: number) {
     include: {
       sales: { orderBy: { saleDate: "desc" }, take: 1, select: { saleDate: true } },
       contracts: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
+      deposits: { orderBy: [{ closedAt: "asc" }, { updatedAt: "desc" }], select: { closedAt: true, updatedAt: true } },
+      wholesaleBills: { where: { status: "open" }, take: 1, select: { billNumber: true } },
     },
   });
   if (!customer) {
@@ -399,9 +401,17 @@ export async function anonymizeCustomer(id: string, lockYears: number) {
     throw httpError(422, "ลูกค้ารายนี้ถูกปกปิดข้อมูลไปแล้ว");
   }
 
+  if (customer.wholesaleBills[0]) {
+    throw httpError(422, `ลูกค้ารายนี้ยังมีบิลขายส่งค้างชำระ (${customer.wholesaleBills[0].billNumber})`);
+  }
+  if (customer.deposits.some((d) => !d.closedAt)) {
+    throw httpError(422, "ร้านยังถือเงินมัดจำหรือเงินฝากของลูกค้ารายนี้อยู่ ต้องคืนหรือปิดก่อน");
+  }
+
   const lastActivity = [
     customer.sales[0]?.saleDate,
     customer.contracts[0]?.createdAt,
+    ...customer.deposits.map((d) => d.updatedAt),
     customer.createdAt,
   ]
     .filter(Boolean)

@@ -8,12 +8,12 @@ import { alertError, confirm, promptAmount, toastSuccess } from "@/lib/swal";
 import { BillCard, type Saving } from "./BillCard";
 import { RejectDialog } from "./RejectDialog";
 import { customerOf, listItems, totalOf } from "./bills";
-import { isWithoutAmount, itemLabel, useLatest } from "./helpers";
+import { isExpected, isWithoutAmount, itemLabel, makesInvoice, useLatest } from "./helpers";
 import type { BillPayment, BillsResponse, PaymentBill } from "./types";
 import { Notice, inputClass } from "./ui";
 
 type Tab = "pending" | "approved" | "rejected" | "all";
-type Kind = "all" | "sale" | "contract";
+type Kind = keyof BillsResponse["counts"];
 
 /** `day` = what the date box filters on. A slip of last month decided today belongs to today's work */
 const TABS: Record<Tab, { label: string; query: string; day?: { param: string; label: string } }> = {
@@ -27,18 +27,27 @@ const TABS: Record<Tab, { label: string; query: string; day?: { param: string; l
   all: { label: "ทั้งหมด", query: "", day: { param: "date", label: "วันที่ชำระ" } },
 };
 
-const KINDS: Record<Kind, string> = { all: "ทั้งหมด", sale: "บิลขายรถ", contract: "ค่างวด" };
+const KINDS: Record<Kind, string> = {
+  all: "ทั้งหมด",
+  sale: "บิลขายรถ",
+  contract: "ค่างวด",
+  wholesale: "ขายส่ง",
+  deposit: "มัดจำ/ฝาก",
+};
 
 /** Bills on one page */
 const PAGE_SIZE = 20;
 
 export function BillList({
   canApprove,
+  canIssue,
   ownEntriesOf,
   version,
   onChanged,
 }: {
   canApprove: boolean;
+  /** May write receipts */
+  canIssue: boolean;
   /** This user may not approve what they recorded themselves */
   ownEntriesOf?: string;
   /** Raised when payments changed: load the list again */
@@ -82,7 +91,7 @@ export function BillList({
       setResult(res);
     } catch (err) {
       if (!isCurrent()) return;
-      setResult({ data: [], total: 0, counts: { all: 0, sale: 0, contract: 0 } });
+      setResult({ data: [], total: 0, counts: { all: 0, sale: 0, contract: 0, wholesale: 0, deposit: 0 } });
       setError(err instanceof Error ? err.message : "โหลดรายการรับชำระไม่สำเร็จ");
     }
   }, [begin, tab, kind, date, search, page]);
@@ -154,13 +163,17 @@ export function BillList({
       amount = entered;
     }
     const total = formatPrice(amount ?? totalOf(payments));
-    const invoices = payments.filter((p) => p.purpose !== "late_fee").length;
+    const invoices = payments.filter(makesInvoice).length;
     const items = amount === undefined ? listItems(payments) : itemLabel(first!);
     const ok = await confirm({
       title: payments.length === 1 ? `อนุมัติ ${total}?` : `อนุมัติ ${payments.length} รายการ รวม ${total}?`,
-      text: `${customerOf(bill)}: ${items} — ${
-        invoices > 0 ? `ระบบจะออกใบกำกับภาษีให้ ${invoices} ใบ` : "ค่าปรับไม่ออกใบกำกับภาษี"
-      }`,
+      text: [
+        `${customerOf(bill)}: ${items}`,
+        invoices > 0 ? `ระบบจะออกใบกำกับภาษีให้ ${invoices} ใบ` : "รายการนี้ไม่ออกใบกำกับภาษี",
+        payments.some(isExpected) && "เงินไฟแนนซ์จะลงวันที่เงินเข้าเป็นวันนี้",
+      ]
+        .filter(Boolean)
+        .join(" · "),
       confirmText: "อนุมัติ",
     });
     if (!ok) return;
@@ -168,7 +181,7 @@ export function BillList({
       payments,
       { verified: true, ...(amount !== undefined && { amount }) },
       "อนุมัติ",
-      invoices > 0 ? "อนุมัติและออกใบกำกับภาษีแล้ว" : "อนุมัติค่าปรับแล้ว"
+      invoices > 0 ? "อนุมัติและออกใบกำกับภาษีแล้ว" : "อนุมัติแล้ว"
     );
   }
 
@@ -188,7 +201,9 @@ export function BillList({
         onChange={(value) => value !== tab && show({ tab: value as Tab })}
       />
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
-        <Pills tabs={pills} value={kind} onChange={(value) => value !== kind && show({ kind: value as Kind })} />
+        <div className="max-w-full overflow-x-auto">
+          <Pills tabs={pills} value={kind} onChange={(value) => value !== kind && show({ kind: value as Kind })} />
+        </div>
         <div className="flex flex-wrap items-center gap-3 lg:ml-auto lg:flex-nowrap">
           {day && (
             <div className="flex items-center gap-2 text-xs">
@@ -248,6 +263,8 @@ export function BillList({
                 ownEntriesOf={ownEntriesOf}
                 saving={saving}
                 onShowSlip={setSlip}
+                canIssue={canIssue}
+                onReceipt={onChanged}
                 onApprove={canApprove ? approve : undefined}
                 onReject={canApprove ? (b, payments) => setRejecting({ bill: b, payments }) : undefined}
               />

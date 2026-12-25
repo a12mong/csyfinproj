@@ -69,6 +69,9 @@ const ENTITY_LABELS: Record<string, string> = {
   "bike-receivings": "ใบรับรถ",
   "purchase-invoices": "ใบกำกับภาษีซื้อ",
   sales: "รายการขาย",
+  "wholesale-bills": "บิลขายส่ง",
+  deposits: "มัดจำและเงินฝาก",
+  receipts: "ใบเสร็จรับเงิน",
   customers: "ลูกค้า",
   contracts: "สัญญา",
   "contract-imports": "นำเข้าสัญญาจาก Excel",
@@ -130,6 +133,13 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "PUT late-fees/contracts/:id": "ตั้งค่าปรับของสัญญา",
   "POST late-fees/contracts/:id/waive": "ยกเว้นค่าปรับ",
   "POST payments": "บันทึกการรับชำระ",
+  "POST sales/:id/finance-money": "บันทึกเงินที่ไฟแนนซ์โอนเข้า",
+  "POST wholesale-bills": "ออกบิลขายส่ง",
+  "POST wholesale-bills/:id/cancel": "ยกเลิกบิลขายส่งหรือรถในบิล",
+  "POST wholesale-bills/:id/tax-invoice": "ออกใบกำกับภาษีของบิลขายส่ง",
+  "POST deposits": "รับเงินมัดจำหรือเงินฝาก",
+  "POST receipts": "ออกใบเสร็จรับเงิน",
+  "POST receipts/:id/void": "ยกเลิกใบเสร็จรับเงิน",
   "POST cash-drawer/start": "ตั้งยอดเงินเริ่มต้นในเก๊ะ",
   "POST cash-drawer/entries": "บันทึกเงินเข้าออกเก๊ะ",
   "PATCH cash-drawer/entries/:id": "แก้ไขรายการเงินในเก๊ะ",
@@ -154,6 +164,12 @@ const STATUS_ACTIONS: Record<string, string> = {
   "contracts active": "เปิดสัญญากลับเป็นกำลังผ่อน",
   "delivery-notes verified": "ตรวจรับเข้าสต็อก",
   "delivery-notes cancelled": "ยกเลิกใบรับสินค้า",
+};
+
+const DEPOSIT_ACTIONS: Record<string, string> = {
+  refund: "คืนเงินมัดจำหรือเงินฝาก",
+  fee_paid: "จ่ายค่าโอนเล่มแทนลูกค้า",
+  kept: "ร้านเก็บเงินมัดจำไว้",
 };
 
 const PLAIN_ACTIONS: Record<string, string> = { POST: "สร้าง", PATCH: "แก้ไข", PUT: "แก้ไข", DELETE: "ลบ" };
@@ -186,6 +202,10 @@ function actionText({ method, segments, body }: AuditCall): string {
   if (entity === "cash-drawer" && segments.at(-1) === "decide" && typeof sent.approved === "boolean") {
     const what = segments[1] === "counts" ? "ยอดนับเงินในเก๊ะ" : "รายการเงินในเก๊ะ";
     return `${sent.approved ? "อนุมัติ" : segments[1] === "counts" ? "ตีกลับ" : "ปฏิเสธ"}${what}`;
+  }
+  if (route === "deposits/:id/payouts") return DEPOSIT_ACTIONS[textOf(sent.kind)] ?? "จ่ายเงินฝากลูกค้า";
+  if (route === "deposits/:id/payouts/:id/decide" && typeof sent.approved === "boolean") {
+    return `${sent.approved ? "อนุมัติ" : "ปฏิเสธ"}การจ่ายเงินฝากลูกค้า`;
   }
   if (route === "bike-receivings/:id/scan") return `สแกนรับรถ ${textOf(sent.code)}`;
   if (route === "bike-receivings/:id/bikes/:id/received") {
@@ -220,6 +240,9 @@ function referenceFrom(entity: string, source: Fields): string {
     textOf(source.noteNumber ?? source.note_number ?? fieldsOf(source.note).note_number),
     textOf(source.invoiceNumber ?? source.invoice_number ?? invoice.invoiceNumber),
     textOf(source.doc_number),
+    textOf(source.bill_number),
+    textOf(source.deposit_number),
+    textOf(source.receipt_number),
   ];
   if (entity === "addons") parts.push([textOf(source.sku), textOf(source.name)].filter(Boolean).join(" "));
   if (entity === "roles" || entity === "users" || entity === "reports") parts.push(textOf(source.name));

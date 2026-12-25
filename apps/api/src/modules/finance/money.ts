@@ -7,7 +7,9 @@ import { assessContract } from "../late-fees/late-fees.service.js";
 // What the money figures mean. Finance, the dashboard and the customer page all
 // take them from here, so the same label shows the same number everywhere:
 //
-//   collected  approved payments, by payment date. Late fees are included.
+//   collected  approved payments, by payment date. Late fees are included, and so
+//              is money customers leave as a deposit; paying with that deposit
+//              later brings in nothing and is left out.
 //   pending    recorded payments nobody has approved or rejected yet
 //   owed       amount due − amount paid of installments on live contracts.
 //              amount paid includes recorded payments still waiting for approval
@@ -56,11 +58,14 @@ export const isOpen = (inst: { status: string }): boolean =>
 export const isOverdueInstallment = (inst: { status: string; dueDate: Date }, today: Date): boolean =>
   isOpen(inst) && isOverdue(inst.dueDate, today);
 
+/** Payments that brought money in: not those taken out of a deposit the shop already held */
+export const NEW_MONEY = { paymentChannel: { not: "deposit" } } satisfies Prisma.PaymentWhereInput;
+
 /** Money that came in during the range: see the definitions above. */
 export async function collectedIn(range: DateRange) {
   const groups = await prisma.payment.groupBy({
     by: ["verified", "isLateFee", "paymentChannel"],
-    where: { paymentDate: { gte: range.start, lt: range.end }, rejectedAt: null },
+    where: { paymentDate: { gte: range.start, lt: range.end }, rejectedAt: null, ...NEW_MONEY },
     _sum: { amount: true },
     _count: { _all: true },
   });

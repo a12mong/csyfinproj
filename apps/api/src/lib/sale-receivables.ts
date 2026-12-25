@@ -17,10 +17,18 @@ export const PAYMENT_PURPOSES = [
   "finance_payout",
   "commission",
   "addon",
+  "wholesale",
+  "booking_deposit",
+  "transfer_fee",
 ] as const;
 export type PaymentPurpose = (typeof PAYMENT_PURPOSES)[number];
 
-const PURPOSE_LABELS: Record<PaymentPurpose, string> = {
+/** Money the shop only holds for a customer: see modules/deposits */
+export const HELD_PURPOSES: PaymentPurpose[] = ["booking_deposit", "transfer_fee"];
+/** All other payments. Rows without a purpose are named: in SQL they are not "not equal" to anything */
+export const NOT_HELD = { OR: [{ purpose: null }, { purpose: { notIn: HELD_PURPOSES } }] };
+
+export const PURPOSE_LABELS: Record<PaymentPurpose, string> = {
   installment: "ค่างวด",
   late_fee: "ค่าปรับ",
   down_payment: "เงินดาวน์",
@@ -28,6 +36,9 @@ const PURPOSE_LABELS: Record<PaymentPurpose, string> = {
   finance_payout: "ยอดจัดไฟแนนซ์",
   commission: "ค่าคอมมิชชัน",
   addon: "สินค้า/บริการเสริม",
+  wholesale: "ชำระค่ารถขายส่ง",
+  booking_deposit: "มัดจำจองรถ",
+  transfer_fee: "ฝากค่าโอนเล่มทะเบียน",
 };
 
 const satang = (n: unknown) => Math.round(Number(n ?? 0) * 100);
@@ -104,7 +115,9 @@ export async function saleReceivables(db: typeof prisma | Tx, saleId: string): P
     if (satang(amount) > 0) rowOf(purpose, addonId, label).expected += satang(amount);
   };
 
-  if (sale.paymentMethod === "cash") {
+  if (sale.paymentMethod === "wholesale") {
+    // Owed on the bill, together with its other motorcycles
+  } else if (sale.paymentMethod === "cash") {
     expect("motorcycle", (satang(sale.totalPrice) - satang(sale.discountAmount)) / 100);
   } else {
     expect("down_payment", sale.downPayment);
@@ -122,6 +135,8 @@ export async function saleReceivables(db: typeof prisma | Tx, saleId: string): P
     const purpose = effectivePurpose(p, sale);
     const row = rowOf(purpose, purpose === "addon" ? p.addonId : null, p.addon?.name);
     row[p.rejectedAt ? "rejected" : p.verified ? "approved" : "pending"] += satang(p.amount);
+    // Left with the shop on top of the price: as much as was handed over is expected
+    if (purpose === "transfer_fee" && !p.rejectedAt) row.expected += satang(p.amount);
   }
 
   return [...rows.values()].map((r) => ({

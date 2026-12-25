@@ -2,7 +2,17 @@ import crypto from "crypto";
 import type { Payment, Prisma, Sale } from "@prisma/client";
 import { bangkokDayRange, todayInBangkok } from "../../lib/dates.js";
 import { httpError, parsePaging } from "../../lib/http-error.js";
-import { lockContract, lockCustomer, lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
+import {
+  FRESH_READS,
+  lockBill,
+  lockContract,
+  lockCustomer,
+  lockDeposits,
+  lockSales,
+  retryOnDeadlock,
+  type Tx,
+} from "../../lib/locks.js";
+import { BILL_AND_DEPOSIT } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
 import {
   LIVE_CONTRACT_STATUSES,
@@ -14,13 +24,17 @@ import {
   type PaymentPurpose,
 } from "../../lib/sale-receivables.js";
 import type { CreatePaymentInput, VerifyPaymentInput, ListPaymentsQuery } from "./payments.schemas.js";
-import { createTaxInvoice } from "./invoices.service.js";
+import { createTaxInvoice, type InvoiceType } from "./invoices.service.js";
+import { DEPOSIT_PURPOSE, depositApproved, settleDeposit } from "../deposits/ledger.js";
 import { sendPaymentConfirmation } from "../notifications/notifications.service.js";
 import {
   assessContract,
   completeContractIfSettled,
   reopenContract,
 } from "../late-fees/late-fees.service.js";
+import { voidReceiptsOf } from "../receipts/receipts.service.js";
+import { afterFinanceRejection, isExpected } from "../sales/finance-money.js";
+import { billFigures, settleBill } from "../wholesale/figures.js";
 
 // ─── List ─────────────────────────────────────────────────────────────────────
 
@@ -42,7 +56,7 @@ export const saleSummary = {
   },
 } as const;
 
-/** Payments of a customer, a contract number or a motorcycle's frame number. */
+/** Payments of a customer, a document number or a motorcycle's frame number. */
 function matching(q: string): Prisma.PaymentWhereInput {
   const customer: Prisma.CustomerWhereInput = { OR: [{ name: { contains: q } }, { phone: { contains: q } }] };
   const motorcycle: Prisma.MotorcycleWhereInput = { chassisNumber: { contains: q } };
@@ -50,7 +64,15 @@ function matching(q: string): Prisma.PaymentWhereInput {
   const contract: Prisma.ContractWhereInput = {
     OR: [{ contractNumber: { contains: q } }, { customer }, { contractSales: { some: { sale: { motorcycle } } } }],
   };
-  return { OR: [{ sale }, { contract }, { installment: { OR: [{ sale }, { contract }] } }] };
+  const wholesaleBill: Prisma.WholesaleBillWhereInput = {
+    OR: [{ billNumber: { contains: q } }, { customer }, { sales: { some: { motorcycle } } }],
+  };
+  const deposit: Prisma.CustomerDepositWhereInput = {
+    OR: [{ depositNumber: { contains: q } }, { customer }, { motorcycle }],
+  };
+  return {
+    OR: [{ sale }, { contract }, { installment: { OR: [{ sale }, { contract }] } }, { wholesaleBill }, { deposit }],
+  };
 }
 
 /** The payments a list request asks for. */
@@ -150,6 +172,7 @@ export async function listPayments(query: ListPaymentsQuery) {
         verifiedBy: person,
         rejectedBy: person,
         taxInvoices: true,
+        ...BILL_AND_DEPOSIT,
       },
       orderBy: paymentsOrder(query),
     }),
@@ -228,6 +251,8 @@ export async function recordPayment(
     batchId: crypto.randomUUID(),
   };
 
+  if (input.wholesale_bill_id) return recordBillPayment(input.wholesale_bill_id, input, shared);
+  if (input.deposit_id) return recordDepositPayment(input.deposit_id, input, shared);
   if (input.sale_id && !input.contract_id && !input.installment_id) {
     return recordSalePayment(input.sale_id, input, shared);
   }
@@ -266,6 +291,45 @@ async function recordSalePayment(saleId: string, input: CreatePaymentInput, shar
     const isDuplicate = sameDay.some((p) => effectivePurpose(p, sale) === purpose);
     const data = await tx.payment.create({ data: { ...shared, saleId, addonId, purpose, amount: input.amount } });
     return { data, ...(isDuplicate && { warnings: [duplicateWarning(input.amount)] }) };
+  };
+  return retryOnDeadlock(() => prisma.$transaction(record, TRANSACTION));
+}
+
+/** All or part of what a shop owes on its wholesale bill. */
+async function recordBillPayment(billId: string, input: CreatePaymentInput, shared: SharedColumns): Promise<Recorded> {
+  const record = async (tx: Tx) => {
+    const bill = await lockBill(tx, billId);
+    if (bill.status !== "open") {
+      throw httpError(409, `บิลนี้${bill.status === "paid" ? "ชำระครบ" : "ถูกยกเลิก"}แล้ว รับชำระไม่ได้`);
+    }
+    const { outstanding } = await billFigures(tx, billId);
+    if (outstanding <= 0) throw httpError(422, "บิลนี้มีรายการรับชำระครบแล้ว (รวมที่รออนุมัติ)");
+    if (input.amount > outstanding) {
+      throw httpError(400, `ยอดเกินกว่าที่ค้างของบิลนี้ (ค้าง ${outstanding.toFixed(2)} บาท)`);
+    }
+    const duplicates = await tx.payment.count({
+      where: { wholesaleBillId: billId, amount: input.amount, paymentDate: shared.paymentDate, rejectedAt: null },
+    });
+    const data = await tx.payment.create({
+      data: { ...shared, wholesaleBillId: billId, purpose: "wholesale", amount: input.amount },
+    });
+    return { data, ...(duplicates > 0 && { warnings: [duplicateWarning(input.amount)] }) };
+  };
+  return retryOnDeadlock(() => prisma.$transaction(record, TRANSACTION));
+}
+
+/** More money for a deposit the shop still holds. */
+async function recordDepositPayment(depositId: string, input: CreatePaymentInput, shared: SharedColumns): Promise<Recorded> {
+  const record = async (tx: Tx) => {
+    const [deposit] = await lockDeposits(tx, [depositId]);
+    if (deposit!.closedAt) throw httpError(409, "เงินฝากนี้ปิดไปแล้ว ให้บันทึกเป็นรายการใหม่");
+    // After a cancelled sale the money left for the book is the customer's alone
+    const ofSale = deposit!.saleId ? await tx.sale.findUnique({ where: { id: deposit!.saleId }, select: { status: true } }) : null;
+    const saleId = ofSale && ofSale.status !== "cancelled" ? deposit!.saleId : null;
+    const data = await tx.payment.create({
+      data: { ...shared, depositId, saleId, purpose: DEPOSIT_PURPOSE[deposit!.kind], amount: input.amount },
+    });
+    return { data };
   };
   return retryOnDeadlock(() => prisma.$transaction(record, TRANSACTION));
 }
@@ -485,7 +549,15 @@ const INVOICE_TYPES = {
   finance_payout: "motorcycle",
   commission: "commission",
   addon: "addon",
-} as const satisfies Record<Exclude<PaymentPurpose, "late_fee">, string>;
+} as const satisfies Partial<Record<PaymentPurpose, InvoiceType>>;
+
+/**
+ * Purposes whose approval makes no tax invoice: a late fee is a penalty, not part
+ * of the price; a wholesale bill has one invoice for all of it, made on request;
+ * money the shop only holds is not a sale yet.
+ */
+const hasInvoice = (purpose: PaymentPurpose): purpose is keyof typeof INVOICE_TYPES =>
+  Object.hasOwn(INVOICE_TYPES, purpose);
 
 /** Who decides on a payment, and whether they may approve what they recorded themselves. */
 export interface Approver {
@@ -510,17 +582,30 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
 
   const contractId = payment.contractId ?? payment.installment?.contractId ?? null;
   const saleId = contractId ? null : (payment.saleId ?? payment.installment?.saleId ?? null);
-  /** Must be the transaction's first statement: every balance read after it is current. */
+  const { wholesaleBillId: billId, depositId } = payment;
+  /** Must be the transaction's first statements: every balance read after it is current. */
   const lockOwner = async (tx: Tx) => ({
     contract: contractId ? await lockContract(tx, contractId) : null,
     sale: saleId ? (await lockSales(tx, [saleId]))[0]! : null,
+    bill: billId ? await lockBill(tx, billId) : null,
+    deposit: depositId ? (await lockDeposits(tx, [depositId]))[0]! : null,
   });
+  type Owners = Awaited<ReturnType<typeof lockOwner>>;
   /** Close what this decision settled. */
-  const completeIfSettled = async (tx: Tx, sale: Sale | null) => {
+  const completeIfSettled = async (tx: Tx, { sale, deposit }: Owners) => {
     if (contractId) await completeContractIfSettled(tx, contractId);
+    else if (billId) await settleBill(tx, billId);
     else if (saleId && payment.installmentId) await completeLooseSaleIfSettled(tx, saleId);
     else if (sale) await completeSaleIfSettled(tx, sale);
+    if (deposit) await settleDeposit(tx, deposit);
   };
+
+  const sale =
+    payment.sale ??
+    payment.installment?.sale ??
+    (payment.contract ?? payment.installment?.contract)?.contractSales[0]?.sale ??
+    null;
+  const purpose = effectivePurpose(payment, sale);
 
   // ── Reject ────────────────────────────────────────────────────────────────
   if (!input.verified) {
@@ -533,6 +618,9 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
 
     const reject = async (tx: Tx) => {
       const locked = await lockOwner(tx);
+      if (purpose === "finance_payout" && isExpected(purpose, payment) && locked.sale && locked.sale.status !== "cancelled") {
+        throw httpError(409, "ไฟแนนซ์ยังไม่ได้โอนยอดนี้ จึงยังไม่มีเงินให้ปฏิเสธ ถ้าลูกค้าไม่ซื้อแล้วให้ยกเลิกที่รายการขาย");
+      }
       // Claim the payment so a double click cannot reverse the amount twice
       const claimed = await tx.payment.updateMany({
         where: { id, verified: false, rejectedAt: null },
@@ -553,13 +641,16 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
       } else if (payment.installmentId && amount > 0) {
         await reverseInstallmentPayment(tx, payment.installmentId, amount);
       }
+      if (locked.sale) await afterFinanceRejection(tx, locked.sale, payment, userId);
       // A slip without an amount can be all that kept a paid-up contract open
-      await completeIfSettled(tx, locked.sale);
+      await completeIfSettled(tx, locked);
+      // The receipt said that the shop got this money
+      await voidReceiptsOf(tx, [id], input.notes || "รายการรับชำระถูกปฏิเสธ", userId);
 
       return tx.payment.findUniqueOrThrow({ where: { id } });
     };
 
-    return { data: await retryOnDeadlock(() => prisma.$transaction(reject, TRANSACTION)) };
+    return { data: await retryOnDeadlock(() => prisma.$transaction(reject, FRESH_READS)) };
   }
 
   // ── Approve ───────────────────────────────────────────────────────────────
@@ -588,6 +679,16 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
     if (locked.sale?.status === "cancelled") {
       throw httpError(409, "รายการขายนี้ถูกยกเลิกแล้ว อนุมัติไม่ได้");
     }
+    if (locked.bill?.status === "cancelled") throw httpError(409, "บิลขายส่งนี้ถูกยกเลิกแล้ว อนุมัติไม่ได้");
+    if (payment.paymentChannel === "deposit" && !(await depositApproved(tx, depositId!))) {
+      throw httpError(409, `ต้องอนุมัติเงินมัดจำที่รับไว้ก่อน (${locked.deposit!.depositNumber}) จึงจะอนุมัติการหักมัดจำได้`);
+    }
+
+    // The finance company's money may have been recorded since: another amount, or already dated
+    const now = await tx.payment.findUniqueOrThrow({ where: { id } });
+    if (Number(now.amount) !== Number(payment.amount) || now.batchId !== payment.batchId) {
+      throw httpError(409, "รายการนี้เพิ่งถูกแก้ไข กรุณารีเฟรชแล้วตรวจยอดอีกครั้ง");
+    }
 
     const finalAmount = needsAmount ? input.amount! : Number(payment.amount);
     const claimed = await tx.payment.updateMany({
@@ -596,6 +697,11 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
         verified: true,
         verifiedByUserId: userId,
         ...(needsAmount && { amount: finalAmount }),
+        // It arrives on the day it is seen in the bank, not on the day of the sale
+        ...(isExpected(purpose, payment) && {
+          paymentDate: input.payment_date ? new Date(input.payment_date) : todayInBangkok(),
+          batchId: payment.id,
+        }),
       },
     });
     if (claimed.count !== 1) throw httpError(409, ALREADY_DECIDED);
@@ -615,19 +721,10 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
       }
       await addToInstallment(tx, inst, finalAmount);
     }
-    await completeIfSettled(tx, locked.sale);
+    await completeIfSettled(tx, locked);
 
     const updated = await tx.payment.findUniqueOrThrow({ where: { id } });
-
-    const sale =
-      payment.sale ??
-      payment.installment?.sale ??
-      (payment.contract ?? payment.installment?.contract)?.contractSales[0]?.sale ??
-      null;
-    const purpose = effectivePurpose(payment, sale);
-
-    // A late fee is a penalty, not part of the price: no tax invoice for it
-    if (purpose === "late_fee") return updated;
+    if (!hasInvoice(purpose)) return updated;
 
     // The finance company pays the payout and the commission; everything else the buyer
     const customerId = !sale
@@ -650,10 +747,10 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
 
     return updated;
   };
-  const result = await retryOnDeadlock(() => prisma.$transaction(approve, TRANSACTION));
+  const result = await retryOnDeadlock(() => prisma.$transaction(approve, FRESH_READS));
 
-  // The confirmation is worded as a tax invoice, so it doesn't fit a late fee
-  if (payment.isLateFee) return { data: result };
+  // The confirmation is worded as a tax invoice, so it only fits what has one
+  if (!hasInvoice(purpose)) return { data: result };
 
   try {
     await sendPaymentConfirmation(id);

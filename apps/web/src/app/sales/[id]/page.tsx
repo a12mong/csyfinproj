@@ -6,7 +6,7 @@ import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
-import { formatPrice, formatDate, TH, interestRateLabel, installmentLabel, sumMoney, toNum, round2, outstanding } from "@/lib/format";
+import { formatPrice, formatDate, TH, saleStatusLabel, interestRateLabel, installmentLabel, sumMoney, toNum, round2, outstanding } from "@/lib/format";
 import { paymentState, PAYMENT_STATE_LABELS, type PaymentState } from "@/lib/paymentStatus";
 import type { Installment } from "@csyfinproj/shared";
 import CancelSale from "./CancelSale";
@@ -64,6 +64,7 @@ const INVOICE_TYPE_LABELS: Record<string, string> = {
   commission: "ค่าคอมมิชชัน",
   installment: "ค่างวด",
   addon: "สินค้า/บริการเสริม",
+  wholesale: "ขายส่ง",
 };
 
 const ADDON_TYPE_LABELS: Record<string, string> = {
@@ -144,6 +145,9 @@ export default function SaleDetailPage() {
   const isFinanceCompany = sale.paymentMethod === "finance_company";
   const financedLabel = isFinanceCompany ? "ยอดจัดไฟแนนซ์" : "ยอดผ่อนกับร้าน";
   const isCash = sale.paymentMethod === "cash";
+  const bill = sale.wholesaleBill ?? null;
+  // Paid in full by one buyer: there is no down payment and nothing is financed
+  const isWholePrice = isCash || bill !== null;
   const isCancelled = sale.status === "cancelled";
   const cashOwed = isCash && (sale.receivables ?? []).some((r) => r.purpose === "motorcycle" && r.approved < r.expected);
   const showCost = hasAction("inventory", "view_cost_price");
@@ -190,7 +194,7 @@ export default function SaleDetailPage() {
                   SALE_STATUS_STYLES[sale.status] ?? "bg-gray-100 text-gray-500"
                 }`}
               >
-                {TH.saleStatus[sale.status] ?? sale.status}
+                {saleStatusLabel(sale)}
               </span>
             </div>
           </div>
@@ -229,6 +233,17 @@ export default function SaleDetailPage() {
               <p className="text-sm text-green-700">รายการขายเงินสดนี้เสร็จสิ้นและรับเงินแล้ว</p>
             </div>
           )
+        )}
+
+        {bill && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-700">
+            <p>
+              รถคันนี้อยู่ในบิลขายส่ง <strong>{bill.billNumber}</strong> ครบกำหนด {formatDate(bill.dueDate)} รับเงิน ออกใบเสร็จ และยกเลิกได้ที่บิล
+            </p>
+            <Link href={`/sales?tab=wholesale&bill=${bill.id}`} className="font-semibold underline">
+              เปิดบิล
+            </Link>
+          </div>
         )}
 
         {/* Finance company notice */}
@@ -294,12 +309,12 @@ export default function SaleDetailPage() {
             )}
           </div>
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            <p className="text-xs text-gray-500 mb-1">{isCash ? "ราคาสุทธิ" : "เงินดาวน์"}</p>
+            <p className="text-xs text-gray-500 mb-1">{isWholePrice ? "ราคาสุทธิ" : "เงินดาวน์"}</p>
             <p className="text-lg font-bold text-gray-900">
-              {formatPrice(sale.downPayment)}
+              {formatPrice(isWholePrice ? toNum(sale.totalPrice) - discount : sale.downPayment)}
             </p>
           </div>
-          {!isCash && (
+          {!isWholePrice && (
             <>
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
                 <p className="text-xs text-gray-500 mb-1">{financedLabel}</p>
@@ -366,13 +381,13 @@ export default function SaleDetailPage() {
           </div>
         </div>
 
-        <SaleMoneyCard sale={sale} />
+        <SaleMoneyCard sale={sale} onChanged={fetchSale} />
 
         {/* Sale details */}
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100 mb-6">
           {[
             {
-              label: "วิธีชำระเงิน",
+              label: "ประเภทการขาย",
               value: (
                 <span>
                   {TH.paymentMethod[sale.paymentMethod] ?? sale.paymentMethod}
@@ -385,7 +400,7 @@ export default function SaleDetailPage() {
             ...(isFinanceCompany && sale.financeReferenceNumber
               ? [{ label: "เลขอ้างอิงไฟแนนซ์", value: sale.financeReferenceNumber }]
               : []),
-            ...(!isCash
+            ...(!isWholePrice
               ? [{ label: financedLabel, value: formatPrice(sale.financeAmount) }]
               : []),
             ...(isFinanceCompany && toNum(sale.commissionAmount) > 0

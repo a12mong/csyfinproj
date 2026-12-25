@@ -17,15 +17,18 @@ interface SettingRow {
 
 // Keys managed on this page (LINE OA is on the LINE settings page)
 const SYSTEM_KEYS = [
+  "wholesale_credit_days",
+  "receipt_next_number",
   "date_format",
   "audit_retention_days",
   "customer_erasure_lock_years",
 ];
 
 // Same limits as the API
-const LIMITS: Record<string, { min: number; max: number }> = {
-  audit_retention_days: { min: 30, max: 3650 },
-  customer_erasure_lock_years: { min: 1, max: 30 },
+const LIMITS: Record<string, { min: number; max: number; placeholder: string }> = {
+  wholesale_credit_days: { min: 0, max: 365, placeholder: "30" },
+  audit_retention_days: { min: 30, max: 3650, placeholder: "365" },
+  customer_erasure_lock_years: { min: 1, max: 30, placeholder: "5" },
 };
 
 export default function SystemSettingsPage() {
@@ -83,11 +86,11 @@ export default function SystemSettingsPage() {
     }
     return (
       <input
-        type="number"
-        {...LIMITS[row.key]}
+        // Without limits it is not a number, such as the receipt number "69W-1456"
+        type={LIMITS[row.key] ? "number" : "text"}
+        {...(LIMITS[row.key] ?? { placeholder: "69W-0001", maxLength: 10 })}
         aria-label={row.label}
         value={v}
-        placeholder={row.key === "audit_retention_days" ? "365" : "5"}
         onChange={(e) => set(e.target.value)}
         className="w-32 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none"
       />
@@ -108,7 +111,7 @@ export default function SystemSettingsPage() {
             </div>
             <h1 className="text-2xl font-bold text-gray-900">ตั้งค่าระบบ</h1>
             <p className="text-sm text-gray-500 mt-1">
-              ข้อมูลร้าน รูปแบบการแสดงผล และนโยบายการเก็บข้อมูล (PDPA)
+              ข้อมูลร้าน การขายและใบเสร็จ รูปแบบการแสดงผล และนโยบายการเก็บข้อมูล (PDPA)
             </p>
           </div>
 

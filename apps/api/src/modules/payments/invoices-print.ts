@@ -3,6 +3,7 @@ import { formatThaiDate, formatThaiDateTime } from "../../lib/dates.js";
 import { esc } from "../../lib/html.js";
 import { effectivePurpose } from "../../lib/sale-receivables.js";
 import { sampleFields, type Shop } from "../../lib/shop.js";
+import { satang } from "../finance/money.js";
 
 function formatCurrency(val: number) {
   return new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2 }).format(val);
@@ -12,6 +13,7 @@ const CHANNELS: Record<string, string> = {
   cash: "เงินสด",
   bank_transfer: "โอนธนาคาร",
   line: "โอนเงิน (ส่งสลิปทาง LINE)",
+  deposit: "หักจากเงินมัดจำที่รับไว้",
 };
 
 /** What was paid for. Plain text: escape it where it is printed. */
@@ -20,11 +22,16 @@ function describe(invoice: any, bikeName: string): string {
   const company =
     sale?.financeCompanyName || sale?.financialInstitution?.name || invoice.customer?.name || "สถาบันการเงิน";
 
+  /** The buyer handed over all of the price at once */
+  const inFull =
+    sale?.paymentMethod === "cash" &&
+    payment?.paymentChannel === "cash" &&
+    satang(payment.amount) === satang(sale.totalPrice) - satang(sale.discountAmount);
   switch (invoice.type) {
     case "motorcycle":
       return payment && effectivePurpose(payment, sale) === "finance_payout"
         ? `ยอดจัดไฟแนนซ์จาก ${company} ค่ารถจักรยานยนต์ ${bikeName}`
-        : `ชำระค่าซื้อรถจักรยานยนต์ ${bikeName}${sale?.paymentMethod === "cash" ? " (เงินสดเต็มจำนวน)" : ""}`;
+        : `ชำระค่าซื้อรถจักรยานยนต์ ${bikeName}${inFull ? " (เงินสดเต็มจำนวน)" : ""}`;
     case "down_payment":
       return `ชำระเงินดาวน์รถจักรยานยนต์ ${bikeName}`;
     case "installment": {
@@ -34,6 +41,8 @@ function describe(invoice: any, bikeName: string): string {
     }
     case "commission":
       return `ค่าแนะนำการขาย/ค่าคอมมิชชั่น (Commission) - ${company}`;
+    case "wholesale":
+      return `ขายส่งรถจักรยานยนต์ ${invoice.wholesaleBill?.sales.length ?? 0} คัน ตามบิลเลขที่ ${invoice.wholesaleBill?.billNumber ?? "-"}`;
     case "addon":
       return `สินค้า/บริการเสริม: ${payment?.addon?.name ?? "อุปกรณ์ตกแต่ง"}`;
     default:
@@ -41,8 +50,15 @@ function describe(invoice: any, bikeName: string): string {
   }
 }
 
-export function generateInvoiceHtml(invoice: any, options: { maskId: boolean; shop: Shop }): string {
-  const { shop } = options;
+export function generateInvoiceHtml(
+  invoice: any,
+  options: { maskId: boolean; shop: Shop; /** Of the receipt written for the same money */ receiptNumber?: string }
+): string {
+  const { shop, receiptNumber } = options;
+  // Money gets one receipt. Where the shop wrote one, where the money came in
+  // earlier as a deposit, or the goods went out on credit, this is a tax invoice only
+  const isReceipt = !receiptNumber && invoice.type !== "wholesale" && invoice.payment?.paymentChannel !== "deposit";
+  const title = isReceipt ? "ใบกำกับภาษี / ใบเสร็จรับเงิน" : "ใบกำกับภาษี";
   const customer = invoice.customer;
   const sale = invoice.sale;
   const payment = invoice.payment;
@@ -53,7 +69,9 @@ export function generateInvoiceHtml(invoice: any, options: { maskId: boolean; sh
 
   // A contract can cover several motorcycles; everything else is about the sale's own
   const contractBikes = (payment?.contract?.contractSales ?? []).flatMap((cs: any) => cs.sale?.motorcycle ?? []);
-  const bikes: any[] = contractBikes.length > 0 ? contractBikes : sale?.motorcycle ? [sale.motorcycle] : [];
+  const wholesaleBikes = (invoice.wholesaleBill?.sales ?? []).map((s: any) => s.motorcycle);
+  const bikes: any[] = [...contractBikes, ...wholesaleBikes];
+  if (bikes.length === 0 && sale?.motorcycle) bikes.push(sale.motorcycle);
   const nameOf = (bike: any) => [bike.brand, bike.model].filter(Boolean).join(" ");
 
   const small = (text: string) => `<br/><span style="font-size: 11px; color: #555;">${text}</span>`;
@@ -68,12 +86,14 @@ export function generateInvoiceHtml(invoice: any, options: { maskId: boolean; sh
       ? small(
           `ชำระวันที่ ${formatThaiDate(payment.paymentDate)} | ช่องทาง: ${esc(CHANNELS[payment.paymentChannel] ?? payment.paymentChannel)}`
         )
-      : "");
+      : "") +
+    (receiptNumber ? small(`รับเงินแล้วตามใบเสร็จรับเงินเลขที่ ${esc(receiptNumber)}`) : "");
 
   const contract = payment?.contract ?? payment?.installment?.contract;
   const cancelled = [
     sale?.status === "cancelled" && "รายการขายนี้ถูกยกเลิกแล้ว",
     contract?.status === "cancelled" && "สัญญาของใบกำกับนี้ถูกยกเลิกแล้ว",
+    invoice.wholesaleBill?.status === "cancelled" && "บิลขายส่งนี้ถูกยกเลิกแล้ว",
   ].filter(Boolean);
 
   return `
@@ -81,7 +101,7 @@ export function generateInvoiceHtml(invoice: any, options: { maskId: boolean; sh
     <html>
     <head>
       <meta charset="utf-8">
-      <title>ใบกำกับภาษี / ใบเสร็จรับเงิน เลขที่ ${esc(invoice.invoiceNumber)}</title>
+      <title>${title} เลขที่ ${esc(invoice.invoiceNumber)}</title>
       <style>
         body { font-family: 'Sarabun', Arial, sans-serif; line-height: 1.5; color: #333; padding: 20px; max-width: 800px; margin: auto; font-size: 14px; }
         .header-table { width: 100%; border: none; margin-bottom: 20px; }
@@ -136,8 +156,8 @@ ${cancelled
             </div>
           </td>
           <td class="doc-info">
-            <div class="title">ใบกำกับภาษี / ใบเสร็จรับเงิน</div>
-            <div style="font-size: 12px; font-weight: bold; color: #555; margin-bottom: 8px;">TAX INVOICE / RECEIPT</div>
+            <div class="title">${title}</div>
+            <div style="font-size: 12px; font-weight: bold; color: #555; margin-bottom: 8px;">${isReceipt ? "TAX INVOICE / RECEIPT" : "TAX INVOICE"}</div>
             <div class="invoice-details">
               <strong>เลขที่เอกสาร:</strong> ${esc(invoice.invoiceNumber)}<br/>
               <strong>วันที่ออกเอกสาร:</strong> ${formatThaiDateTime(invoice.issuedAt)}

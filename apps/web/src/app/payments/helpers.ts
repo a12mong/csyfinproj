@@ -96,7 +96,21 @@ export function itemLabel(p: BillPayment): string {
       return "ค่าคอม";
     case "addon":
       return p.addon?.name ?? "สินค้า/บริการเสริม";
+    case "wholesale":
+      return "ค่ารถตามบิลขายส่ง";
+    case "booking_deposit":
+      return "มัดจำจองรถ";
+    case "transfer_fee":
+      return "ฝากค่าโอนเล่ม";
   }
 }
+
+/** Listed when the sale was made: the finance company has yet to send it. */
+export const isExpected = (p: BillPayment) =>
+  (p.purpose === "finance_payout" || p.purpose === "commission") && !p.batchId && !p.verified && !p.rejectedAt;
+
+/** Approving this kind of money also makes a tax invoice. A wholesale bill has one of its own, made on the bill. */
+export const makesInvoice = (p: BillPayment) =>
+  !["late_fee", "wholesale", "booking_deposit", "transfer_fee"].includes(p.purpose);
 
 export const isWithoutAmount = (p: BillPayment) => toNum(p.amount) === 0;

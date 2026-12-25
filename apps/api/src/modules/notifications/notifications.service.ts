@@ -6,6 +6,7 @@ import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
 import { getShop } from "../../lib/shop.js";
 import { overdueInstallment, remainingOf } from "../finance/money.js";
 import type { SendRemindersInput, GetLogsQuery, SendGreetingInput } from "./notifications.schemas.js";
+import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
 
 const PAGE_SIZE = 20;
 
@@ -286,22 +287,29 @@ export async function sendPaymentConfirmation(paymentId: string) {
       installment: { include: reminderInclude },
       sale: { include: { customer: true, motorcycle: { select: { brand: true, model: true } } } },
       taxInvoices: { include: { customer: true }, orderBy: { createdAt: "desc" }, take: 1 },
+      ...RECEIPT_OF_PAYMENT,
     },
   });
   if (!payment) return;
 
   const invoice = payment.taxInvoices[0];
+  const receipt = receiptOf(payment);
   const contract = payment.contract ?? payment.installment?.contract;
   const sale = payment.sale ?? payment.installment?.sale;
   const customer = invoice?.customer ?? contract?.customer ?? sale?.customer;
   if (!customer) return;
 
+  // As on the papers: with a receipt of its own, the tax invoice is no second one
+  const invoiceNumber = invoice ? `เลขที่ ${invoice.invoiceNumber}` : "";
+  const document = receipt
+    ? `ใบเสร็จรับเงินเลขที่ ${receipt.receipt_number} ใบกำกับภาษี${invoiceNumber}`
+    : `ใบเสร็จรับเงิน/ใบกำกับภาษี${invoiceNumber}`;
   const reference = contract
     ? `สัญญาเลขที่ ${contract.contractNumber}${payment.installment ? ` งวดที่ ${payment.installment.installmentNumber}` : ""}`
     : `การซื้อรถ ${sale?.motorcycle.brand ?? ""} ${sale?.motorcycle.model ?? ""}`.trim();
 
   const message =
-    `ใบเสร็จรับเงิน/ใบกำกับภาษี${invoice ? `เลขที่ ${invoice.invoiceNumber}` : ""}: เรียนคุณ ${customer.name} ` +
+    `${document}: เรียนคุณ ${customer.name} ` +
     `ร้านได้รับชำระเงินสำหรับ${reference} จำนวนเงิน ${baht(Number(payment.amount))} บาท ` +
     `วันที่ ${formatThaiDate(payment.paymentDate)} เรียบร้อยแล้ว ขอบคุณที่ใช้บริการครับ 🏍️ — ${await shopName()}`;
 

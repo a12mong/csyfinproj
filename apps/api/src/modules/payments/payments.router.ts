@@ -19,6 +19,7 @@ import { sendError } from "../../lib/http-error.js";
 import { uploadSlip, verifyUploadedFiles } from "../../lib/upload.js";
 import { generateInvoiceHtml } from "./invoices-print.js";
 import { prisma } from "../../lib/prisma.js";
+import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
 import { getShop } from "../../lib/shop.js";
 
 export const paymentsRouter: IRouter = Router();
@@ -125,11 +126,18 @@ paymentsRouter.get("/invoices/:id/print", requireAuth, requirePermission("paymen
       include: {
         customer: true,
         sale: { include: { motorcycle: true, buyerCustomer: true, financialInstitution: true } },
+        wholesaleBill: {
+          include: {
+            // With its invoice made, only the whole bill can be cancelled: what is on it stays on the paper
+            sales: { include: { motorcycle: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+          },
+        },
         payment: {
           include: {
             addon: true,
             installment: { include: { contract: { select: { status: true } } } },
             contract: { include: { contractSales: { include: { sale: { include: { motorcycle: true } } } } } },
+            ...RECEIPT_OF_PAYMENT,
           },
         },
       },
@@ -145,7 +153,11 @@ paymentsRouter.get("/invoices/:id/print", requireAuth, requirePermission("paymen
       (await userCan(req, "customers.view_pii")) ||
       (await userCan(req, "payments.edit")) ||
       (await userCan(req, "payments.approve_payment"));
-    const html = generateInvoiceHtml(invoice, { maskId: !fullId, shop: await getShop() });
+    const receipt = invoice.payment ? receiptOf(invoice.payment) : null;
+    if (invoice.wholesaleBill && invoice.wholesaleBill.status !== "cancelled") {
+      invoice.wholesaleBill.sales = invoice.wholesaleBill.sales.filter((s) => s.status !== "cancelled");
+    }
+    const html = generateInvoiceHtml(invoice, { maskId: !fullId, shop: await getShop(), receiptNumber: receipt?.receipt_number });
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(html);
   } catch (err: unknown) {

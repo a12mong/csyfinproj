@@ -2,7 +2,7 @@
 
 import { formatDate, formatPrice } from "@/lib/format";
 import { Badge } from "./parts";
-import type { Entry } from "./types";
+import { FROM_DEPOSITS, type Entry } from "./types";
 
 export interface EntryActions {
   userId: string | undefined;
@@ -37,6 +37,7 @@ export function EntryTable({ entries, actions }: { entries: Entry[]; actions?: E
         <tbody className="divide-y divide-gray-50">
           {entries.map((e) => {
             const mine = e.recorded_by.id === actions?.userId;
+            const fromDeposit = FROM_DEPOSITS.includes(e.category);
             const canDecide = actions ? approvable([e], actions).length > 0 : false;
             return (
               <tr key={e.id} className="align-top">
@@ -47,7 +48,7 @@ export function EntryTable({ entries, actions }: { entries: Entry[]; actions?: E
                 <td className="min-w-[12rem] whitespace-normal px-4 py-2.5">
                   <span className="block text-gray-900">{e.description || e.category_label}</span>
                   <span className="block text-xs text-gray-500">
-                    {[e.description && e.category_label, e.reference && `ใบเสร็จ ${e.reference}`, `โดย ${e.recorded_by.name}`]
+                    {[e.description && e.category_label, e.reference && `${fromDeposit ? "เลขที่มัดจำ" : "ใบเสร็จ"} ${e.reference}`, `โดย ${e.recorded_by.name}`]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -78,7 +79,7 @@ export function EntryTable({ entries, actions }: { entries: Entry[]; actions?: E
                           ปฏิเสธ
                         </button>
                       )}
-                      {actions.canEdit && mine && e.status !== "approved" && (
+                      {actions.canEdit && mine && !fromDeposit && e.status !== "approved" && (
                         <button type="button" onClick={() => actions.onEdit(e)} className={`${linkClass} text-primary-600`}>
                           แก้ไข
                         </button>
