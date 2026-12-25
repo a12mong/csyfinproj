@@ -118,7 +118,7 @@ function DrawerContent() {
     <div className="flex flex-col gap-6 px-8 py-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">เงินสดหน้าร้าน</h1>
+          <h1 className="text-2xl font-bold text-gray-900">รายการเบ็ดเตล็ด</h1>
           <p className="mt-1 text-sm text-gray-500">เงินสดเข้าออก ยอดขายอะไหล่ และการนับเงินประจำวัน</p>
         </div>
         {drawer?.started && canEdit && (
@@ -137,7 +137,7 @@ function DrawerContent() {
       {!drawer && !error && <div className="h-64 animate-pulse rounded-xl bg-gray-100" />}
 
       {drawer && !drawer.started && (
-        <Card title="เริ่มใช้เงินสดหน้าร้าน">
+        <Card title="เริ่มใช้หน้ารายการเบ็ดเตล็ด">
           <div className="space-y-3 px-5 py-5 text-sm text-gray-600">
             <p>นับเงินที่มีในเก๊ะตอนนี้หนึ่งครั้งเพื่อตั้งยอดเริ่มต้น หลังจากนั้นระบบจะบอกได้ว่าแต่ละวันควรมีเงินเท่าไร</p>
             {canApprove ? (
@@ -145,7 +145,7 @@ function DrawerContent() {
                 ตั้งยอดเริ่มต้น
               </Button>
             ) : (
-              <p>ให้ผู้จัดการที่มีสิทธิ์อนุมัติเงินสดหน้าร้านเป็นผู้ตั้งยอด</p>
+              <p>ให้ผู้จัดการที่มีสิทธิ์อนุมัติรายการเบ็ดเตล็ดเป็นผู้ตั้งยอด</p>
             )}
           </div>
         </Card>
