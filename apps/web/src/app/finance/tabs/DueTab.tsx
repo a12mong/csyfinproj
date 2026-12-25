@@ -337,44 +337,46 @@ export default function DueTab({
             <p className="px-4 pb-2 text-xs text-gray-500">
               ค่าปรับของงวดที่ชำระค่างวดครบแล้ว ยังไม่รวมในยอดด้านบน
             </p>
-            <table className="w-full text-sm">
-              <tbody className="divide-y divide-gray-100">
-                {data.late_fee_only.map((item) => (
-                  <tr key={item.contract_id} className="hover:bg-gray-50/50">
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/finance/${item.customer.id}`}
-                        className="font-medium text-gray-900 hover:text-primary-600 hover:underline"
-                      >
-                        {item.customer.name}
-                      </Link>
-                      <p className="text-xs text-gray-500 mt-0.5">{item.customer.phone}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/contracts/${item.contract_id}`}
-                        className="font-mono text-xs text-primary-600 hover:underline"
-                      >
-                        {item.contract_number}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold text-red-600">
-                      ค่าปรับ {formatPrice(item.late_fee)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {canReceivePayment && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-gray-100">
+                  {data.late_fee_only.map((item) => (
+                    <tr key={item.contract_id} className="hover:bg-gray-50/50">
+                      <td className="px-4 py-3">
                         <Link
-                          href={`/payments?contractId=${item.contract_id}`}
-                          className="text-xs font-medium text-primary-600 hover:underline"
+                          href={`/finance/${item.customer.id}`}
+                          className="font-medium text-gray-900 hover:text-primary-600 hover:underline"
                         >
-                          รับชำระ
+                          {item.customer.name}
                         </Link>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        <p className="text-xs text-gray-500 mt-0.5">{item.customer.phone}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Link
+                          href={`/contracts/${item.contract_id}`}
+                          className="font-mono text-xs text-primary-600 hover:underline"
+                        >
+                          {item.contract_number}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold text-red-600">
+                        ค่าปรับ {formatPrice(item.late_fee)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {canReceivePayment && (
+                          <Link
+                            href={`/payments?contractId=${item.contract_id}`}
+                            className="text-xs font-medium text-primary-600 hover:underline"
+                          >
+                            รับชำระ
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

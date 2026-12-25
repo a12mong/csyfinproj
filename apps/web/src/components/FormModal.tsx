@@ -27,7 +27,8 @@ export default function FormModal({
 }: FormModalProps) {
   const handleKey = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // A question on top of the form takes the key: closing both would lose what was typed
+      if (e.key === "Escape" && !document.querySelector('.swal2-popup[aria-modal="true"]')) onClose();
     },
     [onClose]
   );

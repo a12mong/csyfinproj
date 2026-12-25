@@ -98,7 +98,7 @@ export function PaymentCard({
           </p>
           {state === "rejected" && (
             <p className="text-red-700">
-              ปฏิเสธ{p.rejectedBy && `โดย ${p.rejectedBy.name}`}: {reason || "ไม่ได้ระบุเหตุผล"}
+              ปฏิเสธ{p.rejectedBy && `โดย ${p.rejectedBy.name}`}: {reason || (sale?.status === "cancelled" ? "ยกเลิกรายการขาย" : "ไม่ได้ระบุเหตุผล")}
             </p>
           )}
           {note && <p className="whitespace-pre-line text-gray-500">หมายเหตุ: {note}</p>}

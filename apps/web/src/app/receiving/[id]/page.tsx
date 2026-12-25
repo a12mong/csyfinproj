@@ -90,11 +90,14 @@ export default function ReceivingDetailPage() {
   }
 
   async function handleVerify() {
+    const hasBikes = note?.items.some((item) => item.item_type === "motorcycle");
     const ok = await confirm({
       title: "ยืนยันการตรวจรับใบรับสินค้า?",
       text: note?.stock_posted
         ? "ใบรับสินค้าจะถูกทำเครื่องหมายว่าตรวจรับแล้ว"
-        : "นับของครบ และเทียบเลขตัวถังกับเลขเครื่องของรถทุกคันแล้วใช่ไหม? ของจะเข้าสต็อกและขายได้ทันที หลังจากนี้จะแก้ใบรับไม่ได้",
+        : hasBikes
+          ? "นับของครบ และเทียบเลขตัวถังกับเลขเครื่องของรถทุกคันแล้วใช่ไหม? ของจะเข้าสต็อกและขายได้ทันที หลังจากนี้จะแก้ใบรับไม่ได้"
+          : "นับของครบตามใบแล้วใช่ไหม? ของจะเข้าสต็อกและขายได้ทันที หลังจากนี้จะแก้ใบรับไม่ได้",
       confirmText: "ตรวจรับเข้าสต็อก",
       icon: "question",
     });
@@ -390,7 +393,7 @@ export default function ReceivingDetailPage() {
                 {/* Motorcycle sub-table */}
                 {item.item_type === "motorcycle" &&
                   item.motorcycles.length > 0 && (
-                    <div className="mt-3 rounded-lg border border-gray-100 overflow-hidden">
+                    <div className="mt-3 rounded-lg border border-gray-100 overflow-x-auto">
                       <table className="w-full text-xs">
                         <thead>
                           <tr className="bg-gray-50 border-b border-gray-100">

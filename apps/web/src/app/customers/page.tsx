@@ -9,6 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
 import { TH } from "@/lib/format";
+import { confirmIdCard } from "@/lib/idCard";
 import type { Customer, PaginatedResponse } from "@csyfinproj/shared";
 
 const PAGE_SIZE = 20;
@@ -80,6 +81,7 @@ function AddCustomerForm({ onSuccess, onCancel }: AddCustomerFormProps) {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!validate()) return;
+    if (!(await confirmIdCard(form.id_card_number))) return;
     setSubmitting(true);
     setSubmitError(null);
     try {

@@ -662,6 +662,12 @@ export default function InventoryPage() {
     }
   }, [addonsSearch, activeTab, fetchAddons]);
 
+  function changeTab(tab: typeof activeTab) {
+    // Parts and services share the search box: text typed for one would hide the other
+    if (tab !== activeTab) setAddonsSearch("");
+    setActiveTab(tab);
+  }
+
   // Handlers for Motorcycles
   function handleMotoSearch(value: string) {
     setMotoSearch(value);
@@ -680,7 +686,11 @@ export default function InventoryPage() {
 
   // Handlers for Addons
   /** Save one change from the list. True when it was stored. */
-  async function patchAddon(addon: Addon, body: Record<string, unknown>, done: string): Promise<boolean> {
+  async function patchAddon(
+    addon: Addon,
+    body: Record<string, unknown>,
+    done: (saved: Addon) => string
+  ): Promise<boolean> {
     setSavingId(addon.id);
     try {
       const res = await apiFetch<{ data: Addon }>(`/addons/${addon.id}`, {
@@ -691,7 +701,7 @@ export default function InventoryPage() {
       setAddons((list) =>
         list.map((a) => (a.id === addon.id && a.updatedAt <= res.data.updatedAt ? res.data : a))
       );
-      toastSuccess(done);
+      toastSuccess(done(res.data));
       return true;
     } catch (err) {
       alertError(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
@@ -703,8 +713,13 @@ export default function InventoryPage() {
     }
   }
 
+  const stockChangeText = (addon: Addon, from: number, to: number) => `สต็อก "${addon.name}" จาก ${from} เป็น ${to}`;
+
   function handleQuickStockAdjust(addon: Addon, change: number) {
-    patchAddon(addon, { stock_delta: change }, `อัปเดตสต็อกของ "${addon.name}" เรียบร้อยแล้ว`);
+    // From the answer: with quick clicks the number on screen is already an old one
+    patchAddon(addon, { stock_delta: change }, (saved) =>
+      stockChangeText(addon, saved.stockQty - change, saved.stockQty)
+    );
   }
 
   async function handleSetStock(addon: Addon) {
@@ -713,11 +728,13 @@ export default function InventoryPage() {
       alertError("กรุณากรอกจำนวนเต็มที่ไม่ติดลบ");
       return;
     }
-    await patchAddon(
-      addon,
-      { stock_qty: Number(stockEdit.value), expected_stock_qty: stockEdit.expected },
-      `อัปเดตสต็อกของ "${addon.name}" เรียบร้อยแล้ว`
-    );
+    const { expected } = stockEdit;
+    const counted = Number(stockEdit.value);
+    if (counted !== expected) {
+      await patchAddon(addon, { stock_qty: counted, expected_stock_qty: expected }, () =>
+        stockChangeText(addon, expected, counted)
+      );
+    }
     setStockEdit(null);
   }
 
@@ -725,7 +742,7 @@ export default function InventoryPage() {
     patchAddon(
       addon,
       { active: !addon.active },
-      `${addon.active ? "ปิด" : "เปิด"}ใช้งาน "${addon.name}" แล้ว`
+      () => `${addon.active ? "ปิด" : "เปิด"}ใช้งาน "${addon.name}" แล้ว`
     );
   }
 
@@ -775,7 +792,7 @@ export default function InventoryPage() {
             <h1 className="text-2xl font-bold text-gray-900">คลังสินค้า</h1>
             <p className="text-sm text-gray-500 mt-1">
               {activeTab === "motorcycles"
-                ? `รถทั้งหมด ${totalMotorcycles} คัน`
+                ? `รถ${TH.motorcycleStatus[motoStatusFilter] ?? "ทั้งหมด"} ${totalMotorcycles} คัน`
                 : activeTab === "addons"
                 ? `อะไหล่/อุปกรณ์เสริม ${filteredParts.length} รายการ`
                 : `รายการบริการ ${filteredServices.length} รายการ`}
@@ -819,7 +836,7 @@ export default function InventoryPage() {
         {/* Navigation Tabs */}
         <div className="flex border-b border-gray-200 mb-6">
           <button
-            onClick={() => setActiveTab("motorcycles")}
+            onClick={() => changeTab("motorcycles")}
             className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
               activeTab === "motorcycles"
                 ? "border-primary-600 text-primary-600"
@@ -829,7 +846,7 @@ export default function InventoryPage() {
             รถจักรยานยนต์
           </button>
           <button
-            onClick={() => setActiveTab("addons")}
+            onClick={() => changeTab("addons")}
             className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
               activeTab === "addons"
                 ? "border-primary-600 text-primary-600"
@@ -839,7 +856,7 @@ export default function InventoryPage() {
             อะไหล่และอุปกรณ์เสริม
           </button>
           <button
-            onClick={() => setActiveTab("services")}
+            onClick={() => changeTab("services")}
             className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
               activeTab === "services"
                 ? "border-primary-600 text-primary-600"
@@ -1148,6 +1165,7 @@ export default function InventoryPage() {
                                   autoFocus
                                   aria-label={`จำนวนสต็อกใหม่ของ ${addon.name}`}
                                   value={stockEdit.value}
+                                  onFocus={(e) => e.target.select()}
                                   onChange={(e) => setStockEdit({ ...stockEdit, value: e.target.value })}
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter") handleSetStock(addon);

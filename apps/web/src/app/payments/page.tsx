@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
@@ -23,6 +23,13 @@ function ReceivePanel({ params, version, onChanged }: { params: string; version:
   const [preset, setPreset] = useState(() => presetFrom(new URLSearchParams(params)));
   const [formNumber, setFormNumber] = useState(0);
   const [saved, setSaved] = useState<string | null>(null);
+  const ownSave = useRef(false);
+
+  // Once something in the list is approved or rejected, "saved, waiting for approval" may no longer be true
+  useEffect(() => {
+    if (ownSave.current) ownSave.current = false;
+    else setSaved(null);
+  }, [version]);
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm self-start">
@@ -43,6 +50,7 @@ function ReceivePanel({ params, version, onChanged }: { params: string; version:
           setSaved(message);
           setPreset({ mode });
           setFormNumber((n) => n + 1);
+          ownSave.current = true;
           onChanged();
         }}
       />

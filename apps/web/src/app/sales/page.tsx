@@ -202,6 +202,7 @@ function StepMotorcycle({
 }) {
   const [search, setSearch] = useState("");
   const [motorcycles, setMotorcycles] = useState<Motorcycle[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -212,6 +213,7 @@ function StepMotorcycle({
       if (q) params.set("search", q);
       const res = await apiFetch<PaginatedResponse<Motorcycle>>(`/motorcycles?${params}`);
       setMotorcycles(res.data);
+      setTotal(res.total);
       setError(null);
     } catch (err) {
       setMotorcycles([]);
@@ -274,6 +276,11 @@ function StepMotorcycle({
           ))
         )}
       </div>
+      {!loading && !error && total > motorcycles.length && (
+        <p className="text-xs text-gray-500 mt-2">
+          แสดง {motorcycles.length} จาก {total} คัน พิมพ์ค้นหาเพื่อหาคันอื่น
+        </p>
+      )}
     </div>
   );
 }
@@ -318,6 +325,9 @@ function pricingFigures(form: PricingForm) {
     downTooHigh: net > 0 && down > net,
   };
 }
+
+/** Money owed to the shop itself on an installment sale, paid out by a company on a finance sale */
+const financedLabel = (method: PaymentMethod) => (method === "installment" ? "ยอดผ่อนกับร้าน" : "ยอดจัดไฟแนนซ์");
 
 const defaultDownPayment = (price: unknown) => String(Math.round(toNum(price) * 0.25));
 
@@ -467,7 +477,7 @@ function StepPricing({
         <div className="flex items-center gap-2 rounded-lg bg-blue-50 border border-blue-200 px-3 py-2.5">
           <span className="text-blue-500 text-base leading-none">ℹ</span>
           <p className="text-sm text-blue-700">
-            การขายแบบผ่อนกับร้านจะสร้างสัญญาเช่าซื้อกับทางร้าน (CSY)
+            ขายแบบผ่อนกับร้าน: บันทึกการขายแล้ว ต้องกด &quot;สร้างสัญญา&quot; ที่หน้ารายละเอียดการขายอีกครั้ง
           </p>
         </div>
       )}
@@ -715,7 +725,7 @@ function StepPricing({
       {!isCash && financeAmount > 0 && (
         <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm">
           <div className="flex justify-between text-gray-700">
-            <span>ยอดจัดไฟแนนซ์</span>
+            <span>{financedLabel(form.payment_method)}</span>
             <span className="font-semibold">{formatPrice(financeAmount)}</span>
           </div>
           <p className="text-xs text-gray-500 mt-1">
@@ -1037,7 +1047,7 @@ function StepConfirm({
           )}
           {!isCash && totalFinanceAmount > 0 && (
             <div className="flex justify-between">
-              <span className="text-gray-500">ยอดจัดไฟแนนซ์</span>
+              <span className="text-gray-500">{financedLabel(pricing.payment_method)}</span>
               <span className="font-medium">{formatPrice(totalFinanceAmount)}</span>
             </div>
           )}
@@ -1338,8 +1348,20 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
   if (createdSale) {
     const totalPrice = createdSale.totalPrice || 0;
     const successDiscount = Number((createdSale as unknown as { discountAmount?: number }).discountAmount) || 0;
-    const downPayment = createdSale.downPayment || 0;
     const financeAmount = createdSale.financeAmount || 0;
+    const isCash = pricing.payment_method === "cash";
+    const { net, down } = pricingFigures(pricing);
+    // The parts of collectToday(), and which of them are not recorded as received yet
+    const todayParts = [
+      ...(isCash
+        ? [{ key: "bike", label: "ค่ารถ", amount: net, waiting: false, state: "บันทึกรับแล้ว ออกใบกำกับแล้ว" }]
+        : down > 0
+          ? [{ key: "down", label: "เงินดาวน์", amount: down, waiting: true, state: "รอรับเงิน" }]
+          : []),
+      ...chosenAddons(addons, addonIds, addonBillingOptions)
+        .filter((a) => a.option === "pay_separately")
+        .map((a) => ({ key: a.id, label: a.name, amount: toNum(a.price), waiting: true, state: "จ่ายแยก รอรับเงิน" })),
+    ];
 
     return (
       <div className="text-center py-6">
@@ -1386,17 +1408,33 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
               <span className="font-medium text-green-700">-{formatPrice(successDiscount)}</span>
             </div>
           )}
-          <div className="px-4 py-3 flex justify-between">
-            <span className="text-gray-500">{pricing.payment_method === "cash" ? "ยอดรับชำระ" : "เงินดาวน์"}</span>
-            <span className="font-medium text-gray-900">{formatPrice(downPayment)}</span>
-          </div>
-          {pricing.payment_method !== "cash" && (
+          {!isCash && (
             <div className="px-4 py-3 flex justify-between">
-              <span className="text-gray-500">ยอดจัดไฟแนนซ์</span>
+              <span className="text-gray-500">{financedLabel(pricing.payment_method)}</span>
               <span className="font-semibold text-primary-700">{formatPrice(financeAmount)}</span>
             </div>
           )}
+          {todayParts.map((part) => (
+            <div key={part.key} className="px-4 py-3 flex justify-between gap-3">
+              <span className="text-gray-500">
+                {part.label}
+                <span className={`block text-xs ${part.waiting ? "text-amber-700" : "text-green-700"}`}>{part.state}</span>
+              </span>
+              <span className="font-medium text-gray-900 shrink-0">{formatPrice(part.amount)}</span>
+            </div>
+          ))}
+          <div className="px-4 py-3 flex justify-between items-center bg-primary-50 rounded-b-xl">
+            <span className="font-semibold text-gray-900">เก็บเงินวันนี้</span>
+            <span className="text-base font-bold text-primary-700">
+              {formatPrice(collectToday(pricing, addons, addonIds, addonBillingOptions))}
+            </span>
+          </div>
         </div>
+        {todayParts.some((part) => part.waiting) && (
+          <p className="text-xs text-gray-600 max-w-md mx-auto -mt-3 mb-6">
+            รายการที่รอรับเงินถูกบันทึกเป็น &quot;รออนุมัติ&quot; แล้ว เมื่อรับเงินจริงให้กดอนุมัติที่หน้ารับชำระ
+          </p>
+        )}
 
         <div className="flex flex-col sm:flex-row gap-3 justify-center max-w-md mx-auto mt-6">
           <button
@@ -1411,7 +1449,7 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
             onClick={() => onSuccess(createdSale.id)}
             className="px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700 transition-colors flex-1 shadow-sm"
           >
-            ยืนยัน & ไปหน้ารายละเอียดการขาย
+            ไปหน้ารายละเอียดการขาย
           </button>
         </div>
       </div>
@@ -1516,7 +1554,11 @@ function NewSaleForm({ onSuccess, onCancel, prefilledCustomerId }: NewSaleFormPr
 
 // ─── Sales Page ───────────────────────────────────────────────────────────────
 
-type SaleRow = Sale & { customer: Pick<Customer, "id" | "name" | "phone">; motorcycle: Motorcycle };
+type SaleRow = Sale & {
+  customer: Pick<Customer, "id" | "name" | "phone">;
+  motorcycle: Motorcycle;
+  discountAmount?: number | string;
+};
 
 function SalesPageInner() {
   const { hasAction } = useAuth();
@@ -1685,7 +1727,7 @@ function SalesPageInner() {
                   <th className="text-left px-5 py-3 font-medium text-gray-500">วิธีชำระ</th>
                   <th className="text-right px-5 py-3 font-medium text-gray-500">ราคารวม</th>
                   <th className="text-right px-5 py-3 font-medium text-gray-500">เงินดาวน์</th>
-                  <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดจัดไฟแนนซ์</th>
+                  <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดผ่อน/จัดไฟแนนซ์</th>
                   <th className="text-left px-5 py-3 font-medium text-gray-500">สถานะ</th>
                   <th className="px-5 py-3" />
                 </tr>
@@ -1737,6 +1779,9 @@ function SalesPageInner() {
                       </td>
                       <td className="px-5 py-3 text-right font-medium text-gray-900">
                         {formatPrice(sale.totalPrice)}
+                        {toNum(sale.discountAmount) > 0 && (
+                          <p className="text-xs font-normal text-gray-500">ส่วนลด {formatPrice(sale.discountAmount)}</p>
+                        )}
                       </td>
                       <td className="px-5 py-3 text-right text-gray-600">
                         {sale.paymentMethod === "cash" ? "—" : formatPrice(sale.downPayment)}

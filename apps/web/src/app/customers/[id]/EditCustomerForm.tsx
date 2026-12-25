@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
+import { confirmIdCard } from "@/lib/idCard";
 import { toastSuccess } from "@/lib/swal";
 import type { CustomerDetail } from "./types";
 
@@ -47,6 +48,8 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
     }
     if (consent) changes.consent_accepted = true;
     if (Object.keys(changes).length === 0) return onCancel();
+    // A stored number is not questioned, only a newly typed one
+    if (typeof changes.id_card_number === "string" && !(await confirmIdCard(changes.id_card_number))) return;
 
     setSubmitting(true);
     setError(null);

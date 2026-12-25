@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess } from "@/lib/swal";
 import { formatDate, formatPrice } from "@/lib/format";
+import { confirmIdCard } from "@/lib/idCard";
 import { MISSING_LABELS, type IncompleteContract } from "./types";
 
 /** Imported contracts whose card didn't have everything, and the form to fill the gaps. */
@@ -80,7 +81,7 @@ export default function IncompleteContracts() {
                   <td className="px-5 py-3 text-gray-900">{c.customer_name}</td>
                   <td className="px-5 py-3 text-gray-600 whitespace-nowrap">{formatDate(c.contract_date)}</td>
                   <td className="px-5 py-3 text-right text-gray-900 whitespace-nowrap">{formatPrice(c.remaining)}</td>
-                  <td className="px-5 py-3 text-gray-600">{c.missing.map((m) => MISSING_LABELS[m]).join(", ")}</td>
+                  <td className="px-5 py-3 text-gray-600 whitespace-normal min-w-[12rem]">{c.missing.map((m) => MISSING_LABELS[m]).join(", ")}</td>
                   <td className="px-5 py-3 text-right">
                     {canEdit && (
                       <button
@@ -143,7 +144,7 @@ function CompleteForm({ contract, onSaved }: { contract: IncompleteContract; onS
   const needs = (m: IncompleteContract["missing"][number]) => contract.missing.includes(m);
   const [form, setForm] = useState({
     idCard: "", phone: "", brand: "Yamaha", model: "", color: "", chassis: "", engine: "",
-    year: String(new Date(contract.contract_date).getFullYear() + 543),
+    year: String(Number(contract.contract_date.slice(0, 4)) + 543),
     down: contract.down_payment === null ? "" : String(contract.down_payment),
     cashPrice: "",
   });
@@ -181,6 +182,7 @@ function CompleteForm({ contract, onSaved }: { contract: IncompleteContract; onS
       setError("ยังไม่ได้กรอกข้อมูล");
       return;
     }
+    if (!(await confirmIdCard(form.idCard))) return;
     setSaving(true);
     try {
       await apiFetch(`/contract-imports/incomplete/${contract.id}`, { method: "PATCH", body: JSON.stringify(body) });

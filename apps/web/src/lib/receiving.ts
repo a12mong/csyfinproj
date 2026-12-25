@@ -264,9 +264,9 @@ export const amountText = (n: number | null | undefined) =>
 
 export function addToDate(iso: string, add: { days?: number; months?: number }): string {
   const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
-  const target = new Date(y, m - 1 + (add.months ?? 0), 1);
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  target.setDate(add.months ? Math.min(d, lastDay) : d + (add.days ?? 0));
+  const target = new Date(Date.UTC(y, m - 1 + (add.months ?? 0), 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(add.months ? Math.min(d, lastDay) : d + (add.days ?? 0));
   return todayLocalISO(target);
 }
 

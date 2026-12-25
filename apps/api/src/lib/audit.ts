@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { loginIdentifier } from "../modules/auth/auth.schemas.js";
+import { SETTING_KEYS, isSettingKey } from "../modules/settings/settings.service.js";
 import { prisma } from "./prisma.js";
 
 // ─── PDPA masking helpers ─────────────────────────────────────────────────────
@@ -75,7 +76,7 @@ const ENTITY_LABELS: Record<string, string> = {
   finance: "การเงิน",
   notifications: "การแจ้งเตือน",
   users: "ผู้ใช้งาน",
-  roles: "role และสิทธิ์",
+  roles: "บทบาท",
   settings: "การตั้งค่า",
   webhooks: "LINE webhook",
 };
@@ -87,19 +88,127 @@ const ACTION_LABELS: Record<string, string> = {
   DELETE: "ลบ",
 };
 
-const AUTH_ACTIONS: Record<string, string> = {
-  login: "เข้าสู่ระบบ",
-  logout: "ออกจากระบบ",
-  "change-password": "เปลี่ยนรหัสผ่าน",
+/** What each route with its own meaning does, `:id` standing for any record id. */
+const ROUTE_ACTIONS: Record<string, string> = {
+  "POST auth/login": "เข้าสู่ระบบ",
+  "POST auth/logout": "ออกจากระบบ",
+  "POST auth/change-password": "เปลี่ยนรหัสผ่าน",
+  "POST auth/register": "สร้างผู้ใช้งาน",
+  "PUT users/:id/permissions": "กำหนดสิทธิ์เฉพาะผู้ใช้",
+  "PATCH users/:id/reset-password": "ตั้งรหัสผ่านใหม่ให้ผู้ใช้",
+  "PATCH users/:id/reactivate": "เปิดใช้งานผู้ใช้อีกครั้ง",
+  // The account is switched off, not deleted
+  "DELETE users/:id": "ปิดใช้งานผู้ใช้",
+  "PUT roles/:id/permissions": "กำหนดสิทธิ์ของบทบาท",
+  "POST customers/:id/line-link-code": "ออกรหัสเชื่อม LINE ใหม่",
+  "POST customers/:id/link-line": "เชื่อม LINE",
+  "POST customers/:id/unlink-line": "ยกเลิกการเชื่อม LINE",
+  "POST customers/:id/anonymize": "ปกปิดข้อมูลลูกค้า",
+  "POST customers/:id/documents": "เพิ่มเอกสารลูกค้า",
+  "PUT contracts/:id/schedule": "แก้ตารางค่างวด",
+  "POST contracts/:id/generate-installments": "สร้างตารางค่างวด",
+  "POST contract-imports": "นำเข้าสัญญาจาก Excel",
+  "POST contract-imports/preview": "ตรวจไฟล์สัญญาก่อนนำเข้า",
+  "PATCH contract-imports/incomplete/:id": "เติมข้อมูลสัญญานำเข้า",
+  "PUT late-fees/default": "ตั้งค่าปรับเริ่มต้น",
+  "POST late-fees/apply-default": "ใช้ค่าปรับเริ่มต้นกับสัญญาที่ยังไม่ได้ตั้ง",
+  "PUT late-fees/contracts/:id": "ตั้งค่าปรับของสัญญา",
+  "POST late-fees/contracts/:id/waive": "ยกเว้นค่าปรับ",
+  "POST payments": "บันทึกการรับชำระ",
+  "POST finance/reminders/bulk": "ส่งแจ้งเตือนค่างวดหลายราย",
+  "POST finance/reminders/:id": "ส่งแจ้งเตือนค่างวด",
+  "POST notifications/send-reminders": "ส่งแจ้งเตือนค่างวดที่ใกล้ครบกำหนด",
+  "POST notifications/send-greeting": "ส่งข้อความทักทายทาง LINE",
 };
 
-/** What was done, where the method alone does not tell. */
-function specialAction(segments: string[], body: unknown): string | null {
-  if (segments[0] === "payments" && segments[2] === "verify") {
-    const { verified } = (body ?? {}) as { verified?: unknown };
-    if (typeof verified === "boolean") return verified ? "อนุมัติการรับชำระ" : "ปฏิเสธการรับชำระ";
+/** A record closed, cancelled or received is saved by the same route as any other edit. */
+const STATUS_ACTIONS: Record<string, string> = {
+  "sales cancelled": "ยกเลิกรายการขาย",
+  "sales completed": "ปิดรายการขาย",
+  "contracts cancelled": "ยกเลิกสัญญา",
+  "contracts completed": "ปิดสัญญา",
+  "contracts defaulted": "ตั้งสัญญาเป็นผิดนัดชำระ",
+  "contracts active": "เปิดสัญญากลับเป็นกำลังผ่อน",
+  "delivery-notes verified": "ตรวจรับเข้าสต็อก",
+  "delivery-notes cancelled": "ยกเลิกใบรับสินค้า",
+};
+
+const PLAIN_ACTIONS: Record<string, string> = { POST: "สร้าง", PATCH: "แก้ไข", PUT: "แก้ไข", DELETE: "ลบ" };
+
+const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
+
+type Fields = Record<string, unknown>;
+const fieldsOf = (value: unknown): Fields => (value && typeof value === "object" ? (value as Fields) : {});
+const textOf = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 100) : "");
+
+export interface AuditCall {
+  method: string;
+  /** Path under /api/v1, split at the slashes */
+  segments: string[];
+  body?: unknown;
+  statusCode: number;
+  /** `data` of a successful answer */
+  data?: unknown;
+}
+
+function actionText({ method, segments, body }: AuditCall): string {
+  const entity = segments[0] ?? "unknown";
+  const label = ENTITY_LABELS[entity] ?? entity;
+  const route = segments.map((s) => (RECORD_ID.test(s) ? ":id" : s)).join("/");
+  const sent = fieldsOf(body);
+
+  if (route === "payments/:id/verify" && typeof sent.verified === "boolean") {
+    return sent.verified ? "อนุมัติการรับชำระ" : "ปฏิเสธการรับชำระ";
   }
-  return segments[0] === "auth" ? (AUTH_ACTIONS[segments[1] ?? ""] ?? null) : null;
+  if (route === "addons/:id" && method === "PATCH") {
+    const { stock_delta: delta, stock_qty: counted, expected_stock_qty: before } = sent;
+    if (typeof delta === "number") return `ปรับสต็อก ${delta > 0 ? "+" : ""}${delta}`;
+    if (typeof counted === "number") return `ตั้งสต็อกเป็น ${counted}${typeof before === "number" ? ` (เดิม ${before})` : ""}`;
+  }
+  const special =
+    (method === "PATCH" && route === `${entity}/:id` && STATUS_ACTIONS[`${entity} ${textOf(sent.status)}`]) ||
+    ROUTE_ACTIONS[`${method} ${route}`];
+  if (special) return special;
+  if (entity === "settings" && isSettingKey(segments[1] ?? "")) return `${PLAIN_ACTIONS[method]}${label}`;
+
+  const plain = route === entity || route === `${entity}/:id`;
+  if (plain && ENTITY_LABELS[entity] && PLAIN_ACTIONS[method]) return `${PLAIN_ACTIONS[method]}${label}`;
+  const rest = segments.slice(1).filter((s) => !RECORD_ID.test(s)).join("/");
+  return `${ACTION_LABELS[method] ?? method} ${label}${rest ? ` (${rest})` : ""}`;
+}
+
+/** Document numbers and names that staff know the record by; only the fields named here. */
+function referenceFrom(entity: string, source: Fields): string {
+  const contract = fieldsOf(source.contract);
+  const invoice = fieldsOf(Array.isArray(source.taxInvoices) ? source.taxInvoices[0] : undefined);
+  const parts = [
+    textOf(source.contractNumber ?? source.contract_number ?? contract.contractNumber),
+    textOf(source.noteNumber ?? source.note_number),
+    textOf(source.invoiceNumber ?? invoice.invoiceNumber),
+  ];
+  if (entity === "addons") parts.push([textOf(source.sku), textOf(source.name)].filter(Boolean).join(" "));
+  if (entity === "roles" || entity === "users") parts.push(textOf(source.name));
+  if (entity === "motorcycles" || entity === "sales") {
+    const bike = entity === "sales" ? fieldsOf(source.motorcycle) : source;
+    const { brand, model, chassisNumber, chassis_number } = bike;
+    parts.push([brand, model, chassisNumber ?? chassis_number].map(textOf).filter(Boolean).join(" "));
+  }
+  return [...new Set(parts.filter(Boolean))].join(" · ");
+}
+
+function referenceText({ segments, body, data }: AuditCall): string {
+  const [entity = "unknown", second = ""] = segments;
+  // The log outlives the erasure of a customer: never who it was
+  if (entity === "customers" || entity === "auth" || segments[2] === "verify") return "";
+  if (entity === "settings") return isSettingKey(second) ? SETTING_KEYS[second].label : "";
+  return referenceFrom(entity, fieldsOf(data)) || referenceFrom(entity, fieldsOf(body));
+}
+
+/** One Thai line: what was done, to which record, and whether it failed. */
+export function describeAudit(call: AuditCall): string {
+  const reference = referenceText(call);
+  const failed = call.statusCode >= 400 ? " — ไม่สำเร็จ" : "";
+  return `${actionText(call)}${reference && ` · ${reference}`}`.slice(0, 500 - failed.length) + failed;
 }
 
 /** Who did it. A sign-in that failed has no user, only what was typed. */
@@ -131,12 +240,20 @@ export function auditTap(req: Request, res: Response, next: NextFunction): void 
     return;
   }
 
+  // The customer page asks for the link code that works now each time it opens
+  if (/^\/customers\/[^/]+\/line-link-code$/.test(req.path) && fieldsOf(req.body).renew !== true) {
+    next();
+    return;
+  }
+
   const startedPath = req.path;
-  // A new record's id is only in the answer
+  // Numbers and names for the summary, and a new record's id, are only in the answer
+  let answer: unknown;
   let createdId: string | null = null;
   const originalJson = res.json.bind(res);
   res.json = ((body: unknown) => {
-    const id = (body as { data?: { id?: unknown } | null } | null | undefined)?.data?.id;
+    if (res.statusCode < 300) answer = fieldsOf(body).data;
+    const { id } = fieldsOf(answer);
     if (res.statusCode === 201 && typeof id === "string") createdId = id.slice(0, 64);
     return originalJson(body);
   }) as Response["json"];
@@ -146,17 +263,16 @@ export function auditTap(req: Request, res: Response, next: NextFunction): void 
       const segments = startedPath.split("/").filter(Boolean);
       const entityKey = segments[0] ?? "unknown";
       // Pull a plausible entity id out of the path (uuid segment)
-      const pathId = segments.find((s) => /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(s)) ?? null;
+      const pathId = segments.find((s) => RECORD_ID.test(s)) ?? null;
       const entityId = pathId ?? createdId;
 
-      const entityLabel = ENTITY_LABELS[entityKey] ?? entityKey;
-      const actionLabel = ACTION_LABELS[req.method] ?? req.method;
-      const rest = segments.slice(1).filter((s) => s !== pathId).join("/");
-      const suffix = rest ? ` (${rest})` : "";
-      const ok = res.statusCode < 400;
-      const what =
-        specialAction(segments, req.body) ?? `${actionLabel}${entityLabel ? " " + entityLabel : ""}${suffix}`;
-      const summary = `${what}${ok ? "" : " — ไม่สำเร็จ"}`;
+      const summary = describeAudit({
+        method: req.method,
+        segments,
+        body: req.body,
+        statusCode: res.statusCode,
+        data: answer,
+      });
 
       const body =
         req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)
@@ -171,7 +287,7 @@ export function auditTap(req: Request, res: Response, next: NextFunction): void 
             action: req.method.toLowerCase(),
             entity: entityKey.slice(0, 60),
             entityId,
-            summary: summary.slice(0, 500),
+            summary,
             changes: body as never,
             ipAddress:
               (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim() ??

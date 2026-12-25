@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -10,6 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import FormModal from "@/components/FormModal";
 import EditScheduleForm from "@/components/EditScheduleForm";
 import StatusBadge from "@/components/StatusBadge";
+import { paymentNoteParts } from "@/lib/paymentNotes";
 import { PAYMENT_STATE_LABELS, paymentState, type PaymentState } from "@/lib/paymentStatus";
 import LateFeeCard from "./LateFeeCard";
 import { formatPrice, formatDate, TH, interestRateLabel, installmentLabel, isAdvancePartial, sumMoney, todayLocalISO, toNum, round2, outstanding } from "@/lib/format";
@@ -98,9 +99,13 @@ function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
 
 // ─── Update Status Modal ───────────────────────────────────────────────────────
 
+const MIN_CANCEL_REASON = 3;
+
 function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; onUpdated: () => Promise<void> }) {
   const [status, setStatus] = useState<ContractStatus>(contract.status);
   const [notes, setNotes] = useState(contract.notes ?? "");
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelReasonError, setCancelReasonError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [lateFees, setLateFees] = useState<number | null>(null);
   const { user } = useAuth();
@@ -121,6 +126,7 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
   );
 
   const changesStatus = status !== contract.status;
+  const cancelling = changesStatus && status === "cancelled";
   const notesChanged = notes.trim() !== (contract.notes ?? "").trim();
   // The API refuses it too
   const adminMustCancel = approvedAmount > 0 && user?.role !== "admin" && contract.status !== "cancelled";
@@ -159,6 +165,11 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
   }
 
   async function handleSave() {
+    const reason = cancelReason.trim();
+    if (cancelling && reason.length < MIN_CANCEL_REASON) {
+      setCancelReasonError("กรุณาระบุเหตุผลที่ยกเลิกสัญญา");
+      return;
+    }
     if (changesStatus && !(await confirm(question()))) return;
 
     setSaving(true);
@@ -167,7 +178,10 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
         method: "PATCH",
         body: JSON.stringify({
           ...(changesStatus && { status }),
-          ...(notesChanged && { notes: notes.trim() }),
+          // Same marker as on a cancelled sale
+          ...(cancelling
+            ? { notes: [notes.trim(), `[ยกเลิก] ${reason}`].filter(Boolean).join("\n") }
+            : notesChanged && { notes: notes.trim() }),
         }),
       });
       if (res.pending_payments) {
@@ -213,6 +227,27 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
           </ul>
         </div>
       )}
+      {cancelling && (
+        <div>
+          <label htmlFor="contract-cancel-reason" className="block text-sm font-medium text-gray-700 mb-1">
+            เหตุผลที่ยกเลิก <span className="text-red-500">*</span>
+          </label>
+          <textarea
+            id="contract-cancel-reason"
+            rows={2}
+            maxLength={500}
+            value={cancelReason}
+            onChange={(e) => {
+              setCancelReason(e.target.value);
+              setCancelReasonError(null);
+            }}
+            aria-invalid={cancelReasonError !== null}
+            placeholder="เช่น ลูกค้าเปลี่ยนใจ, ทำสัญญาผิดคัน"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 resize-none"
+          />
+          {cancelReasonError && <p role="alert" className="mt-1 text-xs text-red-600">{cancelReasonError}</p>}
+        </div>
+      )}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">หมายเหตุ</label>
         <textarea
@@ -243,6 +278,7 @@ export default function ContractDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showActions, setShowActions] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const [editingSchedule, setEditingSchedule] = useState(false);
   const { hasAction, hasPermission } = useAuth();
   const canEdit = hasPermission("contracts", "canEdit");
@@ -273,6 +309,11 @@ export default function ContractDetailPage() {
   useEffect(() => {
     fetchContract();
   }, [fetchContract]);
+
+  // The button is at the top of the page, the form it opens may be below the screen
+  useEffect(() => {
+    if (showActions) actionsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [showActions]);
 
   // From the latest figures: someone else may have edited since this page was opened
   async function openScheduleEdit() {
@@ -341,7 +382,7 @@ export default function ContractDetailPage() {
 
   return (
     <DashboardLayout>
-      <div className="px-8 py-6 max-w-5xl">
+      <div className="px-8 py-6 max-w-7xl">
         {/* Breadcrumb */}
         <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
           <Link href="/contracts" className="hover:text-gray-700 transition-colors">สัญญาเช่าซื้อ</Link>
@@ -492,7 +533,7 @@ export default function ContractDetailPage() {
                       <tr className="border-b border-gray-100 bg-gray-50">
                         <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่</th>
                         <th className="text-left px-5 py-3 font-medium text-gray-500">รถจักรยานยนต์</th>
-                        <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดจัดไฟแนนซ์</th>
+                        <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดผ่อนกับร้าน</th>
                         <th className="px-5 py-3" />
                       </tr>
                     </thead>
@@ -525,242 +566,6 @@ export default function ContractDetailPage() {
                 </div>
               </div>
             )}
-
-            {/* Installment Schedule */}
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-gray-900">
-                  ตารางผ่อนชำระ
-                </h2>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-gray-500">
-                    ชำระแล้ว {paidInstallments} / {contract.installments.length} งวด
-                    {waitingInstallments > 0 && ` · รออนุมัติ ${waitingInstallments} งวด`}
-                  </span>
-                  {hasAction("contracts", "edit_schedule") &&
-                    (contract.scheduleLockReason ? (
-                      <span className="text-xs text-gray-400">แก้ตารางไม่ได้: {contract.scheduleLockReason}</span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={openScheduleEdit}
-                        className="px-3 py-1.5 text-xs font-medium text-primary-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-                      >
-                        แก้ตารางค่างวด
-                      </button>
-                    ))}
-                </div>
-              </div>
-              {contract.installments.length === 0 ? (
-                <div className="px-5 py-8 text-center text-sm text-gray-400">
-                  ยังไม่มีการสร้างงวดผ่อนชำระ
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-gray-100 bg-gray-50">
-                        <th className="text-center px-4 py-3 font-medium text-gray-500">#</th>
-                        <th className="text-left px-4 py-3 font-medium text-gray-500">กำหนดชำระ</th>
-                        {hasAmortizationData && (
-                          <>
-                            <th className="text-right px-4 py-3 font-medium text-gray-500">เงินต้น</th>
-                            <th className="text-right px-4 py-3 font-medium text-gray-500">ดอกเบี้ย</th>
-                          </>
-                        )}
-                        <th className="text-right px-4 py-3 font-medium text-gray-500">ยอดที่ต้องชำระ</th>
-                        {hasAmortizationData && (
-                          <th className="text-right px-4 py-3 font-medium text-gray-500">
-                            {isFlat ? "คงเหลือ" : "เงินต้นคงเหลือ"}
-                          </th>
-                        )}
-                        <th className="text-right px-4 py-3 font-medium text-gray-500">ชำระแล้ว</th>
-                        <th className="text-left px-4 py-3 font-medium text-gray-500">การชำระเงินและใบกำกับ</th>
-                        <th className="text-center px-4 py-3 font-medium text-gray-500">สถานะ</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {isFlat && downPayment > 0 && (
-                        <tr className="border-b border-gray-50">
-                          <td className="px-4 py-3 text-center text-gray-500">ดาวน์</td>
-                          <td className="px-4 py-3 text-gray-600">{formatDate(contract.startDate)}</td>
-                          <td className="px-4 py-3 text-right text-gray-500">—</td>
-                          <td className="px-4 py-3 text-right text-gray-500">—</td>
-                          <td className="px-4 py-3 text-right text-gray-900">{formatPrice(downPayment)}</td>
-                          <td className="px-4 py-3 text-right text-gray-500">{formatPrice(totalAmount)}</td>
-                          <td colSpan={3} className="px-4 py-3 text-xs text-gray-400">
-                            ดูการรับเงินดาวน์ที่รายการขาย
-                          </td>
-                        </tr>
-                      )}
-                      {installments.map((inst) => {
-                        const linkedPayments = inst.payments ?? [];
-                        const badge = installmentBadge(inst, contract.status);
-                        return (
-                          <tr key={inst.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                            <td className="px-4 py-3 text-center text-gray-500">{inst.installmentNumber}</td>
-                            <td className="px-4 py-3 text-gray-600">{formatDate(inst.dueDate)}</td>
-                            {hasAmortizationData && (
-                              <>
-                                <td className="px-4 py-3 text-right text-gray-700">
-                                  {inst.principalPortion != null
-                                    ? formatPrice(Number(inst.principalPortion))
-                                    : "—"}
-                                </td>
-                                <td className="px-4 py-3 text-right text-gray-500">
-                                  {inst.interestPortion != null && Number(inst.interestPortion) > 0
-                                    ? formatPrice(Number(inst.interestPortion))
-                                    : "—"}
-                                </td>
-                              </>
-                            )}
-                            <td className="px-4 py-3 text-right text-gray-900">{formatPrice(Number(inst.amountDue))}</td>
-                            {hasAmortizationData && (
-                              <td className="px-4 py-3 text-right text-gray-500">
-                                {inst.remainingBalance != null
-                                  ? formatPrice(Number(inst.remainingBalance))
-                                  : "—"}
-                              </td>
-                            )}
-                            <td className="px-4 py-3 text-right text-gray-600">
-                              {Number(inst.amountPaid) > 0 ? (
-                                <div>
-                                  <p className="font-semibold text-gray-900">{formatPrice(Number(inst.amountPaid))}</p>
-                                  {inst.status === "partially_paid" && (
-                                    <p
-                                      className={`text-[10px] font-medium ${
-                                        isAdvancePartial(inst.status, inst.dueDate)
-                                          ? "text-sky-600"
-                                          : "text-orange-600"
-                                      }`}
-                                    >
-                                      (คงเหลือ {formatPrice(outstanding(inst.amountDue, inst.amountPaid))})
-                                    </p>
-                                  )}
-                                </div>
-                              ) : (
-                                "—"
-                              )}
-                            </td>
-                            
-                            {/* Payments & Invoices checklist */}
-                            <td className="px-4 py-3 text-xs text-gray-600">
-                              {linkedPayments.length > 0 ? (
-                                <div className="space-y-1.5 max-w-[280px]">
-                                  {linkedPayments.map((p) => (
-                                    <div key={p.id} className="border-b border-dashed border-gray-100 pb-1 last:border-0 last:pb-0">
-                                      <div className="flex justify-between font-medium text-gray-800">
-                                        <span>{formatPrice(p.amount)}{p.isLateFee && " (ค่าปรับ)"}</span>
-                                        <span className="text-[10px] uppercase text-gray-400">{TH.paymentChannel[p.paymentChannel] ?? p.paymentChannel}</span>
-                                      </div>
-                                      <div className="flex justify-between text-[10px] text-gray-400">
-                                        <span>{formatDate(p.paymentDate)}</span>
-                                        <span className={`${PAYMENT_STATE_TEXT[paymentState(p)]} font-semibold`}>
-                                          {PAYMENT_STATE_LABELS[paymentState(p)]}
-                                        </span>
-                                      </div>
-                                      {/* Tax Invoices linked to this payment */}
-                                      {p.taxInvoices?.map((inv) => (
-                                        <div key={inv.id} className="flex justify-between items-center bg-gray-50 rounded px-1.5 py-0.5 mt-1 text-[10px]">
-                                          <span className="font-mono text-gray-600">📄 {inv.invoiceNumber}</span>
-                                          <a
-                                            href={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1"}/payments/invoices/${inv.id}/print`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="text-primary-600 hover:text-primary-700 font-semibold"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                            }}
-                                          >
-                                            พิมพ์
-                                          </a>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="text-gray-400 font-light">—</span>
-                              )}
-                            </td>
-
-                            <td className="px-4 py-3 text-center">
-                              <div className="flex flex-col items-center">
-                                <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${badge.className}`}
-                                >
-                                  {badge.label}
-                                </span>
-                                {inst.status === "partially_paid" && (
-                                  <span
-                                    className={`text-[10px] mt-1 font-semibold ${
-                                      isAdvancePartial(inst.status, inst.dueDate)
-                                        ? "text-sky-600"
-                                        : "text-orange-600"
-                                    }`}
-                                  >
-                                    คงเหลือ: {formatPrice(outstanding(inst.amountDue, inst.amountPaid))}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            <LateFeeCard contract={contract} onChanged={refreshContract} />
-
-            {/* Payment History */}
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-100">
-                <h2 className="text-sm font-semibold text-gray-900">
-                  ประวัติการชำระเงิน ({contract.payments.length})
-                </h2>
-              </div>
-              {contract.payments.length === 0 ? (
-                <div className="px-5 py-8 text-center text-sm text-gray-400">
-                  ยังไม่มีการบันทึกการชำระเงิน
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-gray-100 bg-gray-50">
-                        <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่</th>
-                        <th className="text-right px-5 py-3 font-medium text-gray-500">จำนวนเงิน</th>
-                        <th className="text-left px-5 py-3 font-medium text-gray-500">ช่องทาง</th>
-                        <th className="text-center px-5 py-3 font-medium text-gray-500">การอนุมัติ</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {contract.payments.map((payment) => (
-                        <tr key={payment.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                          <td className="px-5 py-3 text-gray-600">
-                            {formatDate(payment.paymentDate)}
-                            {payment.notes && <p className="text-xs text-gray-400">{payment.notes}</p>}
-                          </td>
-                          <td className="px-5 py-3 text-right font-medium text-gray-900">
-                            {formatPrice(payment.amount)}
-                            {payment.isLateFee && <span className="block text-xs font-normal text-gray-500">ค่าปรับ</span>}
-                          </td>
-                          <td className="px-5 py-3 text-gray-600">
-                            {TH.paymentChannel[payment.paymentChannel] ?? payment.paymentChannel.replace("_", " ")}
-                          </td>
-                          <td className="px-5 py-3 text-center">
-                            <StatusBadge status={paymentState(payment)} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
           </div>
 
           {/* Right — sidebar */}
@@ -809,9 +614,256 @@ export default function ContractDetailPage() {
 
             {/* Actions */}
             {showActions && canEdit && (
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4">
+              <div ref={actionsRef} className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4">
                 <h2 className="text-sm font-semibold text-gray-900 mb-3">อัปเดตสัญญา</h2>
                 <UpdateStatusPanel key={contract.updatedAt} contract={contract} onUpdated={refreshContract} />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Full width: the schedule has nine columns */}
+        <div className="space-y-6 mt-6">
+          {/* Installment Schedule */}
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-gray-900">
+                ตารางผ่อนชำระ
+              </h2>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-gray-500">
+                  ชำระแล้ว {paidInstallments} / {contract.installments.length} งวด
+                  {waitingInstallments > 0 && ` · รออนุมัติ ${waitingInstallments} งวด`}
+                </span>
+                {hasAction("contracts", "edit_schedule") &&
+                  (contract.scheduleLockReason ? (
+                    <span className="text-xs text-gray-400">แก้ตารางไม่ได้: {contract.scheduleLockReason}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={openScheduleEdit}
+                      className="px-3 py-1.5 text-xs font-medium text-primary-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                    >
+                      แก้ตารางค่างวด
+                    </button>
+                  ))}
+              </div>
+            </div>
+            {contract.installments.length === 0 ? (
+              <div className="px-5 py-8 text-center text-sm text-gray-400">
+                ยังไม่มีการสร้างงวดผ่อนชำระ
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-100 bg-gray-50">
+                      <th className="text-center px-2.5 2xl:px-4 py-3 font-medium text-gray-500">#</th>
+                      <th className="text-left px-2.5 2xl:px-4 py-3 font-medium text-gray-500">กำหนดชำระ</th>
+                      {hasAmortizationData && (
+                        <>
+                          <th className="text-right px-2.5 2xl:px-4 py-3 font-medium text-gray-500">เงินต้น</th>
+                          <th className="text-right px-2.5 2xl:px-4 py-3 font-medium text-gray-500">ดอกเบี้ย</th>
+                        </>
+                      )}
+                      <th className="text-right px-2.5 2xl:px-4 py-3 font-medium text-gray-500">ยอดที่ต้องชำระ</th>
+                      {hasAmortizationData && (
+                        <th className="text-right px-2.5 2xl:px-4 py-3 font-medium text-gray-500">
+                          {isFlat ? "คงเหลือ" : "เงินต้นคงเหลือ"}
+                        </th>
+                      )}
+                      <th className="text-right px-2.5 2xl:px-4 py-3 font-medium text-gray-500">ชำระแล้ว</th>
+                      <th className="text-left px-2.5 2xl:px-4 py-3 font-medium text-gray-500">การชำระเงินและใบกำกับ</th>
+                      <th className="text-center px-2.5 2xl:px-4 py-3 font-medium text-gray-500">สถานะ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {isFlat && downPayment > 0 && (
+                      <tr className="border-b border-gray-50">
+                        <td className="px-2.5 2xl:px-4 py-3 text-center text-gray-500">ดาวน์</td>
+                        <td className="px-2.5 2xl:px-4 py-3 text-gray-600">{formatDate(contract.startDate)}</td>
+                        <td className="px-2.5 2xl:px-4 py-3 text-right text-gray-500">—</td>
+                        <td className="px-2.5 2xl:px-4 py-3 text-right text-gray-500">—</td>
+                        <td className="px-2.5 2xl:px-4 py-3 text-right text-gray-900">{formatPrice(downPayment)}</td>
+                        <td className="px-2.5 2xl:px-4 py-3 text-right text-gray-500">{formatPrice(totalAmount)}</td>
+                        <td colSpan={3} className="px-2.5 2xl:px-4 py-3 text-xs text-gray-400">
+                          ดูการรับเงินดาวน์ที่รายการขาย
+                        </td>
+                      </tr>
+                    )}
+                    {installments.map((inst) => {
+                      const linkedPayments = inst.payments ?? [];
+                      const badge = installmentBadge(inst, contract.status);
+                      return (
+                        <tr key={inst.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                          <td className="px-2.5 2xl:px-4 py-3 text-center text-gray-500">{inst.installmentNumber}</td>
+                          <td className="px-2.5 2xl:px-4 py-3 text-gray-600">{formatDate(inst.dueDate)}</td>
+                          {hasAmortizationData && (
+                            <>
+                              <td className="px-2.5 2xl:px-4 py-3 text-right text-gray-700">
+                                {inst.principalPortion != null
+                                  ? formatPrice(Number(inst.principalPortion))
+                                  : "—"}
+                              </td>
+                              <td className="px-2.5 2xl:px-4 py-3 text-right text-gray-500">
+                                {inst.interestPortion != null && Number(inst.interestPortion) > 0
+                                  ? formatPrice(Number(inst.interestPortion))
+                                  : "—"}
+                              </td>
+                            </>
+                          )}
+                          <td className="px-2.5 2xl:px-4 py-3 text-right text-gray-900">{formatPrice(Number(inst.amountDue))}</td>
+                          {hasAmortizationData && (
+                            <td className="px-2.5 2xl:px-4 py-3 text-right text-gray-500">
+                              {inst.remainingBalance != null
+                                ? formatPrice(Number(inst.remainingBalance))
+                                : "—"}
+                            </td>
+                          )}
+                          <td className="px-2.5 2xl:px-4 py-3 text-right text-gray-600">
+                            {Number(inst.amountPaid) > 0 ? (
+                              <div>
+                                <p className="font-semibold text-gray-900">{formatPrice(Number(inst.amountPaid))}</p>
+                                {inst.status === "partially_paid" && (
+                                  <p
+                                    className={`text-[10px] font-medium ${
+                                      isAdvancePartial(inst.status, inst.dueDate)
+                                        ? "text-sky-600"
+                                        : "text-orange-600"
+                                    }`}
+                                  >
+                                    (คงเหลือ {formatPrice(outstanding(inst.amountDue, inst.amountPaid))})
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                          
+                          {/* Payments & Invoices checklist */}
+                          <td className="px-2.5 2xl:px-4 py-3 text-xs text-gray-600">
+                            {linkedPayments.length > 0 ? (
+                              <div className="space-y-1.5 min-w-[220px] max-w-[280px] whitespace-normal">
+                                {linkedPayments.map((p) => (
+                                  <div key={p.id} className="border-b border-dashed border-gray-100 pb-1 last:border-0 last:pb-0">
+                                    <div className="flex justify-between font-medium text-gray-800">
+                                      <span>{formatPrice(p.amount)}{p.isLateFee && " (ค่าปรับ)"}</span>
+                                      <span className="text-[10px] uppercase text-gray-400">{TH.paymentChannel[p.paymentChannel] ?? p.paymentChannel}</span>
+                                    </div>
+                                    <div className="flex justify-between text-[10px] text-gray-400">
+                                      <span>{formatDate(p.paymentDate)}</span>
+                                      <span className={`${PAYMENT_STATE_TEXT[paymentState(p)]} font-semibold`}>
+                                        {PAYMENT_STATE_LABELS[paymentState(p)]}
+                                      </span>
+                                    </div>
+                                    {/* Tax Invoices linked to this payment */}
+                                    {p.taxInvoices?.map((inv) => (
+                                      <div key={inv.id} className="flex justify-between items-center bg-gray-50 rounded px-1.5 py-0.5 mt-1 text-[10px]">
+                                        <span className="font-mono text-gray-600">📄 {inv.invoiceNumber}</span>
+                                        <a
+                                          href={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1"}/payments/invoices/${inv.id}/print`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-primary-600 hover:text-primary-700 font-semibold"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                          }}
+                                        >
+                                          พิมพ์
+                                        </a>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-gray-400 font-light">—</span>
+                            )}
+                          </td>
+
+                          <td className="px-2.5 2xl:px-4 py-3 text-center">
+                            <div className="flex flex-col items-center">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${badge.className}`}
+                              >
+                                {badge.label}
+                              </span>
+                              {inst.status === "partially_paid" && (
+                                <span
+                                  className={`text-[10px] mt-1 font-semibold ${
+                                    isAdvancePartial(inst.status, inst.dueDate)
+                                      ? "text-sky-600"
+                                      : "text-orange-600"
+                                  }`}
+                                >
+                                  คงเหลือ: {formatPrice(outstanding(inst.amountDue, inst.amountPaid))}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <LateFeeCard contract={contract} onChanged={refreshContract} />
+
+          {/* Payment History */}
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100">
+              <h2 className="text-sm font-semibold text-gray-900">
+                ประวัติการชำระเงิน ({contract.payments.length})
+              </h2>
+            </div>
+            {contract.payments.length === 0 ? (
+              <div className="px-5 py-8 text-center text-sm text-gray-400">
+                ยังไม่มีการบันทึกการชำระเงิน
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-100 bg-gray-50">
+                      <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่</th>
+                      <th className="text-right px-5 py-3 font-medium text-gray-500">จำนวนเงิน</th>
+                      <th className="text-left px-5 py-3 font-medium text-gray-500">ช่องทาง</th>
+                      <th className="text-center px-5 py-3 font-medium text-gray-500">การอนุมัติ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {contract.payments.map((payment) => {
+                      const { note, reason } = paymentNoteParts(payment.notes);
+                      return (
+                        <tr key={payment.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                          <td className="px-5 py-3 text-gray-600">
+                            {formatDate(payment.paymentDate)}
+                            {(note || reason) && (
+                              <div className="text-xs text-gray-500 whitespace-normal min-w-[12rem]">
+                                {note && <p className="whitespace-pre-line">{note}</p>}
+                                {reason && <p>เหตุผลที่ปฏิเสธ: {reason}</p>}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-5 py-3 text-right font-medium text-gray-900">
+                            {formatPrice(payment.amount)}
+                            {payment.isLateFee && <span className="block text-xs font-normal text-gray-500">ค่าปรับ</span>}
+                          </td>
+                          <td className="px-5 py-3 text-gray-600">
+                            {TH.paymentChannel[payment.paymentChannel] ?? payment.paymentChannel.replace("_", " ")}
+                          </td>
+                          <td className="px-5 py-3 text-center">
+                            <StatusBadge status={paymentState(payment)} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

@@ -33,6 +33,9 @@ export function formatPrice(n: number | string | null | undefined): string {
   }).format(amount);
 }
 
+/** The shop's time zone: a device set to another one must still show Thai days and times. */
+const TIME_ZONE = "Asia/Bangkok";
+
 /** 20 ก.ค. 2569 (แบบย่อ) */
 export function formatDate(d: string | Date | null | undefined): string {
   if (!d) return "—";
@@ -40,6 +43,7 @@ export function formatDate(d: string | Date | null | undefined): string {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: TIME_ZONE,
   });
 }
 
@@ -50,6 +54,7 @@ export function formatDateFull(d: string | Date | null | undefined): string {
     year: "numeric",
     month: "long",
     day: "numeric",
+    timeZone: TIME_ZONE,
   });
 }
 
@@ -59,6 +64,7 @@ export function formatDateTime(d: string | Date | null | undefined): string {
   return new Date(d).toLocaleString(locale(), {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: TIME_ZONE,
   });
 }
 
@@ -191,15 +197,18 @@ export function sumMoney<T>(items: readonly T[], pick: (item: T) => unknown): nu
 }
 
 /**
- * Today's date as YYYY-MM-DD in the browser's local time zone.
+ * Today's date in Thailand as YYYY-MM-DD, whatever the device's time zone.
  * `new Date().toISOString().slice(0, 10)` uses UTC, which is still "yesterday"
  * before 07:00 in Thailand (UTC+7).
  */
 export function todayLocalISO(d: Date = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  // en-CA writes YYYY-MM-DD
+  return new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: TIME_ZONE,
+  }).format(d);
 }
 
 /** Outstanding amount of an installment (amountDue − amountPaid), rounded to 2 decimals. */

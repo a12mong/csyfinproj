@@ -74,6 +74,7 @@ export default function CustomerDetailPage() {
   }
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [sales, setSales] = useState<Sale[]>([]);
+  const [salesLoading, setSalesLoading] = useState(true);
   const [salesError, setSalesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +119,7 @@ export default function CustomerDetailPage() {
   // Loaded apart: not everyone who may see customers may see sales
   useEffect(() => {
     if (!canViewSales) return;
+    setSalesLoading(true);
     apiFetch<PaginatedResponse<Sale>>(`/sales?customer_id=${params.id}&limit=50`)
       .then((res) => {
         setSales(res.data);
@@ -127,7 +129,8 @@ export default function CustomerDetailPage() {
         setSalesError(
           err instanceof ApiError && err.status === 403 ? "ไม่มีสิทธิ์ดูรายการขาย" : "โหลดประวัติการซื้อไม่สำเร็จ"
         )
-      );
+      )
+      .finally(() => setSalesLoading(false));
   }, [canViewSales, params.id]);
 
   useEffect(() => {
@@ -667,7 +670,7 @@ export default function CustomerDetailPage() {
         <div>
           <h2 className="text-base font-semibold text-gray-900 mb-3">
             ประวัติการซื้อ
-            {canViewSales && !salesError && (
+            {canViewSales && !salesLoading && !salesError && (
               <span className="ml-2 text-sm font-normal text-gray-400">
                 ({sales.length})
               </span>
@@ -677,6 +680,10 @@ export default function CustomerDetailPage() {
           {!canViewSales || salesError ? (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center text-sm text-gray-400">
               {salesError ?? "ไม่มีสิทธิ์ดูรายการขาย"}
+            </div>
+          ) : salesLoading ? (
+            <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center text-sm text-gray-400">
+              กำลังโหลด…
             </div>
           ) : sales.length === 0 ? (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center text-sm text-gray-400">
@@ -692,60 +699,62 @@ export default function CustomerDetailPage() {
             </div>
           ) : (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-100 bg-gray-50">
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      วันที่
-                    </th>
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      วิธีชำระ
-                    </th>
-                    <th className="text-right px-5 py-3 font-medium text-gray-500">
-                      ยอดรวม
-                    </th>
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      สถานะ
-                    </th>
-                    <th className="px-5 py-3" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {sales.map((sale) => (
-                    <tr
-                      key={sale.id}
-                      className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
-                    >
-                      <td className="px-5 py-3 text-gray-600">
-                        {formatDate(sale.saleDate)}
-                      </td>
-                      <td className="px-5 py-3 text-gray-600">
-                        {TH.paymentMethod[sale.paymentMethod] ?? sale.paymentMethod}
-                      </td>
-                      <td className="px-5 py-3 text-right font-medium text-gray-900">
-                        {formatPrice(sale.totalPrice)}
-                      </td>
-                      <td className="px-5 py-3">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                            SALE_STATUS_STYLES[sale.status] ?? "bg-gray-100 text-gray-500"
-                          }`}
-                        >
-                          {TH.saleStatus[sale.status] ?? sale.status}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <Link
-                          href={`/sales/${sale.id}`}
-                          className="text-primary-600 hover:text-primary-700 text-xs font-medium"
-                        >
-                          ดูรายละเอียด
-                        </Link>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-100 bg-gray-50">
+                      <th className="text-left px-5 py-3 font-medium text-gray-500">
+                        วันที่
+                      </th>
+                      <th className="text-left px-5 py-3 font-medium text-gray-500">
+                        วิธีชำระ
+                      </th>
+                      <th className="text-right px-5 py-3 font-medium text-gray-500">
+                        ยอดรวม
+                      </th>
+                      <th className="text-left px-5 py-3 font-medium text-gray-500">
+                        สถานะ
+                      </th>
+                      <th className="px-5 py-3" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {sales.map((sale) => (
+                      <tr
+                        key={sale.id}
+                        className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
+                      >
+                        <td className="px-5 py-3 text-gray-600">
+                          {formatDate(sale.saleDate)}
+                        </td>
+                        <td className="px-5 py-3 text-gray-600">
+                          {TH.paymentMethod[sale.paymentMethod] ?? sale.paymentMethod}
+                        </td>
+                        <td className="px-5 py-3 text-right font-medium text-gray-900">
+                          {formatPrice(sale.totalPrice)}
+                        </td>
+                        <td className="px-5 py-3">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                              SALE_STATUS_STYLES[sale.status] ?? "bg-gray-100 text-gray-500"
+                            }`}
+                          >
+                            {TH.saleStatus[sale.status] ?? sale.status}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          <Link
+                            href={`/sales/${sale.id}`}
+                            className="text-primary-600 hover:text-primary-700 text-xs font-medium"
+                          >
+                            ดูรายละเอียด
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>

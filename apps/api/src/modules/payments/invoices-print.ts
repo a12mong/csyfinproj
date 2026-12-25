@@ -2,6 +2,7 @@ import { maskIdCard } from "../../lib/audit.js";
 import { formatThaiDate, formatThaiDateTime } from "../../lib/dates.js";
 import { esc } from "../../lib/html.js";
 import { effectivePurpose } from "../../lib/sale-receivables.js";
+import { SHOP } from "../../lib/shop.js";
 
 function formatCurrency(val: number) {
   return new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2 }).format(val);
@@ -121,11 +122,11 @@ ${cancelled
       <table class="header-table">
         <tr>
           <td class="company-info">
-            <div style="font-weight: bold; font-size: 16px; color: #000;">ห้างหุ้นส่วนจำกัด ประเสริฐยนต์มหาราช (CSY)</div>
+            <div style="font-weight: bold; font-size: 16px; color: #000;">${esc(SHOP.name)}</div>
             <div style="font-size: 12px; color: #555; margin-top: 3px;">
-              เลขประจำตัวผู้เสียภาษี: 0103567890123<br/>
-              ที่อยู่: 123/45 ถนนมหาราช ตำบลในเมือง อำเภอเมือง จังหวัดนครศรีธรรมราช 80000<br/>
-              โทรศัพท์: 075-345678, 081-2345678
+              เลขประจำตัวผู้เสียภาษี: ${esc(SHOP.taxId)}<br/>
+              ที่อยู่: ${esc(SHOP.address)}<br/>
+              โทรศัพท์: ${esc(SHOP.phone)}
             </div>
           </td>
           <td class="doc-info">

@@ -220,6 +220,22 @@ export default function RolesSettingsPage() {
 
   async function handleSaveMatrix() {
     if (!selectedRole || !matrix) return;
+    // Every right on a page needs "view": without it the page doesn't open
+    const unseen = meta.filter(
+      ({ page, actions }) =>
+        !matrix[`${page}.view`] && actions.some((action) => action !== "view" && matrix[`${page}.${action}`])
+    );
+    if (unseen.length > 0) {
+      const names = unseen.map(({ page }) => PAGE_LABELS[page] ?? page).join(", ");
+      const ok = await confirm({
+        title: "มีหน้าที่ให้แก้ไขแต่ไม่ให้ดู",
+        text: `${names} ผู้ใช้บทบาทนี้จะเปิดหน้าเหล่านี้ไม่ได้ ต้องการบันทึกแบบนี้หรือไม่`,
+        confirmText: "บันทึกแบบนี้",
+        cancelText: "กลับไปแก้",
+        icon: "warning",
+      });
+      if (!ok) return;
+    }
     setSaving(true);
     try {
       const entries = meta.flatMap((pm) =>
@@ -384,7 +400,7 @@ export default function RolesSettingsPage() {
 
               {!selectedRole ? (
                 <div className="px-5 py-12 text-center text-sm text-gray-400">
-                  คลิก role จากรายการด้านซ้าย
+                  คลิกเลือกบทบาทจากรายการ
                 </div>
               ) : selectedRole.isSystem ? (
                 <div className="px-5 py-12 text-center text-sm text-gray-500">
@@ -400,71 +416,73 @@ export default function RolesSettingsPage() {
                     ค่าเริ่มต้นของ sub-role สืบทอดจาก role แม่ — เมื่อบันทึกแล้วจะเป็นสิทธิ์ของ
                     role นี้เอง
                   </p>
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="text-xs text-gray-400">
-                        <th className="text-left py-2 font-medium">หน้าจอ</th>
-                        <th className="text-center py-2 font-medium w-16">ดู</th>
-                        <th className="text-center py-2 font-medium w-16">แก้ไข</th>
-                        <th className="text-left py-2 font-medium">สิทธิ์พิเศษ</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {meta.map((pm) => (
-                        <tr key={pm.page}>
-                          <td className="py-2.5 font-medium text-gray-800">
-                            {PAGE_LABELS[pm.page] ?? pm.page}
-                            {pm.page === "payments" && (
-                              <span className="block max-w-xs text-[11px] font-normal text-gray-500">
-                                บทบาทรับชำระต้องมีสิทธิ์ &quot;ดูลูกค้า&quot; และ &quot;ดูสัญญา&quot; ด้วย
-                                จึงจะค้นหาในหน้ารับชำระได้
-                              </span>
-                            )}
-                          </td>
-                          {["view", "edit"].map((action) => (
-                            <td key={action} className="py-2.5 text-center">
-                              <input
-                                type="checkbox"
-                                checked={matrix[`${pm.page}.${action}`] ?? false}
-                                onChange={(e) =>
-                                  setMatrix((prev) => ({
-                                    ...prev,
-                                    [`${pm.page}.${action}`]: e.target.checked,
-                                  }))
-                                }
-                                className="rounded border-gray-300"
-                              />
-                            </td>
-                          ))}
-                          <td className="py-2.5">
-                            <div className="flex flex-wrap gap-3">
-                              {pm.actions
-                                .filter((a) => specialActions.has(a))
-                                .map((action) => (
-                                  <label
-                                    key={action}
-                                    className="inline-flex items-center gap-1.5 text-xs text-gray-600"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={matrix[`${pm.page}.${action}`] ?? false}
-                                      onChange={(e) =>
-                                        setMatrix((prev) => ({
-                                          ...prev,
-                                          [`${pm.page}.${action}`]: e.target.checked,
-                                        }))
-                                      }
-                                      className="rounded border-gray-300"
-                                    />
-                                    {ACTION_LABELS[action] ?? action}
-                                  </label>
-                                ))}
-                            </div>
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-xs text-gray-400">
+                          <th className="text-left py-2 font-medium">หน้าจอ</th>
+                          <th className="text-center py-2 font-medium w-16">ดู</th>
+                          <th className="text-center py-2 font-medium w-16">แก้ไข</th>
+                          <th className="text-left py-2 font-medium">สิทธิ์พิเศษ</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {meta.map((pm) => (
+                          <tr key={pm.page}>
+                            <td className="py-2.5 font-medium text-gray-800">
+                              {PAGE_LABELS[pm.page] ?? pm.page}
+                              {pm.page === "payments" && (
+                                <span className="block min-w-[12rem] max-w-xs whitespace-normal text-[11px] font-normal text-gray-500">
+                                  บทบาทรับชำระต้องมีสิทธิ์ &quot;ดูลูกค้า&quot; และ &quot;ดูสัญญา&quot; ด้วย
+                                  จึงจะค้นหาในหน้ารับชำระได้
+                                </span>
+                              )}
+                            </td>
+                            {["view", "edit"].map((action) => (
+                              <td key={action} className="py-2.5 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={matrix[`${pm.page}.${action}`] ?? false}
+                                  onChange={(e) =>
+                                    setMatrix((prev) => ({
+                                      ...prev,
+                                      [`${pm.page}.${action}`]: e.target.checked,
+                                    }))
+                                  }
+                                  className="rounded border-gray-300"
+                                />
+                              </td>
+                            ))}
+                            <td className="py-2.5">
+                              <div className="flex flex-wrap gap-3">
+                                {pm.actions
+                                  .filter((a) => specialActions.has(a))
+                                  .map((action) => (
+                                    <label
+                                      key={action}
+                                      className="inline-flex items-center gap-1.5 text-xs text-gray-600"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={matrix[`${pm.page}.${action}`] ?? false}
+                                        onChange={(e) =>
+                                          setMatrix((prev) => ({
+                                            ...prev,
+                                            [`${pm.page}.${action}`]: e.target.checked,
+                                          }))
+                                        }
+                                        className="rounded border-gray-300"
+                                      />
+                                      {ACTION_LABELS[action] ?? action}
+                                    </label>
+                                  ))}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </div>

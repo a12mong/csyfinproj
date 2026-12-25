@@ -142,6 +142,7 @@ export default function SaleDetailPage() {
 
   const isInstallment = sale.paymentMethod === "installment";
   const isFinanceCompany = sale.paymentMethod === "finance_company";
+  const financedLabel = isFinanceCompany ? "ยอดจัดไฟแนนซ์" : "ยอดผ่อนกับร้าน";
   const isCash = sale.paymentMethod === "cash";
   const isCancelled = sale.status === "cancelled";
   const showCost = hasAction("inventory", "view_cost_price");
@@ -293,7 +294,7 @@ export default function SaleDetailPage() {
           {!isCash && (
             <>
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-                <p className="text-xs text-gray-500 mb-1">ยอดจัดไฟแนนซ์</p>
+                <p className="text-xs text-gray-500 mb-1">{financedLabel}</p>
                 <p className="text-lg font-bold text-gray-900">
                   {formatPrice(sale.financeAmount)}
                 </p>
@@ -377,7 +378,7 @@ export default function SaleDetailPage() {
               ? [{ label: "เลขอ้างอิงไฟแนนซ์", value: sale.financeReferenceNumber }]
               : []),
             ...(!isCash
-              ? [{ label: "ยอดจัดไฟแนนซ์", value: formatPrice(sale.financeAmount) }]
+              ? [{ label: financedLabel, value: formatPrice(sale.financeAmount) }]
               : []),
             ...(isFinanceCompany && toNum(sale.commissionAmount) > 0
               ? [{ label: "ค่าคอมมิชชัน", value: formatPrice(sale.commissionAmount) }]
@@ -512,7 +513,7 @@ export default function SaleDetailPage() {
                           </td>
                           <td className="px-5 py-3 text-xs text-gray-600">
                             {linkedPayments.length > 0 ? (
-                              <div className="space-y-1.5 max-w-[280px] text-left">
+                              <div className="space-y-1.5 min-w-[220px] max-w-[280px] whitespace-normal text-left">
                                 {linkedPayments.map((p: any) => (
                                   <div key={p.id} className="border-b border-dashed border-gray-100 pb-1 last:border-0 last:pb-0">
                                     <div className="flex justify-between font-medium text-gray-800">
@@ -611,7 +612,7 @@ export default function SaleDetailPage() {
                   <tbody>
                     {sale.addons.map((a: any) => (
                       <tr key={a.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                        <td className="px-5 py-3 font-semibold text-gray-900">{a.name}</td>
+                        <td className="px-5 py-3 font-semibold text-gray-900 whitespace-normal min-w-[12rem]">{a.name}</td>
                         <td className="px-5 py-3 text-gray-600">{ADDON_TYPE_LABELS[a.type] ?? a.type}</td>
                         <td className="px-5 py-3 text-gray-600">
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${

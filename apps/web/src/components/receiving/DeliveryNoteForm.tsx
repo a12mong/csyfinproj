@@ -237,7 +237,8 @@ export default function DeliveryNoteForm({ note }: Props) {
   const [duplicate, setDuplicate] = useState<ReadDocumentApi["existing_note"]>(null);
   const [showPaste, setShowPaste] = useState(false);
   const [pasteText, setPasteText] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  /** The save that is running: kept waiting for the check, or received into stock */
+  const [submitting, setSubmitting] = useState<"pending" | "verify" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // ── Supplier defaults ───────────────────────────────────────────────────────
@@ -691,7 +692,7 @@ export default function DeliveryNoteForm({ note }: Props) {
       if (!ok) return;
     }
 
-    setSubmitting(true);
+    setSubmitting(receiveNow ? "verify" : "pending");
     const opt = (v: string) => v.trim() || undefined;
     const optNum = (v: string) => (v.trim() ? toNum(v) : undefined);
     const payload = {
@@ -746,7 +747,7 @@ export default function DeliveryNoteForm({ note }: Props) {
       const msg = err instanceof Error ? err.message : "บันทึกใบรับสินค้าไม่สำเร็จ";
       setError(msg);
       alertError(msg);
-      setSubmitting(false);
+      setSubmitting(null);
     }
   }
 
@@ -1195,7 +1196,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                       : markupPrice(line?.unitCost ?? 0, line?.unitVat ?? 0);
                   return (
                     <tr key={part.localId} data-row className="align-top">
-                      <td className="pb-2 pr-2">
+                      <td className="pb-2 pr-2 whitespace-normal">
                         {cell("part_number", {
                           className: "font-mono uppercase",
                           onChange: (e) =>
@@ -1212,7 +1213,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                           !part.addon_id && <span className="text-xs text-blue-700">อะไหล่ใหม่</span>
                         )}
                       </td>
-                      <td className="pb-2 pr-2">
+                      <td className="pb-2 pr-2 whitespace-normal">
                         {cell("description", {
                           // A stock item was chosen for the old name
                           onChange: (e) =>
@@ -1396,20 +1397,20 @@ export default function DeliveryNoteForm({ note }: Props) {
         </Link>
         <button
           type="submit"
-          disabled={submitting || reading || vatIsNegative}
+          disabled={submitting !== null || reading || vatIsNegative}
           className="px-5 py-2.5 text-sm font-medium text-primary-700 bg-white border border-primary-600 rounded-lg hover:bg-primary-50 disabled:opacity-50 transition-colors"
         >
-          บันทึกไว้ รอตรวจรับ
+          {submitting === "pending" ? "กำลังบันทึก…" : "บันทึกไว้ รอตรวจรับ"}
         </button>
         <button
           type="button"
-          disabled={submitting || reading || vatIsNegative}
+          disabled={submitting !== null || reading || vatIsNegative}
           onClick={() => {
             if (formRef.current?.reportValidity()) save(true);
           }}
           className="px-5 py-2.5 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
         >
-          {submitting ? "กำลังบันทึก…" : "ตรวจครบแล้ว รับเข้าสต็อก"}
+          {submitting === "verify" ? "กำลังบันทึก…" : "ตรวจครบแล้ว รับเข้าสต็อก"}
         </button>
       </div>
     </form>
