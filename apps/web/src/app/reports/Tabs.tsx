@@ -9,10 +9,10 @@ interface TabsProps {
   onChange: (value: string) => void;
 }
 
-/** Underlined tabs, as on the stock and sales pages. */
+/** Underlined tabs, as on the stock and sales pages. On a phone they take two rows. */
 export function NavTabs({ tabs, value, onChange }: TabsProps) {
   return (
-    <div className="flex overflow-x-auto border-b border-gray-200 mb-4">
+    <div className="flex flex-wrap border-b border-gray-200 mb-4">
       {tabs.map((tab) => (
         <button
           key={tab.value}
