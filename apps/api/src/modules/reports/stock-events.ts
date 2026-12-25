@@ -48,7 +48,14 @@ const earliest = (...days: Date[]) => new Date(Math.min(...days.map((d) => d.get
 // ─── Motorcycles ──────────────────────────────────────────────────────────────
 
 const bikeInclude = {
+  // A bike came in on one of these two kinds of line: typed in from the
+  // supplier's invoice, or scanned, with the invoice following later
   deliveryNoteItem: { select: { deliveryNote: true } },
+  deliveryNoteBike: { select: { deliveryNote: true } },
+  purchaseInvoiceItems: {
+    where: { activeMotorcycleId: { not: null }, purchaseInvoice: { status: "confirmed" } },
+    select: { purchaseInvoice: { select: { invoiceNumber: true } } },
+  },
   sales: { orderBy: { createdAt: "asc" }, include: saleDocuments },
 } satisfies Prisma.MotorcycleInclude;
 
@@ -67,13 +74,15 @@ export function bikesInStockSince(day: Date): Promise<StockBike[]> {
 export const modelKey = (bike: StockBike): string => bike.modelVersion ?? bike.model;
 
 export function receiptOf(bike: StockBike) {
-  const note = bike.deliveryNoteItem?.deliveryNote;
+  const typedIn = bike.deliveryNoteItem?.deliveryNote;
+  const note = typedIn ?? bike.deliveryNoteBike?.deliveryNote;
   // Contracts brought in from paper add motorcycles that were sold long before
   const known = note?.receivedDate ?? dayOf(bike.createdAt);
   return {
     day: earliest(known, ...bike.sales.map((s) => s.saleDate)),
     note: note?.noteNumber ?? null,
-    supplierInvoice: note?.supplierDocNumber ?? null,
+    // On a scanned note, the supplier's number is that of the delivery note
+    supplierInvoice: bike.purchaseInvoiceItems[0]?.purchaseInvoice.invoiceNumber ?? typedIn?.supplierDocNumber ?? null,
   };
 }
 
@@ -99,6 +108,10 @@ export function bikeEvents(bike: StockBike): StockEvent[] {
   }
   return events;
 }
+
+/** Deliveries up to that day nobody has approved yet: what they brought is not in stock. */
+export const waitingDeliveries = (day: Date) =>
+  prisma.deliveryNote.count({ where: { status: "pending", receivedDate: { lte: day } } });
 
 // ─── Parts and accessories ────────────────────────────────────────────────────
 

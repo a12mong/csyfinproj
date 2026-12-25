@@ -14,6 +14,7 @@ import {
   stockAt,
   stockedParts,
   totalOf,
+  waitingDeliveries,
   type StockBike,
   type StockEvent,
 } from "./stock-events.js";
@@ -28,6 +29,11 @@ async function historySince(): Promise<Date | null> {
   const row = await prisma.systemSetting.findUnique({ where: { key: "stock_history_since" } });
   const day = new Date(`${row?.value}T00:00:00.000Z`);
   return Number.isNaN(day.getTime()) ? null : day;
+}
+
+async function deliveryChecks(day: Date): Promise<string[]> {
+  const waiting = await waitingDeliveries(day);
+  return waiting > 0 ? [`ใบรับสินค้า ${count(waiting)} ใบยังไม่ได้รับเข้าสต็อก ของในใบจึงไม่อยู่ในรายงาน`] : [];
 }
 
 // ─── Stock movement ───────────────────────────────────────────────────────────
@@ -93,7 +99,12 @@ function addUp(totals: Totals, opening: number, events: StockEvent[]) {
 }
 
 export async function stockMovement({ period, buddhist }: ReportContext): Promise<Report> {
-  const [bikes, parts, since] = await Promise.all([bikesInStockSince(period.from), stockedParts(), historySince()]);
+  const [bikes, parts, since, checks] = await Promise.all([
+    bikesInStockSince(period.from),
+    stockedParts(),
+    historySince(),
+    deliveryChecks(period.to),
+  ]);
   const inPeriod = (e: StockEvent) => e.day >= period.from && e.day <= period.to;
   const title = "รายงานสินค้าเคลื่อนไหว";
   const covered = periodText(period, buddhist);
@@ -167,12 +178,11 @@ export async function stockMovement({ period, buddhist }: ReportContext): Promis
     },
   ];
 
-  const checks =
-    since && period.from < since
-      ? [
-          `การปรับยอดอะไหล่ด้วยมือเริ่มเก็บประวัติเมื่อ ${longDate(since, buddhist)} ยอดที่ปรับก่อนหน้านั้นรวมอยู่ในยอดยกมาแล้ว แต่ไม่แสดงเป็นรายการ`,
-        ]
-      : [];
+  if (since && period.from < since) {
+    checks.push(
+      `การปรับยอดอะไหล่ด้วยมือเริ่มเก็บประวัติเมื่อ ${longDate(since, buddhist)} ยอดที่ปรับก่อนหน้านั้นรวมอยู่ในยอดยกมาแล้ว แต่ไม่แสดงเป็นรายการ`
+    );
+  }
   return { key: "stock_movement", title, sheets, checks };
 }
 
@@ -287,7 +297,11 @@ function bikesOnHand(bikes: StockBike[], { period, buddhist, seesCost }: ReportC
 
 export async function stockOnHand(context: ReportContext): Promise<Report> {
   const { period, buddhist, seesCost } = context;
-  const [bikes, parts] = await Promise.all([bikesInStockSince(monthOf(period.to).start), stockedParts()]);
+  const [bikes, parts, waiting] = await Promise.all([
+    bikesInStockSince(monthOf(period.to).start),
+    stockedParts(),
+    deliveryChecks(period.to),
+  ]);
   const { sheet: bikeSheet, checks } = bikesOnHand(bikes, context);
 
   const held = parts
@@ -337,6 +351,6 @@ export async function stockOnHand(context: ReportContext): Promise<Report> {
         footnotes: seesCost ? ["ทุนต่อหน่วยเป็นราคาซื้อครั้งล่าสุดก่อน VAT"] : undefined,
       },
     ],
-    checks,
+    checks: [...waiting, ...checks],
   };
 }

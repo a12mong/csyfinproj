@@ -19,6 +19,8 @@ const TITLE = "รายงานเงินสดประจำวัน";
 
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
+const contractFields = { contractNumber: true, customer: { select: { name: true } } } as const;
+
 /** Money customers transferred. Only once approved: a finance payout is on record before it arrives. */
 async function transfersIn({ from, to }: Period) {
   const payments = await prisma.payment.findMany({
@@ -26,19 +28,22 @@ async function transfersIn({ from, to }: Period) {
     include: {
       sale: { include: { customer: { select: { name: true } } } },
       addon: { select: { name: true } },
-      contract: { select: { contractNumber: true, customer: { select: { name: true } } } },
-      installment: { select: { installmentNumber: true } },
+      contract: { select: contractFields },
+      installment: { select: { installmentNumber: true, contract: { select: contractFields } } },
     },
     orderBy: [{ paymentDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
-  return payments.map((p) => ({
-    date: p.paymentDate,
-    purpose: effectivePurpose(p, p.sale),
-    amount: Number(p.amount),
-    document: p.contract?.contractNumber ?? "-",
-    customer: p.contract?.customer.name ?? p.sale?.customer.name ?? "-",
-    detail: p.addon?.name ?? (p.installment ? `งวดที่ ${p.installment.installmentNumber}` : null),
-  }));
+  return payments.map((p) => {
+    const contract = p.contract ?? p.installment?.contract;
+    return {
+      date: p.paymentDate,
+      purpose: effectivePurpose(p, p.sale),
+      amount: Number(p.amount),
+      document: contract?.contractNumber ?? "-",
+      customer: contract?.customer.name ?? p.sale?.customer.name ?? null,
+      detail: p.addon?.name ?? (p.installment ? `งวดที่ ${p.installment.installmentNumber}` : null),
+    };
+  });
 }
 type Transfer = Awaited<ReturnType<typeof transfersIn>>[number];
 
@@ -61,6 +66,10 @@ const ALWAYS_IN = [
 const ALWAYS_OUT = CASH_CATEGORIES.filter((c) => c.direction === "cash_out" && !c.transferOnly).map((c) => c.key);
 const labelOf = (key: string) => PAYMENT_LINES[key as keyof typeof PAYMENT_LINES] ?? categoryOf(key)?.label ?? key;
 
+/** What reached the bank without passing through the drawer. */
+const transferredIn = ({ statement }: DrawerDay, transfers: Transfer[]) =>
+  sumOf([...transfers.map((t) => t.amount), statement.parts_transfer], (n) => n);
+
 function linesOf(always: string[], moved: Array<Pick<StatementLine, "key" | "label" | "amount">>): Line[] {
   const keys = [...new Set([...always, ...moved.map((m) => m.key)])];
   return keys.map((key) => {
@@ -74,14 +83,14 @@ const isExpense = ({ key }: { key: string }) =>
   key !== "customer_refund" && key !== "payment_returned" && !categoryOf(key)?.transferOnly;
 
 function summarySheet(
-  { statement, counted, difference, status }: DrawerDay,
+  drawer: DrawerDay,
   transfers: Transfer[],
   sold: SoldBike[],
   returned: SoldBike[],
   period: string,
   { seesCost }: ReportContext
 ): Sheet {
-  const transferred = sumOf([...transfers.map((t) => t.amount), statement.parts_transfer], (n) => n);
+  const { statement, counted, difference, status } = drawer;
   const income = [
     { label: "ยอดยกมา", amount: statement.opening },
     ...linesOf(ALWAYS_IN, [
@@ -92,7 +101,7 @@ function summarySheet(
   ];
   const expenses = linesOf(ALWAYS_OUT, statement.money_out.filter((l) => l.key !== "bank_deposit"));
   const deposited = sumOf(statement.money_out.filter((l) => l.key === "bank_deposit"), (l) => l.amount);
-  expenses.push({ label: "เข้าธนาคาร (นำฝากและลูกค้าโอน)", amount: sumOf([deposited, transferred], (n) => n) });
+  expenses.push({ label: "เข้าธนาคาร (นำฝากและลูกค้าโอน)", amount: sumOf([deposited, transferredIn(drawer, transfers)], (n) => n) });
 
   const soldProfit = sumOf(sold, (b) => b.profit);
   const returnedProfit = sumOf(returned, (b) => b.profit);
@@ -149,7 +158,7 @@ function summarySheet(
     ],
     footnotes: [
       "เงินที่ลูกค้าโอนลงทั้งเป็นรายได้และเข้าธนาคาร จึงไม่เปลี่ยนเงินสดในเก๊ะ",
-      ...(seesCost ? ["กำไรขั้นต้น = ราคาขายรถรวม VAT หักราคาทุนรวม VAT หักรายจ่าย ไม่รวมเงินเข้าธนาคารและเงินคืนลูกค้า"] : []),
+      ...(seesCost ? ["กำไรขั้นต้น = ราคาขายรถรวม VAT หักราคาทุนรวม VAT หักรายจ่าย ไม่นับเงินเข้าธนาคารและเงินคืนลูกค้า และยังไม่ได้หักทุนของแถม"] : []),
     ],
   };
 }
@@ -270,10 +279,18 @@ function incomeDetails({ payments, entries }: DrawerDay, transfers: Transfer[]):
 const entryText = (e: DrawerDay["entries"][number]) =>
   [e.category_label, e.description, e.reference].filter(Boolean).join(" · ");
 
-const expenseDetails = ({ entries }: DrawerDay): Detail[] =>
-  entries
-    .filter((e) => e.direction === "cash_out")
-    .map((e) => ({ document: e.doc_number, date: day(e.date), what: entryText(e), how: "เงินสด", amount: e.amount }));
+/** Adds up to the expenses on the summary, so also has what no document of its own stands for. */
+function expenseDetails(drawer: DrawerDay, transfers: Transfer[]): Detail[] {
+  const { date, entries, statement } = drawer;
+  const returned = statement.money_out.filter((l) => l.key === "payment_returned");
+  return [
+    ...entries
+      .filter((e) => e.direction === "cash_out")
+      .map((e) => ({ document: e.doc_number, date: day(e.date), what: entryText(e), how: "เงินสด", amount: e.amount })),
+    ...returned.map((l) => ({ document: "-", date: day(date), what: l.label, how: "เงินสด", amount: l.amount })),
+    { document: "-", date: day(date), what: "เข้าธนาคาร · เงินที่ลูกค้าโอน", how: "โอน", amount: transferredIn(drawer, transfers) },
+  ].filter((d) => d.amount > 0);
+}
 
 // ─── A month ──────────────────────────────────────────────────────────────────
 
@@ -360,7 +377,7 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
       summarySheet(drawer, transfers, sold, returned, covered, context),
       soldSheet(sold, covered, context),
       detailSheet("รายละเอียดรายได้ประจำวัน", "ไม่มีรายได้ในวันนี้", incomeDetails(drawer, transfers), covered, buddhist),
-      detailSheet("รายละเอียดรายจ่ายประจำวัน", "ไม่มีรายจ่ายในวันนี้", expenseDetails(drawer), covered, buddhist),
+      detailSheet("รายละเอียดรายจ่ายประจำวัน", "ไม่มีรายจ่ายในวันนี้", expenseDetails(drawer, transfers), covered, buddhist),
     ],
     checks
   );

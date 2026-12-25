@@ -186,29 +186,77 @@ interface PurchaseDocument extends Figures {
   number: string | null;
   /** On the document */
   date: Date | null;
-  /** When the shop got it: decides the tax month and the order */
+  /** When the shop got it. The report lists them in this order. */
   received: Date;
+  /** When it was entered and checked */
+  recorded: Date;
   supplier: string;
   taxId: string | null;
   branch: string | null;
 }
 
-/** Goods whose tax invoice came with them, received during the month. */
-async function invoicesOfReceivedGoods(month: ReturnType<typeof monthOf>): Promise<PurchaseDocument[]> {
-  const notes = await prisma.deliveryNote.findMany({
-    where: { status: "verified", vatAmount: { gt: 0 }, receivedDate: { gte: month.start, lt: month.end } },
-    orderBy: [{ receivedDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-  });
-  return notes.map((n) => ({
-    number: n.supplierDocNumber,
-    date: n.documentDate,
-    received: n.receivedDate,
-    supplier: n.supplierName,
-    taxId: n.supplierTaxId,
-    branch: n.supplierBranch,
-    net: Number(n.subtotal ?? 0),
-    vat: Number(n.vatAmount),
-  }));
+/** Paper VAT returns are due on this day of the following month. */
+const FILING_DAY = 15;
+
+/**
+ * The month a document is claimed in: its own, or, when it was recorded after
+ * that month's return was due, the month it was recorded. So a month that was
+ * filed doesn't change any more, and a late invoice isn't lost.
+ */
+function taxMonthOf({ date, received, recorded }: PurchaseDocument): Date {
+  const own = monthOf(date ?? received);
+  const due = new Date(own.end.getTime());
+  due.setUTCDate(FILING_DAY);
+  return recorded <= due ? own.start : monthOf(recorded).start;
+}
+
+/** Every purchase tax invoice of that month: those that came with goods, and those of scanned motorcycles. */
+async function purchaseInvoicesOf(month: ReturnType<typeof monthOf>): Promise<PurchaseDocument[]> {
+  const days = { gte: month.start, lt: month.end };
+  const [notes, invoices] = await Promise.all([
+    prisma.deliveryNote.findMany({
+      where: {
+        status: "verified",
+        vatAmount: { gt: 0 },
+        OR: [{ documentDate: days }, { documentDate: null, receivedDate: days }, { verifiedAt: asMoments(month) }],
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    prisma.purchaseInvoice.findMany({
+      where: { status: "confirmed", vatAmount: { gt: 0 }, OR: [{ invoiceDate: days }, { confirmedAt: asMoments(month) }] },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+  ]);
+  const documents = [
+    ...notes.map((n) => ({
+      number: n.supplierDocNumber,
+      date: n.documentDate,
+      received: n.receivedDate,
+      recorded: n.verifiedAt ? dayOf(n.verifiedAt) : n.receivedDate,
+      supplier: n.supplierName,
+      taxId: n.supplierTaxId,
+      branch: n.supplierBranch,
+      net: Number(n.subtotal ?? 0),
+      vat: Number(n.vatAmount),
+    })),
+    ...invoices.map((i) => {
+      const recorded = dayOf(i.confirmedAt ?? i.createdAt);
+      return {
+        number: i.invoiceNumber,
+        date: i.invoiceDate,
+        received: recorded,
+        recorded,
+        supplier: i.supplierName,
+        taxId: i.supplierTaxId,
+        branch: i.supplierBranch,
+        net: Number(i.subtotal),
+        vat: Number(i.vatAmount),
+      };
+    }),
+  ];
+  return documents
+    .filter((d) => taxMonthOf(d).getTime() === month.start.getTime())
+    .sort((a, b) => a.received.getTime() - b.received.getTime());
 }
 
 /** Whole months from the month of the invoice to the tax month it is claimed in. */
@@ -221,7 +269,15 @@ const CLAIM_WITHIN_MONTHS = 6;
 export async function purchaseVat(context: ReportContext): Promise<Report> {
   const { period, buddhist } = context;
   const month = monthOf(period.to);
-  const documents = await invoicesOfReceivedGoods(month);
+  const [documents, unpriced] = await Promise.all([
+    purchaseInvoicesOf(month),
+    prisma.deliveryNoteBike.count({
+      where: {
+        deliveryNote: { status: "verified", receivedDate: { lt: month.end } },
+        motorcycle: { purchaseInvoiceItems: { none: { purchaseInvoice: { status: "confirmed" } } } },
+      },
+    }),
+  ]);
 
   const rows = documents.map((doc, i): Row => {
     const late = doc.date ? monthsLate(doc.date, month.start) : 0;
@@ -252,10 +308,15 @@ export async function purchaseVat(context: ReportContext): Promise<Report> {
   if (incomplete.length > 0) {
     checks.push(`ใบกำกับภาษีซื้อที่ข้อมูลยังไม่ครบ (เลขที่ วันที่ เลขผู้เสียภาษี หรือสาขาของผู้ขาย): ${listed(incomplete)}`);
   }
+  const earlier = documents.filter((d) => d.date && monthsLate(d.date, month.start) > 0);
+  if (earlier.length > 0) {
+    checks.push(`ใบกำกับของเดือนก่อนที่บันทึกหลังวันที่ ${FILING_DAY} จึงมาอยู่เดือนนี้ ถ้าเคยยื่นไปแล้วต้องไม่ยื่นซ้ำ: ${listed(earlier)}`);
+  }
   const tooLate = documents.filter((d) => d.date && monthsLate(d.date, month.start) > CLAIM_WITHIN_MONTHS);
   if (tooLate.length > 0) {
     checks.push(`ใบกำกับภาษีซื้อที่ออกเกิน ${CLAIM_WITHIN_MONTHS} เดือนแล้ว ให้นักบัญชีดูว่ายังใช้ได้หรือไม่: ${listed(tooLate)}`);
   }
+  if (unpriced > 0) checks.push(`รถ ${count(unpriced)} คันที่รับเข้าแล้วยังไม่มีใบกำกับภาษีซื้อที่ยืนยัน จึงไม่อยู่ในรายงาน`);
   checks.push("รายงานนี้มีเฉพาะใบกำกับภาษีซื้อที่บันทึกในระบบ ใบกำกับของค่าใช้จ่ายอื่นหรือของระบบอะไหล่ต้องรวมเอง");
 
   const title = "รายงานภาษีซื้อ";
