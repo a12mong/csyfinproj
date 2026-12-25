@@ -37,10 +37,16 @@ export interface PaymentActions {
 export function PaymentCard({
   payment: p,
   busy,
+  isOwnEntry,
   onApprove,
   onReject,
   onShowSlip,
-}: PaymentActions & { payment: PaymentRow; busy: boolean }) {
+}: PaymentActions & {
+  payment: PaymentRow;
+  busy: boolean;
+  /** Recorded by the user, who may not approve their own entries */
+  isOwnEntry: boolean;
+}) {
   const state = paymentState(p);
   const sale = saleOf(p);
   const bikes = p.contract ? bikesOf(p.contract) : sale?.motorcycle ? [bikeLabel(sale.motorcycle)] : [];
@@ -101,6 +107,9 @@ export function PaymentCard({
               ปฏิเสธ{p.rejectedBy && `โดย ${p.rejectedBy.name}`}: {reason || (sale?.status === "cancelled" ? "ยกเลิกรายการขาย" : "ไม่ได้ระบุเหตุผล")}
             </p>
           )}
+          {state === "pending" && onApprove && !cancelled && isOwnEntry && (
+            <p className="font-medium text-amber-700">คุณเป็นผู้บันทึกรายการนี้ ต้องให้ผู้อื่นเป็นผู้อนุมัติ</p>
+          )}
           {note && <p className="whitespace-pre-line text-gray-500">หมายเหตุ: {note}</p>}
 
           {p.slipImageUrl && (
@@ -137,7 +146,7 @@ export function PaymentCard({
 
         {state === "pending" && (
           <div className="flex shrink-0 gap-2">
-            {onApprove && !cancelled && (
+            {onApprove && !cancelled && !isOwnEntry && (
               <button
                 type="button"
                 onClick={() => onApprove(p)}

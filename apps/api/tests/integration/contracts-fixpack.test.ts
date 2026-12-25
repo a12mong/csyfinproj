@@ -3,7 +3,7 @@ import type { Customer } from "@prisma/client";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
 import { generateToken, makeRequest, parallel, postPayment, todayIso } from "../helpers";
-import { SHOP } from "../../src/lib/shop";
+import { DEFAULT_SHOP } from "../../src/lib/shop";
 
 const API = "/api/v1/contracts";
 
@@ -363,7 +363,7 @@ describe("printed contracts", () => {
     const full = await html(body.data.id, "full", admin);
     const paper = full.slice(full.indexOf("<body>"));
     expect(paper).toContain(`เลขที่สัญญา: ${body.data.contractNumber}`);
-    expect(paper).toContain(`สำนักงานตั้งอยู่เลขที่ ${SHOP.address} ซึ่งต่อไป`);
+    expect(paper).toContain(`สำนักงานตั้งอยู่เลขที่ ${DEFAULT_SHOP.address} ซึ่งต่อไป`);
     expect(paper).not.toContain("เลขที่...");
   });
 

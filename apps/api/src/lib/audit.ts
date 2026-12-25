@@ -117,6 +117,7 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "POST payments": "บันทึกการรับชำระ",
   "POST finance/reminders/bulk": "ส่งแจ้งเตือนค่างวดหลายราย",
   "POST finance/reminders/:id": "ส่งแจ้งเตือนค่างวด",
+  "PUT settings/shop": "แก้ไขข้อมูลร้าน",
   "POST notifications/send-reminders": "ส่งแจ้งเตือนค่างวดที่ใกล้ครบกำหนด",
   "POST notifications/send-greeting": "ส่งข้อความทักทายทาง LINE",
 };

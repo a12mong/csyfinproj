@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { sendError } from "../../lib/http-error.js";
+import { getShop, sampleFields, saveShop, shopSchema } from "../../lib/shop.js";
 import { isSettingKey, listSettings, updateSetting } from "./settings.service.js";
 
 export const settingsRouter: IRouter = Router();
@@ -10,6 +11,31 @@ settingsRouter.get("/", requireAuth, async (_req, res) => {
   try {
     const data = await listSettings();
     res.json({ data });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// GET /api/v1/settings/shop — the shop as printed on tax invoices and contracts
+settingsRouter.get("/shop", requireAuth, async (_req, res) => {
+  try {
+    const shop = await getShop();
+    res.json({ data: { ...shop, sample_fields: sampleFields(shop) } });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// PUT /api/v1/settings/shop — admin only
+settingsRouter.put("/shop", requireAuth, requireRole("admin"), async (req, res) => {
+  const parsed = shopSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]!.message, details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const shop = await saveShop(parsed.data);
+    res.json({ data: { ...shop, sample_fields: sampleFields(shop) } });
   } catch (err) {
     sendError(res, err);
   }

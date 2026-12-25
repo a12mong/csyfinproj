@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { createSaleSchema, listSalesSchema, updateSaleSchema } from "./sales.schemas.js";
 import { createSale, listSales, getSaleDetail, updateSale } from "./sales.service.js";
-import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
 import { parsePaging, sendError } from "../../lib/http-error.js";
 
 export const salesRouter: IRouter = Router();
@@ -15,7 +15,9 @@ salesRouter.post("/", requireAuth, requirePermission("sales", "edit"), async (re
   }
 
   try {
-    res.status(201).json(await createSale(parsed.data, req.user!.sub));
+    const approvesOwn =
+      (await userCan(req, "payments.approve_payment")) && (await userCan(req, "payments.approve_own"));
+    res.status(201).json(await createSale(parsed.data, { id: req.user!.sub, approvesOwn }));
   } catch (err: unknown) {
     sendError(res, err);
   }

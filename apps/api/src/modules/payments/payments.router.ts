@@ -17,6 +17,7 @@ import { sendError } from "../../lib/http-error.js";
 import { uploadSlip, verifyUploadedFiles } from "../../lib/upload.js";
 import { generateInvoiceHtml } from "./invoices-print.js";
 import { prisma } from "../../lib/prisma.js";
+import { getShop } from "../../lib/shop.js";
 
 export const paymentsRouter: IRouter = Router();
 
@@ -89,7 +90,10 @@ paymentsRouter.patch("/:id/verify", requireAuth, requirePermission("payments", "
   }
 
   try {
-    const result = await verifyPayment(req.params["id"] as string, parsed.data, req.user!.sub);
+    const result = await verifyPayment(req.params["id"] as string, parsed.data, {
+      id: req.user!.sub,
+      approvesOwn: await userCan(req, "payments.approve_own"),
+    });
     res.json(result);
   } catch (err: unknown) {
     sendError(res, err);
@@ -124,7 +128,7 @@ paymentsRouter.get("/invoices/:id/print", requireAuth, requirePermission("paymen
       (await userCan(req, "customers.view_pii")) ||
       (await userCan(req, "payments.edit")) ||
       (await userCan(req, "payments.approve_payment"));
-    const html = generateInvoiceHtml(invoice, { maskId: !fullId });
+    const html = generateInvoiceHtml(invoice, { maskId: !fullId, shop: await getShop() });
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(html);
   } catch (err: unknown) {
