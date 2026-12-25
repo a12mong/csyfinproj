@@ -217,6 +217,8 @@ async function purchaseInvoicesOf(month: ReturnType<typeof monthOf>): Promise<Pu
     prisma.deliveryNote.findMany({
       where: {
         status: "verified",
+        // A scanned note is a delivery note, not a tax invoice
+        bikeScan: false,
         vatAmount: { gt: 0 },
         OR: [{ documentDate: days }, { documentDate: null, receivedDate: days }, { verifiedAt: asMoments(month) }],
       },
