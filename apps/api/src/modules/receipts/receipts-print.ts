@@ -24,16 +24,16 @@ export function printReceipt(receipt: FullReceipt, shop: Shop): string {
     (line) => `
         <tr>
           <td class="n">${line.amount < 0 ? "" : ++number}</td>
-          <td>${esc(line.text)}${line.details.map((d) => `<div class="small">${esc(d)}</div>`).join("")}</td>
+          <td>${esc(line.text)} ${line.details.map((d) => `<div class="small">${esc(d)}</div>`).join("")}</td>
           <td class="amount">${baht(line.amount)}</td>
         </tr>`
   );
   const body = `
-    <div class="payer">
+    <div class="party">
       <div>ได้รับเงินจาก <strong>${esc(customer.name)}</strong>${known(customer.address) ? `<div class="small">${esc(customer.address)}</div>` : ""}</div>
       ${known(customer.phone) ? `<div class="small right">โทร. ${esc(customer.phone)}</div>` : ""}
     </div>
-    <table>
+    <table class="list">
       <thead><tr><th class="n">ที่</th><th>รายการ</th><th class="amount">จำนวนเงิน (บาท)</th></tr></thead>
       <tbody>${rows.join("")}
         <tr class="total">
@@ -48,15 +48,11 @@ export function printReceipt(receipt: FullReceipt, shop: Shop): string {
     </div>
     ${receipt.voidedAt ? `<div class="foot" style="color:#dc2626">ยกเลิกเมื่อ ${formatThaiDate(receipt.voidedAt)}: ${esc(receipt.voidReason)}</div>` : ""}`;
 
-  return printPage(
-    shop,
-    {
-      title: "ใบเสร็จรับเงิน",
-      facts: [`เลขที่ ${receipt.receiptNumber}`, `วันที่ ${formatThaiDate(receipt.receivedOn)}`],
-      body,
-      signatures: ["ผู้จ่ายเงิน", `ผู้รับเงิน (${receipt.issuedBy.name})`],
-      stamp: receipt.voidedAt ? "ยกเลิก" : undefined,
-    },
-    lines.length + lines.filter((l) => l.details.length > 1).length
-  );
+  return printPage(shop, {
+    title: "ใบเสร็จรับเงิน",
+    facts: [`เลขที่ ${receipt.receiptNumber}`, `วันที่ ${formatThaiDate(receipt.receivedOn)}`],
+    body,
+    signatures: [["ผู้จ่ายเงิน"], ["ผู้รับเงิน", receipt.issuedBy.name]],
+    stamp: receipt.voidedAt ? "ยกเลิก" : undefined,
+  });
 }

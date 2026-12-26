@@ -252,7 +252,7 @@ describe("Wholesale bills", () => {
 
     const { html } = await shop.staff.page(`/payments/invoices/${invoices[0]!.id}/print`);
     for (const b of bill.bikes) expect(html).toContain(b.motorcycle.chassis_number);
-    expect(html).toContain(bill.bill_number);
+    for (const text of [bill.bill_number, "53,500.00", "107,000.00", "7,000.00", 'data-layout="separate"']) expect(html).toContain(text);
 
     // The invoice is for everything on the bill
     const partly = { sale_ids: [bill.bikes[0].sale_id], reason: "คืนรถ" };

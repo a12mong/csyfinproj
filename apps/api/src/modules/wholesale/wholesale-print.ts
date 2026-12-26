@@ -19,16 +19,16 @@ export function printBill(bill: FullBill, shop: Shop): string {
   const rows = sales.map(({ motorcycle: m, totalPrice, discountAmount }, i) => `
         <tr>
           <td class="n">${i + 1}</td>
-          <td>${esc(`${m.brand} ${m.model} สี${m.color}`)}<div class="small">${esc(`ตัวถัง ${m.chassisNumber} · เครื่อง ${m.engineNumber ?? "-"}`)}</div></td>
+          <td>${esc(`${m.brand} ${m.model} สี${m.color}`)} <div class="small">${esc(`ตัวถัง ${m.chassisNumber} · เครื่อง ${m.engineNumber ?? "-"}`)}</div></td>
           <td class="amount">${baht((satang(totalPrice) - satang(discountAmount)) / 100)}</td>
         </tr>`);
   const body = `
-    <div class="payer">
+    <div class="party">
       <div>ผู้ซื้อ <strong>${esc(customer.name)}</strong><div class="small">${esc(customer.address)}</div></div>
       <div class="right"><div class="small">โทร. ${esc(customer.phone)}</div>
         <div>เครดิต ${bill.creditDays} วัน · ครบกำหนด <strong>${formatThaiDate(bill.dueDate)}</strong></div></div>
     </div>
-    <table>
+    <table class="list">
       <thead><tr><th class="n">ที่</th><th>รายการ</th><th class="amount">ราคารวม VAT (บาท)</th></tr></thead>
       <tbody>${rows.join("")}
         <tr class="total">
@@ -39,15 +39,12 @@ export function printBill(bill: FullBill, shop: Shop): string {
     </table>
     ${paid > 0 && !cancelled ? `<div class="foot"><span>รับชำระแล้ว ${baht(paid)}</span><strong>คงค้าง ${baht((satang(total) - satang(paid)) / 100)}</strong></div>` : ""}`;
 
-  return printPage(
-    shop,
-    {
-      title: "ใบส่งของ / บิลขายส่ง",
-      facts: [`เลขที่ ${bill.billNumber}`, `วันที่ ${formatThaiDate(bill.billDate)}`],
-      body,
-      signatures: ["ผู้รับรถ", `ผู้ส่งรถ (${bill.soldBy.name})`],
-      stamp: cancelled ? "ยกเลิก" : undefined,
-    },
-    sales.length
-  );
+  return printPage(shop, {
+    title: "ใบส่งของ / บิลขายส่ง",
+    facts: [`เลขที่ ${bill.billNumber}`, `วันที่ ${formatThaiDate(bill.billDate)}`],
+    body,
+    signatures: [["ผู้รับรถ"], ["ผู้ส่งรถ", bill.soldBy.name]],
+    stamp: cancelled ? "ยกเลิก" : undefined,
+    separable: true,
+  });
 }

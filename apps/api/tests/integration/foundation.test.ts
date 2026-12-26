@@ -99,11 +99,13 @@ describe("Foundation", () => {
     expect(((await res.json()) as { error: string }).error).toContain("ไม่มีสิทธิ์");
   });
 
-  it("serves the print script without a sign-in", async () => {
-    const res = await fetch(`${TEST_API_URL}/api/v1/static/print.js`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("application/javascript");
-    expect(await res.text()).toContain("window.print()");
+  it("serves the print pages' scripts without a sign-in", async () => {
+    for (const [file, text] of [["print", "window.print()"], ["paper", "landscape"]]) {
+      const res = await fetch(`${TEST_API_URL}/api/v1/static/${file}.js`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("application/javascript");
+      expect(await res.text()).toContain(text);
+    }
   });
 
   it("makes a second transaction wait for a locked contract and then read what the first wrote", async () => {

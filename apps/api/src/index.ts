@@ -37,6 +37,7 @@ import { receiptsRouter } from "./modules/receipts/receipts.router.js";
 import { requireAuth } from "./middleware/auth.js";
 import { hideDatabaseErrors } from "./middleware/errors.js";
 import { PRINT_SCRIPT } from "./lib/html.js";
+import { PAPER_SCRIPT } from "./lib/print-page.js";
 import { sendError } from "./lib/http-error.js";
 import { ensureInvoiceLockRow } from "./modules/payments/invoices.service.js";
 
@@ -122,11 +123,13 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
-// The print pages' button; no sign-in needed, it holds no data
-app.get("/api/v1/static/print.js", (_req, res) => {
-  res.type("application/javascript").setHeader("Cache-Control", "public, max-age=3600");
-  res.send(PRINT_SCRIPT);
-});
+// What the print pages run; no sign-in needed, it holds no data
+for (const [name, script] of [["print", PRINT_SCRIPT], ["paper", PAPER_SCRIPT]] as const) {
+  app.get(`/api/v1/static/${name}.js`, (_req, res) => {
+    res.type("application/javascript").setHeader("Cache-Control", "public, max-age=3600");
+    res.send(script);
+  });
+}
 
 // API v1 routes
 app.use("/api/v1", auditTap);
