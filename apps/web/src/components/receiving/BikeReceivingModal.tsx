@@ -6,16 +6,18 @@ import FormModal from "@/components/FormModal";
 import { useAuth } from "@/contexts/AuthContext";
 import { ApiError, apiFetch, API_BASE_URL } from "@/lib/api";
 import { codeFits, parseBikeCode } from "@/lib/bike-code";
+import { productCode, splitCode } from "@/lib/bikeCards";
 import {
   BikeApi,
   BikeNoteApi,
   countColors,
   DOCUMENT_TYPES,
   DocumentReadApi,
+  frameUnsure,
   fromThaiKeys,
-  groupBySku,
   messageOf,
   ScanOutcome,
+  ScanQuestion,
   STAGE_LABELS,
   STAGE_STYLES,
   uploadFile,
@@ -23,6 +25,7 @@ import {
 import { formatDate, formatDateTime, formatPrice, todayLocalISO, toNum } from "@/lib/format";
 import type { SupplierDefaultsApi } from "@/lib/receiving";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
+import BikeFacts, { describe, Engine, Frame, ModelColor } from "./BikeFacts";
 import BikeScanner, { signal } from "./BikeScanner";
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
@@ -47,18 +50,6 @@ function Label({ text, hint, children }: { text: string; hint?: ReactNode; child
     </label>
   );
 }
-
-/** A frame number with the last six digits, by which staff tell bikes apart, made to stand out */
-function Frame({ number }: { number: string }) {
-  return (
-    <span className="whitespace-nowrap font-mono text-xs text-gray-500">
-      {number.slice(0, -6)}
-      <span className="text-base font-bold text-gray-900">{number.slice(-6)}</span>
-    </span>
-  );
-}
-
-const describe = (b: BikeApi) => [b.model_version, b.model, b.color].filter(Boolean).join(" · ") || "ยังไม่ทราบรุ่น";
 
 const STEPS = ["ใบส่งของ", "สแกนรับรถ", "อนุมัติเข้าสต็อก"];
 
@@ -147,7 +138,7 @@ interface Feedback {
   title: string;
   bike?: BikeApi;
   /** Good to know, but nothing to do now */
-  aside?: string;
+  aside?: ReactNode;
 }
 
 const REFRESH_MS = 5000;
@@ -155,6 +146,9 @@ const REFRESH_MS = 5000;
 /** Scanned bikes whose number was not found on the paper. Without a list there is nothing to compare with. */
 const oddBikes = (note: BikeNoteApi) =>
   note.bikes.some((b) => b.on_document) ? note.bikes.filter((b) => b.received_at && !b.on_document) : [];
+
+/** Received bikes whose frame number is still only what was read from the photo */
+const uncheckedFrames = (note: BikeNoteApi) => note.bikes.filter((b) => b.received_at && frameUnsure(b));
 
 /** Receiving a truckload of motorcycles on one page: delivery note, scanning, approval. */
 export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props) {
@@ -264,7 +258,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
     const asked = newest.current;
     if (!asked) return;
     const { received: got, missing } = asked.counts;
-    if (oddBikes(asked).length > 0) {
+    if (comparing || oddBikes(asked).length > 0 || uncheckedFrames(asked).length > 0) {
       if (!comparing) {
         setComparing(true);
         return;
@@ -308,7 +302,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
 
   const title = note ? `รับรถเข้า ${note.note_number}` : "รับรถเข้า";
   const received = note?.counts.received ?? 0;
-  const comparison = note && comparing && oddBikes(note).length > 0 ? compare(note, answers) : null;
+  const comparison = note && comparing ? compare(note, answers) : null;
   const stage = note?.stage ?? "receiving";
   const editable = canEdit && stage === "receiving";
 
@@ -318,6 +312,10 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
         {comparison ? (
           <button type="button" onClick={() => setComparing(false)} className={SECONDARY}>
             กลับไปสแกน
+          </button>
+        ) : step === 1 ? (
+          <button type="button" onClick={() => setStep(0)} className={SECONDARY}>
+            ← แก้ใบส่งของ
           </button>
         ) : (
           <button type="button" onClick={cancel} disabled={busy} className="text-sm font-medium text-red-600 hover:text-red-700">
@@ -330,7 +328,9 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
           </button>
         ) : step === 0 ? (
           <button type="button" onClick={() => setStep(1)} className={PRIMARY}>
-            ไปสแกนรถ{note.bikes.length > 0 ? ` (${note.bikes.length} คัน)` : ""}
+            {received > 0
+              ? `สแกนต่อ (รับแล้ว ${received} คัน)`
+              : `ไปสแกนรถ${note.bikes.length > 0 ? ` (${note.bikes.length} คัน)` : ""}`}
           </button>
         ) : (
           <button type="button" onClick={submit} disabled={busy || received === 0} className={PRIMARY}>
@@ -388,7 +388,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
               onCancel={canEdit && stage === "submitted" ? cancel : undefined}
             />
           ) : comparison ? (
-            <Compare note={note} comparison={comparison} onAnswer={setAnswers} />
+            <Compare note={note} comparison={comparison} busy={busy} change={change} onAnswer={setAnswers} />
           ) : step === 0 ? (
             <Paper note={note} editable={editable} busy={busy} change={change} onRead={showNote} onChanged={onChanged} />
           ) : (
@@ -457,21 +457,39 @@ function PhotoButton({
   );
 }
 
-function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void; onStep: (step: number) => void }) {
-  const [supplier, setSupplier] = useState("");
-  const [date, setDate] = useState(todayLocalISO());
-  const [suppliers, setSuppliers] = useState<string[]>([]);
-  const [working, setWorking] = useState<"photo" | "blank" | null>(null);
-
+/** The suppliers of earlier notes, newest first; `latest` is the one motorcycles came from last */
+function useSuppliers() {
+  const [suppliers, setSuppliers] = useState<{ names: string[]; latest: string | null }>({ names: [], latest: null });
   useEffect(() => {
     apiFetch<{ data: SupplierDefaultsApi[] }>("/delivery-notes/suppliers")
-      .then(({ data }) => {
-        setSuppliers([...new Set(data.map((s) => s.supplier_name))]);
-        const latest = data.find((s) => s.document_type === "motorcycle") ?? data[0];
-        if (latest) setSupplier((s) => s || latest.supplier_name);
-      })
+      .then(({ data }) =>
+        setSuppliers({
+          names: [...new Set(data.map((s) => s.supplier_name))],
+          latest: (data.find((s) => s.document_type === "motorcycle") ?? data[0])?.supplier_name ?? null,
+        })
+      )
       .catch(() => undefined); // only a convenience
   }, []);
+  return suppliers;
+}
+
+function SupplierNames({ names }: { names: string[] }) {
+  return (
+    <datalist id="bike-suppliers">
+      {names.map((name) => (
+        <option key={name} value={name} />
+      ))}
+    </datalist>
+  );
+}
+
+function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void; onStep: (step: number) => void }) {
+  /** null until staff type one: the last supplier is a guess, which the paper may correct */
+  const [typed, setTyped] = useState<string | null>(null);
+  const [date, setDate] = useState(todayLocalISO());
+  const [working, setWorking] = useState<"photo" | "blank" | null>(null);
+  const { names, latest } = useSuppliers();
+  const supplier = typed ?? latest ?? "";
 
   async function openNote(photo?: File) {
     if (!supplier.trim()) {
@@ -494,6 +512,15 @@ function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void;
         );
         opened = result.note;
         tellReading(result.read);
+        const printed = result.read.supplier_name;
+        if (typed === null && printed && printed !== opened.supplier_name) {
+          opened = (
+            await apiFetch<{ data: BikeNoteApi }>(`/bike-receivings/${opened.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ supplier_name: printed }),
+            })
+          ).data;
+        }
       }
     } catch (err) {
       alertError(messageOf(err, "เปิดใบรับรถไม่สำเร็จ"));
@@ -514,14 +541,10 @@ function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void;
             type="text"
             value={supplier}
             list="bike-suppliers"
-            onChange={(e) => setSupplier(e.target.value)}
+            onChange={(e) => setTyped(e.target.value)}
             className={`${INPUT} ${PLAIN}`}
           />
-          <datalist id="bike-suppliers">
-            {suppliers.map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
+          <SupplierNames names={names} />
         </Label>
         <Label text="วันที่รับรถ" hint={formatDate(date)}>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${INPUT} ${PLAIN}`} />
@@ -555,13 +578,16 @@ function Cell({
   className = "",
 }: {
   bike: BikeApi;
-  field: "chassis_number" | "engine_number" | "model" | "model_version" | "model_code" | "color";
+  field: "chassis_number" | "engine_number" | "model" | "model_code" | "color";
   label: string;
   disabled: boolean;
   save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null>;
   className?: string;
 }) {
-  const stored = bike[field] ?? "";
+  // The paper has one product code: the SKU and the colour code together
+  const isCode = field === "model_code";
+  const stored = (isCode ? productCode(bike) : bike[field]) ?? "";
+  const unsure = bike.unsure.includes(field) || (isCode && bike.unsure.includes("model_version"));
   const [value, setValue] = useState(stored);
   useEffect(() => setValue(stored), [stored]);
   return (
@@ -574,10 +600,10 @@ function Cell({
       onChange={(e) => setValue(e.target.value)}
       onBlur={async () => {
         if (value.trim() === stored) return;
-        if (!(await save(bike, { [field]: value.trim() || null }))) setValue(stored);
+        if (!(await save(bike, isCode ? splitCode(value) : { [field]: value.trim() || null }))) setValue(stored);
       }}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className={`${INPUT} ${bike.unsure.includes(field) ? MARKED : PLAIN} disabled:bg-gray-50 ${className}`}
+      className={`${INPUT} ${unsure ? MARKED : PLAIN} disabled:bg-gray-50 ${className}`}
     />
   );
 }
@@ -601,7 +627,12 @@ function Paper({
   const [docNumber, setDocNumber] = useState(note.supplier_doc_number ?? "");
   const [expected, setExpected] = useState(note.expected_count ? String(note.expected_count) : "");
   const [docNumberRead, setDocNumberRead] = useState(false);
+  const [supplier, setSupplier] = useState(note.supplier_name);
+  /** The supplier on the page photographed last */
+  const [printed, setPrinted] = useState<string | null>(null);
   const [newFrame, setNewFrame] = useState("");
+  const { names } = useSuppliers();
+  useEffect(() => setSupplier(note.supplier_name), [note.supplier_name]);
   useEffect(() => setDocNumber(note.supplier_doc_number ?? ""), [note.supplier_doc_number]);
   useEffect(() => setExpected(note.expected_count ? String(note.expected_count) : ""), [note.expected_count]);
 
@@ -615,6 +646,7 @@ function Paper({
       onRead(result.note);
       onChanged();
       if (result.read.supplier_doc_number) setDocNumberRead(true);
+      setPrinted(result.read.supplier_name);
       tellReading(result.read);
     } catch (err) {
       alertError(messageOf(err, "อัปโหลดรูปไม่สำเร็จ"));
@@ -638,6 +670,7 @@ function Paper({
   }
 
   const count = note.bikes.length;
+  const unchecked = note.bikes.filter(frameUnsure);
   const wanted = Math.trunc(toNum(expected));
 
   return (
@@ -705,22 +738,47 @@ function Paper({
             className={`${INPUT} ${PLAIN}`}
           />
         </Label>
-        <div className="col-span-2 text-sm text-gray-600">
-          <p className="mb-1 text-xs font-medium text-gray-600">ผู้จำหน่าย</p>
-          <p className="text-gray-900">{note.supplier_name}</p>
-          <p className="text-xs">
-            รับวันที่ {formatDate(note.received_date)} โดย {note.received_by?.name ?? "—"}
-          </p>
+        <div className="col-span-2">
+          <Label text="ผู้จำหน่าย" hint={`รับวันที่ ${formatDate(note.received_date)} โดย ${note.received_by?.name ?? "—"}`}>
+            <input
+              type="text"
+              value={supplier}
+              list="bike-suppliers"
+              disabled={!editable}
+              onChange={(e) => setSupplier(e.target.value)}
+              onBlur={async () => {
+                const name = supplier.trim();
+                if (name === note.supplier_name) return;
+                if (!name || !(await saveHeader({ supplier_name: name }))) setSupplier(note.supplier_name);
+              }}
+              className={`${INPUT} ${PLAIN}`}
+            />
+            <SupplierNames names={names} />
+          </Label>
+          {editable && printed && printed !== note.supplier_name && (
+            <button
+              type="button"
+              onClick={() => saveHeader({ supplier_name: printed })}
+              className="mt-1 text-left text-xs font-medium text-amber-700 hover:underline"
+            >
+              บนใบเป็น {printed} แตะเพื่อใช้ชื่อนี้
+            </button>
+          )}
         </div>
       </div>
 
       <section>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-gray-900">รถในใบส่งของ {count} คัน</h3>
-          {note.files.length > 0 && count > 0 && (
-            <span className="text-xs text-gray-500">อ่านเลขตัวถังผิดบ้างไม่เป็นไร ตอนสแกนระบบใช้เลขจากป้ายรถ</span>
+          {editable && unchecked.length > 0 && (
+            <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} text="เทียบกับใบแล้ว เลขตัวถังตรงทุกคัน" />
           )}
         </div>
+        {editable && unchecked.length > 0 && (
+          <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            ช่องสีเหลืองอ่านจากรูป เทียบกับใบส่งของก่อนไปสแกน โดยเฉพาะเลขตัวถังและเลขเครื่อง ถ้าผิดตอนสแกนจะหารถไม่เจอ
+          </p>
+        )}
         {count === 0 ? (
           <p className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
             ยังไม่มีรายการ ถ่ายรูปใบส่งของ หรือไปสแกนรถได้เลย ระบบจะเพิ่มคันที่สแกนให้เอง
@@ -785,19 +843,30 @@ function PaperRow({
       >
         <span className="w-5 shrink-0 text-xs text-gray-400">{number}</span>
         <span className="min-w-0 flex-1">
-          <Frame number={bike.chassis_number} />
-          <span className="block truncate text-xs text-gray-500">{describe(bike)}</span>
+          <BikeFacts bike={bike} />
         </span>
         {bike.received_at ? (
           <span className="shrink-0 text-xs text-green-700">✓ สแกนแล้ว</span>
         ) : (
-          <span className="shrink-0 text-xs text-gray-500">{open ? "ปิด" : "แก้"}</span>
+          <span className={`shrink-0 text-xs ${frameUnsure(bike) && !open ? "font-medium text-amber-700" : "text-gray-500"}`}>
+            {open ? "ปิด" : frameUnsure(bike) ? "ดูและแก้" : "แก้"}
+          </span>
         )}
       </button>
       <div className={`${open ? "mt-3 grid" : "hidden"} grid-cols-2 items-center gap-2 lg:mt-0 lg:grid lg:grid-cols-12`}>
-        <div className="col-span-2 flex items-center gap-2 lg:col-span-4">
+        <div className="flex items-center gap-2 lg:col-span-2">
           <span className="hidden w-6 shrink-0 text-xs text-gray-400 lg:block">{number}</span>
-          {bike.received_at ? (
+          <Cell {...cell} field="model_code" label="รหัสสินค้า" className="font-mono uppercase" />
+        </div>
+        {/* An item card says this one */}
+        <div className="lg:col-span-2">
+          <Cell {...cell} field="model" label="รุ่น" disabled={cell.disabled || !!bike.card} />
+        </div>
+        <div className="col-span-2 lg:col-span-1">
+          <Cell {...cell} field="color" label="สี" />
+        </div>
+        <div className="col-span-2 lg:col-span-4">
+          {bike.received_at && !frameUnsure(bike) ? (
             <span className="hidden lg:block">
               <Frame number={bike.chassis_number} /> <span className="text-xs text-green-700">✓ สแกนแล้ว</span>
             </span>
@@ -805,16 +874,7 @@ function PaperRow({
             <Cell {...cell} field="chassis_number" label="เลขตัวถัง" className="font-mono uppercase" />
           )}
         </div>
-        <div className="lg:col-span-2">
-          <Cell {...cell} field="model_version" label="SKU (แบบ)" className="uppercase" />
-        </div>
-        <div className="lg:col-span-1">
-          <Cell {...cell} field="color" label="สี" />
-        </div>
-        <div className="lg:col-span-2">
-          <Cell {...cell} field="model" label="รุ่น" />
-        </div>
-        <div className="lg:col-span-2">
+        <div className="col-span-2">
           <Cell {...cell} field="engine_number" label="เลขเครื่อง" className="font-mono uppercase" />
         </div>
         {editable && !bike.received_at && (
@@ -860,7 +920,9 @@ function Scanning({
   const [typed, setTyped] = useState("");
   const [filter, setFilter] = useState<"open" | "done">("open");
   const [opened, setOpened] = useState<string | null>(null);
-  const last = useRef<{ chassis: string; at: number } | null>(null);
+  const [asking, setAsking] = useState<{ code: string; method: "camera" | "scanner"; question: ScanQuestion } | null>(null);
+  /** The label scanned last, and the bike it is on */
+  const last = useRef<{ code: string; bike: BikeApi | null; at: number } | null>(null);
   const field = useRef<HTMLInputElement>(null);
 
   // A hand scanner types into this field. On a phone, focus would open the keyboard.
@@ -868,37 +930,55 @@ function Scanning({
     if (window.matchMedia?.("(pointer: fine)").matches) field.current?.focus();
   }, []);
 
-  async function send(code: string, method: "camera" | "scanner") {
-    const parsed = parseBikeCode(code);
+  /** `answer`: what staff said when the label alone didn't settle which bike it is */
+  async function send(code: string, method: "camera" | "scanner", answer?: { bike_id: string } | { chassis_number: string }) {
     const recent = last.current;
-    if (method === "camera" && parsed && recent && Date.now() - recent.at < SAME_LABEL_MS && codeFits(parsed, recent.chassis)) {
-      recent.at = Date.now(); // still in view
-      return;
+    if (method === "camera" && !answer && recent) {
+      if (asking?.code === code) return; // the question about it is on the screen
+      const same = recent.code === code || (recent.bike && codeFits(code, recent.bike));
+      if (same && Date.now() - recent.at < SAME_LABEL_MS) {
+        recent.at = Date.now(); // still in view
+        return;
+      }
     }
     try {
       const { data } = await apiFetch<{ data: { scan: ScanOutcome; note: BikeNoteApi } }>(
         `/bike-receivings/${note.id}/scan`,
-        { method: "POST", body: JSON.stringify({ code, method }) }
+        { method: "POST", body: JSON.stringify({ code, method, ...answer }) }
       );
       showNote(data.note);
       onChanged();
-      show(data.scan, data.note);
+      show(data.scan, data.note, code, method);
     } catch (err) {
       signal("error");
       setFeedback({ tone: "error", title: messageOf(err, "บันทึกการสแกนไม่สำเร็จ ลองใหม่") });
       // Don't repeat the same complaint while the label is still in view
-      if (parsed?.kind === "frame") last.current = { chassis: parsed.chassis, at: Date.now() };
+      last.current = { code, bike: null, at: Date.now() };
     }
   }
 
-  function show(scan: ScanOutcome, after: BikeNoteApi) {
-    if (scan.result === "need_frame") {
+  /** A barcode that says nothing about any bike, held in front of the camera or typed */
+  function tellOther(text: string) {
+    signal("warn");
+    setAsking(null);
+    setFeedback({
+      tone: "warn",
+      title: "บาร์โค้ดนี้ไม่ตรงกับรถคันไหนในใบ",
+      aside: `อ่านได้ ${text.slice(0, 40)} ลองบาร์โค้ดอื่นบนป้าย หรือแตะคันในรายการเพื่อรับด้วยมือ`,
+    });
+  }
+
+  function show(scan: ScanOutcome, after: BikeNoteApi, code: string, method: "camera" | "scanner") {
+    if (scan.result === "choose") {
       signal("warn");
-      setFeedback({ tone: "warn", title: "ไม่พบคันนี้ในรายการ สแกนบาร์โค้ดเลขตัวถัง 17 หลัก (ป้ายยามาฮ่าอยู่แถบล่าง)" });
+      last.current = { code, bike: null, at: Date.now() };
+      setFeedback(null);
+      setAsking({ code, method, question: scan });
       return;
     }
+    setAsking(null);
     const bike = after.bikes.find((b) => b.id === scan.bike_id);
-    if (bike) last.current = { chassis: bike.chassis_number, at: Date.now() };
+    last.current = { code, bike: bike ?? null, at: Date.now() };
     if (scan.result === "already") {
       signal("warn");
       setFeedback({ tone: "warn", title: "คันนี้สแกนไปแล้ว", bike });
@@ -917,14 +997,16 @@ function Scanning({
     const text = fromThaiKeys(typed).trim().toUpperCase();
     setTyped("");
     if (!text) return;
-    if (parseBikeCode(text)) {
+    if (parseBikeCode(text) || note.bikes.some((b) => codeFits(text, b))) {
       await send(text, "scanner");
       return;
     }
-    const matches = note.bikes.filter((b) => b.chassis_number.endsWith(text));
-    if (text.length < 3 || matches.length === 0) {
+    const matches = note.bikes.filter((b) => b.chassis_number.endsWith(text) || b.engine_number?.endsWith(text));
+    if (text.length > 9 && matches.length === 0) {
+      tellOther(text);
+    } else if (text.length < 3 || matches.length === 0) {
       signal("error");
-      setFeedback({ tone: "error", title: `ไม่พบรถที่ลงท้ายด้วย ${text} ในรายการ พิมพ์เลขตัวถังให้ครบ 17 หลัก` });
+      setFeedback({ tone: "error", title: `ไม่พบรถที่เลขตัวถังหรือเลขเครื่องลงท้ายด้วย ${text} พิมพ์เลขตัวถังให้ครบ 17 หลัก` });
     } else if (matches.length > 1) {
       setFeedback({ tone: "warn", title: `มี ${matches.length} คันที่ลงท้ายด้วย ${text} พิมพ์ให้ยาวขึ้น` });
     } else {
@@ -939,14 +1021,20 @@ function Scanning({
     }
     const ok = await confirm({
       title: "รับคันนี้โดยไม่สแกน?",
-      text: `เทียบเลขตัวถังบนตัวรถแล้วว่าเป็น ${bike.chassis_number}`,
+      text: `${describe(bike)} เทียบบนตัวรถแล้วว่าเลขตัวถังเป็น ${bike.chassis_number}${bike.engine_number ? ` เลขเครื่อง ${bike.engine_number}` : ""}`,
       confirmText: "ตรงกัน รับคันนี้",
     });
     if (!ok) return;
     const after = await change("PUT", `/${note.id}/bikes/${bike.id}/received`, { received: true });
     const now = after?.bikes.find((b) => b.id === bike.id);
-    if (now) setFeedback({ tone: "ok", title: "รับแล้ว", bike: now });
+    if (now) {
+      setAsking(null);
+      setFeedback({ tone: "ok", title: "รับแล้ว", bike: now });
+    }
   }
+
+  const saveBike = (bike: BikeApi, changes: Record<string, unknown>) =>
+    change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: bike.id, ...changes }] });
 
   const listed = note.bikes.some((b) => b.on_document);
   const done = note.bikes.filter((b) => b.received_at);
@@ -956,6 +1044,8 @@ function Scanning({
   const target = note.counts.on_paper;
   const percent = target > 0 ? Math.min(100, Math.round((done.length / target) * 100)) : 0;
   const odd = oddBikes(note).length;
+  // As it is now: its frame number may have been confirmed since
+  const shown = feedback?.bike && (note.bikes.find((b) => b.id === feedback.bike!.id) ?? feedback.bike);
   // Newest scan on top
   const rows =
     filter === "open" ? waiting : [...done].sort((a, b) => (b.received_at! > a.received_at! ? 1 : -1));
@@ -982,7 +1072,7 @@ function Scanning({
 
         {editable && (
           <>
-            <BikeScanner onCode={(text) => send(text, "camera")} />
+            <BikeScanner bikes={note.bikes} onCode={(text) => send(text, "camera")} onOther={tellOther} />
             <form onSubmit={submitTyped} className="flex gap-2">
               <input
                 ref={field}
@@ -990,7 +1080,7 @@ function Scanning({
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
                 aria-label="ยิงบาร์โค้ดหรือพิมพ์เลขท้าย"
-                placeholder="ยิงบาร์โค้ด หรือพิมพ์เลขท้ายตัวถัง"
+                placeholder="ยิงบาร์โค้ด หรือพิมพ์เลขท้ายตัวถัง/เครื่อง"
                 autoComplete="off"
                 autoCapitalize="characters"
                 className={`${INPUT} ${PLAIN}`}
@@ -1008,13 +1098,31 @@ function Scanning({
               {feedback.tone === "ok" && "✓ "}
               {feedback.title}
             </p>
-            {feedback.bike && (
-              <p className="mt-0.5 text-sm">
-                <Frame number={feedback.bike.chassis_number} /> <span className="block">{describe(feedback.bike)}</span>
-              </p>
+            {shown && <BikeFacts bike={shown} />}
+            {feedback.aside && <p className="mt-1 break-words text-xs text-gray-600">{feedback.aside}</p>}
+            {editable && shown?.received_at && frameUnsure(shown) && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-green-200 pt-2">
+                <p className="text-xs text-gray-700">เลขตัวถังนี้มาจากรูปใบส่งของ ตรงกับบนป้ายไหม</p>
+                <button
+                  type="button"
+                  onClick={() => saveBike(shown, { chassis_number: shown.chassis_number })}
+                  className="rounded-lg border border-green-600 bg-white px-3 py-1.5 text-sm font-medium text-green-700"
+                >
+                  ตรงกัน
+                </button>
+              </div>
             )}
-            {feedback.aside && <p className="mt-1 text-xs text-gray-600">{feedback.aside}</p>}
           </div>
+        )}
+        {asking && (
+          <WhichBike
+            key={asking.code}
+            question={asking.question}
+            note={note}
+            onBike={(bike) => send(asking.code, asking.method, { bike_id: bike.id })}
+            onNew={(chassis) => send(asking.code, asking.method, { chassis_number: chassis })}
+            onClose={() => setAsking(null)}
+          />
         )}
       </div>
 
@@ -1054,13 +1162,167 @@ function Scanning({
                 onToggle={() => setOpened(opened === bike.id ? null : bike.id)}
                 onReceive={() => receiveByHand(bike)}
                 onUndo={() => change("PUT", `/${note.id}/bikes/${bike.id}/received`, { received: false })}
-                onSave={(changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: bike.id, ...changes }] })}
+                onSave={(changes) => saveBike(bike, changes)}
               />
             ))}
           </ul>
         )}
       </div>
     </div>
+  );
+}
+
+/** The question after a label that fits no bike on the list, or several */
+function WhichBike({
+  question,
+  note,
+  onBike,
+  onNew,
+  onClose,
+}: {
+  question: ScanQuestion;
+  note: BikeNoteApi;
+  onBike: (bike: BikeApi) => void;
+  onNew: (chassis: string) => void;
+  onClose: () => void;
+}) {
+  const { field, number, exact } = question;
+  const [chassis, setChassis] = useState(question.chassis_number ?? "");
+  const [others, setOthers] = useState(false);
+  const engine = field === "engine_number";
+  const likely = note.bikes.filter((b) => question.likely.includes(b.id));
+  const rest = note.bikes.filter((b) => !b.received_at && !question.likely.includes(b.id));
+  // A whole frame number needs no typing
+  const whole = question.chassis_number !== null && question.chassis_number === number;
+
+  const choice = (bike: BikeApi) => {
+    const read = engine ? bike.engine_number : bike.chassis_number;
+    // The label has the model and the last six digits
+    const label = engine || whole ? number : bike.chassis_number.slice(0, 3) + number.slice(0, 5) + bike.chassis_number.slice(8, 11) + number.slice(-6);
+    // The digits by which the paper differs from the label stand out
+    const differing =
+      read && !exact ? (
+        <span className="whitespace-nowrap text-xs text-gray-500">
+          {engine ? "เครื่อง" : "ตัวถัง"}{" "}
+          <span className="text-sm text-gray-900">
+            <ReadNumber number={read} scanned={label} />
+          </span>
+        </span>
+      ) : undefined;
+    return (
+      <li key={bike.id}>
+        <button
+          type="button"
+          onClick={() => onBike(bike)}
+          className="flex w-full items-center justify-between gap-3 rounded-lg border border-gray-300 bg-white px-3 py-2 text-left hover:border-primary-500"
+        >
+          <span className="min-w-0">
+            <BikeFacts bike={bike} frame={engine ? undefined : differing} engine={engine ? differing : undefined} />
+          </span>
+          <span className="shrink-0 text-sm font-medium text-primary-600">คันนี้</span>
+        </button>
+      </li>
+    );
+  };
+
+  return (
+    <div role="alert" className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-base font-semibold text-amber-900">
+            {exact ? "บาร์โค้ดนี้ตรงกับรถมากกว่าหนึ่งคัน" : likely.length > 0 ? "ไม่ตรงกับคันไหนพอดี ใช่คันนี้ไหม" : "ไม่พบคันนี้ในใบส่งของ"}
+          </p>
+          <p className="text-sm text-gray-700">
+            ป้ายรถ: {engine ? "เลขเครื่อง" : "เลขตัวถัง"} <span className="font-mono font-semibold">{number}</span>
+          </p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="ปิดคำถาม" className="-mr-1 shrink-0 px-1 text-gray-500 hover:text-gray-700">
+          ✕
+        </button>
+      </div>
+      {likely.length > 0 && <ul className="space-y-2">{likely.map(choice)}</ul>}
+      {rest.length > 0 &&
+        (others ? (
+          <ul className="max-h-60 space-y-2 overflow-y-auto">{rest.map(choice)}</ul>
+        ) : (
+          <button type="button" onClick={() => setOthers(true)} className="text-sm font-medium text-primary-600 hover:text-primary-700">
+            เลือกจากคันอื่นในใบ {rest.length} คัน
+          </button>
+        ))}
+      {whole ? (
+        <button type="button" onClick={() => onNew(number)} className={`${SECONDARY} w-full`}>
+          เป็นอีกคัน รับเพิ่ม
+        </button>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (chassis.trim()) onNew(chassis.trim());
+          }}
+        >
+          <Label text={`ไม่มีในใบ ${question.chassis_number ? "ดูว่าเลขตัวถังตรงกับบนป้าย" : "พิมพ์เลขตัวถังจากป้าย"} แล้วเพิ่มรถ`}>
+            <span className="flex gap-2">
+              <input
+                type="text"
+                value={chassis}
+                placeholder="เลขตัวถัง 17 หลัก"
+                autoCapitalize="characters"
+                autoComplete="off"
+                onChange={(e) => setChassis(e.target.value)}
+                className={`${INPUT} ${PLAIN} font-mono uppercase placeholder:font-sans placeholder:normal-case`}
+              />
+              <button type="submit" disabled={!chassis.trim()} className={`${SECONDARY} whitespace-nowrap`}>
+                เพิ่มรถ
+              </button>
+            </span>
+          </Label>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** A frame number read from the photo, to be compared with the bike or the paper */
+function FrameCheck({ bike, save }: { bike: BikeApi; save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null> }) {
+  return (
+    <span className="flex gap-2">
+      <Cell bike={bike} field="chassis_number" label="เลขตัวถัง" disabled={false} save={save} className="font-mono uppercase" />
+      <button
+        type="button"
+        onClick={() => save(bike, { chassis_number: bike.chassis_number })}
+        className="shrink-0 rounded-lg border border-green-600 bg-white px-3 py-2 text-sm font-medium text-green-700 hover:bg-green-50"
+      >
+        ตรงกัน
+      </button>
+    </span>
+  );
+}
+
+/** Says of several bikes at once that their frame numbers are right */
+function AllFramesRight({
+  note,
+  bikes,
+  busy,
+  change,
+  text,
+}: {
+  note: BikeNoteApi;
+  bikes: BikeApi[];
+  busy: boolean;
+  change: Change;
+  text: string;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() =>
+        change("PATCH", `/${note.id}/bikes`, { bikes: bikes.map((b) => ({ id: b.id, chassis_number: b.chassis_number })) })
+      }
+      className="text-sm font-medium text-primary-600 hover:text-primary-700 disabled:opacity-50"
+    >
+      {text}
+    </button>
   );
 }
 
@@ -1100,17 +1362,24 @@ function ScanRow({
           {bike.received_at ? "✓" : ""}
         </span>
         <span className="min-w-0 flex-1">
-          <Frame number={bike.chassis_number} />
-          <span className="block truncate text-xs text-gray-500">{describe(bike)}</span>
+          <BikeFacts bike={bike} />
           {bike.condition_note && <span className="block text-xs text-red-600">ตำหนิ: {bike.condition_note}</span>}
         </span>
         {differs && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">ไม่ตรงกับรูป</span>}
         {bike.scan_method === "manual" && (
           <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">รับด้วยมือ</span>
         )}
+        {bike.received_at && frameUnsure(bike) && (
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">เทียบเลขตัวถัง</span>
+        )}
       </button>
       {open && editable && (
         <div className="space-y-2 bg-gray-50 px-3 py-3">
+          {bike.received_at && frameUnsure(bike) && (
+            <Label text="เลขตัวถังจากรูปใบส่งของ เทียบกับบนป้าย">
+              <FrameCheck bike={bike} save={(_, changes) => onSave(changes)} />
+            </Label>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <Label text="สี">
               <Cell bike={bike} field="color" label="สี" disabled={false} save={(_, changes) => onSave(changes)} />
@@ -1232,10 +1501,14 @@ function ReadNumber({ number, scanned }: { number: string; scanned: string }) {
 function Compare({
   note,
   comparison,
+  busy,
+  change,
   onAnswer,
 }: {
   note: BikeNoteApi;
   comparison: Comparison;
+  busy: boolean;
+  change: Change;
   onAnswer: (update: (all: Answers) => Answers) => void;
 }) {
   const { rows, open, missing, extra } = comparison;
@@ -1248,27 +1521,63 @@ function Compare({
       return { ...Object.fromEntries(others), [id]: value };
     });
   const left = rows.filter((row) => row.answer === NOT_ON_PAPER);
+  const unchecked = uncheckedFrames(note);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h3 className="text-base font-semibold text-gray-900">ดูใบส่งของอีกครั้ง {rows.length} คัน</h3>
+          <h3 className="text-base font-semibold text-gray-900">
+            {rows.length + unchecked.length > 0 ? `ดูใบส่งของอีกครั้ง ${rows.length + unchecked.length} คัน` : "✓ เลขตัวถังตรงทุกคันแล้ว"}
+          </h3>
           <p className="mt-1 text-sm text-gray-600">
-            {agreeing > 0 && `อีก ${agreeing} คันตรงกับใบแล้ว `}
-            ระบบใช้เลขที่สแกนจากป้ายรถ ถ้าจับคู่ให้ถูกแล้วกดส่งได้เลย
+            {agreeing - unchecked.length > 0 && `อีก ${agreeing - unchecked.length} คันตรงกับใบแล้ว `}
+            {rows.length > 0 && "ระบบใช้เลขที่สแกนจากป้ายรถ ถ้าจับคู่ให้ถูกแล้วกดส่งได้เลย"}
           </p>
         </div>
         <Files note={note} />
       </div>
 
-      <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
+      {unchecked.length > 0 && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50/50 px-4 py-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h4 className="text-sm font-semibold text-gray-900">เลขตัวถังที่อ่านจากรูป {unchecked.length} คัน</h4>
+            {unchecked.length > 1 && (
+              <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} text={`ตรงกันทั้ง ${unchecked.length} คัน`} />
+            )}
+          </div>
+          <p className="mb-2 text-xs text-gray-600">
+            บาร์โค้ดบนป้ายไม่มีเลขตัวถังเต็ม เทียบกับตัวรถหรือใบส่งของ คันที่ยังไม่ได้เทียบ ผู้จัดการจะเห็นตอนอนุมัติ
+          </p>
+          <ul className="space-y-3">
+            {unchecked.map((bike) => (
+              <li key={bike.id} className="grid gap-x-6 gap-y-1 sm:grid-cols-[1fr_2fr_1fr] sm:items-center">
+                <ModelColor bike={bike} />
+                <FrameCheck bike={bike} save={(b, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })} />
+                <Engine number={bike.engine_number} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {rows.length > 0 && <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
         {rows.map(({ bike, answer: value, paper }) => (
           <li key={bike.id} className="grid gap-x-6 gap-y-2 px-4 py-3 sm:grid-cols-2 sm:items-center">
-            <div className="min-w-0">
-              <Frame number={bike.chassis_number} />
-              <span className="block truncate text-xs text-gray-500">{describe(paper ? { ...paper, color: bike.color ?? paper.color } : bike)}</span>
-            </div>
+            {/* What only the paper says goes to the bike when it is sent */}
+            <BikeFacts
+              bike={
+                paper
+                  ? {
+                      model_version: paper.model_version ?? bike.model_version,
+                      model: paper.model ?? bike.model,
+                      color: bike.color ?? paper.color,
+                      chassis_number: bike.chassis_number,
+                      engine_number: bike.engine_number ?? paper.engine_number,
+                    }
+                  : bike
+              }
+            />
             <div className="min-w-0">
               <select
                 aria-label={`คัน ${bike.chassis_number.slice(-6)} บนใบส่งของคือ`}
@@ -1292,7 +1601,7 @@ function Compare({
             </div>
           </li>
         ))}
-      </ul>
+      </ul>}
       {left.length > 1 && (
         <button
           type="button"
@@ -1309,7 +1618,7 @@ function Compare({
           <ul className="mt-1 space-y-0.5">
             {open.map((b) => (
               <li key={b.id}>
-                <Frame number={b.chassis_number} /> <span className="text-xs text-gray-500">{describe(b)}</span>
+                <BikeFacts bike={b} />
               </li>
             ))}
           </ul>
@@ -1327,11 +1636,27 @@ function Compare({
 
 // ─── Step 3: the manager checks and approves ──────────────────────────────────
 
-interface GroupForm {
-  brand: string;
-  sku: string;
+/** What the manager types about bikes whose SKU has no item card. All of it can wait. */
+interface CardForm {
+  /** SKU, for a bike without one */
+  code: string;
   model: string;
-  price: string;
+}
+
+/** The bikes by SKU, or by how their frame numbers start while that is unknown. */
+function groupByCard(bikes: BikeApi[]) {
+  const groups = new Map<string, { key: string; known: boolean; rows: BikeApi[] }>();
+  for (const bike of bikes) {
+    // Once in stock there is nothing left to match
+    const known = !!bike.card || (!!bike.motorcycle_id && !!bike.model);
+    const key = known
+      ? `card:${bike.model_version ?? ""}:${bike.model}`
+      : `code:${bike.model_version || bike.chassis_number.slice(0, 8)}`;
+    const group = groups.get(key) ?? { key, known, rows: [] };
+    group.rows.push(bike);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 function Approval({
@@ -1347,57 +1672,52 @@ function Approval({
   change: Change;
   onCancel?: () => void;
 }) {
-  const canInvoice = useAuth().hasAction("receiving", "purchase_invoice");
+  const { hasAction } = useAuth();
+  const canInvoice = hasAction("receiving", "purchase_invoice");
+  const canEditCards = hasAction("inventory", "edit_card");
+  const canPrice = hasAction("inventory", "set_selling_price");
   const received = note.bikes.filter((b) => b.received_at);
   const missing = note.bikes.filter((b) => !b.received_at);
   const extra = oddBikes(note);
   const damaged = received.filter((b) => b.condition_note);
   const waiting = note.stage === "submitted";
   const editable = waiting && canApprove;
+  const unchecked = uncheckedFrames(note);
 
-  // Bikes of one SKU share a name and a price, so each is typed once
-  const groups = groupBySku(received, (b) => ({ sku: b.model_version, chassis: b.chassis_number }));
-  const [forms, setForms] = useState<Record<string, Partial<GroupForm>>>({});
-  const formOf = (group: (typeof groups)[number]): GroupForm => {
-    const first = <K extends "model" | "selling_price">(key: K) => group.rows.find((b) => b[key])?.[key];
-    return {
-      brand: group.rows[0]!.brand,
-      sku: group.sku ?? "",
-      model: first("model") ?? "",
-      price: String(first("selling_price") ?? ""),
-      ...forms[group.key],
-    };
+  const groups = groupByCard(received);
+  const [forms, setForms] = useState<Record<string, Partial<CardForm>>>({});
+  const formOf = (group: (typeof groups)[number]): CardForm => {
+    const model = group.rows.find((b) => b.model)?.model ?? "";
+    return { code: group.rows[0]!.model_version ?? "", model, ...forms[group.key] };
   };
-  const edit = (key: string, patch: Partial<GroupForm>) =>
+  const edit = (key: string, patch: Partial<CardForm>) =>
     setForms((all) => ({ ...all, [key]: { ...all[key], ...patch } }));
 
   async function approve() {
+    if (unchecked.length > 0) return alertError(`เทียบเลขตัวถังอีก ${unchecked.length} คันกับใบส่งของก่อน (ช่องสีเหลือง)`);
     const bikes: Array<Record<string, unknown>> = [];
-    for (const group of groups) {
+    const cards: Array<Record<string, unknown>> = [];
+    for (const group of groups.filter((g) => !g.known)) {
       const form = formOf(group);
-      const name = form.sku || group.rows[0]!.chassis_number.slice(0, 8);
-      if (!form.model.trim()) return alertError(`กรุณาใส่ชื่อรุ่นของ ${name}`);
-      if (toNum(form.price) <= 0) return alertError(`กรุณาใส่ราคาขายของ ${form.model}`);
-      for (const bike of group.rows) {
-        bikes.push({
-          id: bike.id,
-          brand: form.brand.trim() || undefined,
-          model: form.model.trim(),
-          model_version: form.sku.trim() || null,
-          selling_price: toNum(form.price),
-        });
-      }
+      // Someone may type the whole product code; the colour code is not the same for all of them
+      const { model_version } = splitCode(form.code);
+      const model = form.model.trim();
+      for (const bike of group.rows) bikes.push({ id: bike.id, model: model || null, model_version });
+      if (canEditCards && model_version && model) cards.push({ model_version, brand: group.rows[0]!.brand, model });
     }
     const ok = await confirm({
       title: `อนุมัติรถ ${received.length} คันเข้าสต็อก?`,
-      text: "รถจะขายได้ทันที ส่วนต้นทุนจะมาจากใบกำกับภาษีซื้อที่ทำทีหลัง หลังอนุมัติจะแก้ใบรับไม่ได้",
+      text: "ขายได้เมื่อเจ้าของร้านตั้งราคาขายแล้ว ส่วนต้นทุนมาจากใบกำกับภาษีซื้อ หลังอนุมัติจะแก้ใบรับไม่ได้",
       confirmText: "อนุมัติเข้าสต็อก",
     });
     if (!ok) return;
-    if (await change("POST", `/${note.id}/approve`, { expected_updated_at: note.updated_at, bikes }, "อนุมัติไม่สำเร็จ")) {
+    const body = { expected_updated_at: note.updated_at, ...(bikes.length > 0 && { bikes }), ...(cards.length > 0 && { cards }) };
+    if (await change("POST", `/${note.id}/approve`, body, "อนุมัติไม่สำเร็จ")) {
       toastSuccess(`รถ ${received.length} คันเข้าสต็อกแล้ว`);
     }
   }
+
+  const saveBikes = (changes: Array<Record<string, unknown>>) => change("PATCH", `/${note.id}/bikes`, { bikes: changes });
 
   const [returning, setReturning] = useState(false);
   const [reason, setReason] = useState("");
@@ -1458,7 +1778,7 @@ function Approval({
           <ul className="mt-1 space-y-0.5">
             {missing.map((b) => (
               <li key={b.id}>
-                <Frame number={b.chassis_number} /> <span className="text-xs text-gray-500">{describe(b)}</span>
+                <BikeFacts bike={b} />
               </li>
             ))}
           </ul>
@@ -1466,82 +1786,115 @@ function Approval({
       )}
 
       <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-gray-900">
-          {editable ? "ตรวจรุ่นและใส่ราคาขาย ทีละ SKU" : "รถที่รับ แยกตาม SKU"}
-        </h3>
+        <h3 className="text-sm font-semibold text-gray-900">รถที่รับ</h3>
+        {editable && unchecked.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <p>เลขตัวถัง {unchecked.length} คันอ่านจากรูป ยังไม่มีใครเทียบ ดูช่องสีเหลืองกับใบส่งของก่อนอนุมัติ</p>
+            {unchecked.length > 1 && (
+              <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} text={`ตรงกันทั้ง ${unchecked.length} คัน`} />
+            )}
+          </div>
+        )}
         {groups.map((group) => {
           const form = formOf(group);
+          const head = group.rows[0]!;
+          const near = head.near_card;
           return (
             <div key={group.key} className="rounded-xl border border-gray-200">
-              <div className="grid grid-cols-2 gap-3 border-b border-gray-100 bg-gray-50 px-4 py-3 lg:grid-cols-6">
-                {editable ? (
-                  <>
-                    <Label text="SKU (แบบ)">
-                      <input
-                        type="text"
-                        value={form.sku}
-                        placeholder="เติมจากใบกำกับได้"
-                        onChange={(e) => edit(group.key, { sku: e.target.value.toUpperCase() })}
-                        className={`${INPUT} ${PLAIN} font-mono placeholder:font-sans`}
-                      />
-                    </Label>
-                    <Label text="ยี่ห้อ">
-                      <input
-                        type="text"
-                        value={form.brand}
-                        onChange={(e) => edit(group.key, { brand: e.target.value })}
-                        className={`${INPUT} ${PLAIN}`}
-                      />
-                    </Label>
-                    <div className="order-1 col-span-2 lg:order-none">
-                      <Label text="รุ่น">
-                        <input
-                          type="text"
-                          value={form.model}
-                          onChange={(e) => edit(group.key, { model: e.target.value })}
-                          className={`${INPUT} ${form.model.trim() ? PLAIN : MARKED}`}
-                        />
-                      </Label>
-                    </div>
-                    <div className="order-1 lg:order-none">
-                      <Label text="ราคาขายต่อคัน (รวม VAT)">
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          min={0}
-                          step={0.01}
-                          value={form.price}
-                          onChange={(e) => edit(group.key, { price: e.target.value })}
-                          className={`${INPUT} ${toNum(form.price) > 0 ? PLAIN : MARKED}`}
-                        />
-                      </Label>
-                    </div>
-                  </>
-                ) : (
-                  <div className="lg:col-span-5">
+              <div className="space-y-3 rounded-t-xl border-b border-gray-100 bg-gray-50 px-4 py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
                     <p className="font-semibold text-gray-900">
-                      {form.brand}{" "}
-                      {group.sku && <span className="mr-2 font-mono">{group.sku}</span>}
-                      {form.model || "ยังไม่ทราบรุ่น"}
+                      {head.brand} {form.model || (group.known ? "" : "ยังไม่ทราบรุ่น")}
                     </p>
-                    <p className="text-sm text-gray-600">ราคาขาย {formatPrice(form.price)}</p>
+                    <p className="text-sm text-gray-600">
+                      {head.model_version && <span className="mr-2 font-mono">{head.model_version}</span>}
+                      {group.rows.length} คัน · {countColors(group.rows.map((b) => b.color))}
+                    </p>
+                  </div>
+                  {editable && (
+                    <span
+                      className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
+                        group.known ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"
+                      }`}
+                    >
+                      {group.known ? "✓ ตรงกับ item card" : "ยังไม่มี item card"}
+                    </span>
+                  )}
+                </div>
+                {editable && !group.known && near && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    <p>
+                      รหัสใกล้กับ <span className="font-mono">{near.model_version}</span> {near.model} อาจอ่านจากรูปผิด
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => saveBikes(group.rows.map((b) => ({ id: b.id, model_version: near.model_version })))}
+                      className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 font-medium text-amber-900"
+                    >
+                      ใช้การ์ดนี้
+                    </button>
                   </div>
                 )}
-                <div className="order-2 self-center text-right text-sm lg:order-none">
-                  <p className="text-lg font-bold text-gray-900">{group.rows.length} คัน</p>
-                  <p className="text-xs text-gray-500">{countColors(group.rows.map((b) => b.color))}</p>
-                </div>
+                {editable && !group.known && (
+                  <div>
+                    <div className="grid gap-3 sm:grid-cols-5">
+                      {!head.model_version && (
+                        <div className="sm:col-span-2">
+                          <Label text="แบบ (SKU)">
+                            <input
+                              type="text"
+                              value={form.code}
+                              placeholder="ถ้ามีบนใบ เติมทีหลังได้"
+                              onChange={(e) => edit(group.key, { code: e.target.value.toUpperCase() })}
+                              className={`${INPUT} ${PLAIN} font-mono placeholder:font-sans`}
+                            />
+                          </Label>
+                        </div>
+                      )}
+                      <div className={head.model_version ? "sm:col-span-5" : "sm:col-span-3"}>
+                        <Label text="รุ่น">
+                          <input
+                            type="text"
+                            value={form.model}
+                            placeholder="เติมทีหลังได้"
+                            onChange={(e) => edit(group.key, { model: e.target.value })}
+                            className={`${INPUT} ${PLAIN}`}
+                          />
+                        </Label>
+                      </div>
+                    </div>
+                    <p className="mt-1.5 text-xs text-gray-600">
+                      {canEditCards
+                        ? "ใส่รุ่นครั้งเดียว ระบบเก็บเป็น item card ให้ คันต่อไปเติมเอง"
+                        : "อนุมัติได้เลย ผู้ที่ทำ item card ได้จะเติมให้ทีหลัง"}
+                    </p>
+                  </div>
+                )}
               </div>
               <ul className="grid gap-x-6 px-4 py-2 sm:grid-cols-2">
                 {group.rows.map((b) => (
                   <li key={b.id} className="flex flex-wrap items-baseline justify-between gap-x-2 border-b border-gray-50 py-1.5">
-                    <span>
-                      <Frame number={b.chassis_number} />{" "}
-                      <span className="text-xs text-gray-500">{b.color ?? ""}</span>
-                    </span>
+                    <BikeFacts
+                      bike={b}
+                      frame={
+                        editable && frameUnsure(b) ? (
+                          <span className="my-1 block w-full">
+                            <FrameCheck bike={b} save={(_, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })} />
+                          </span>
+                        ) : undefined
+                      }
+                    />
+                    {editable && !b.color && (
+                      <span className="my-1 w-full">
+                        <Cell bike={b} field="color" label="สี (เติมทีหลังได้)" disabled={busy} save={(bike, changes) => saveBikes([{ id: bike.id, ...changes }])} />
+                      </span>
+                    )}
                     <span className="text-xs text-gray-500">
                       {extra.includes(b) && <span className="mr-1 text-amber-700">นอกใบ</span>}
                       {b.scan_method === "manual" && <span className="mr-1">รับด้วยมือ</span>}
+                      {waiting && !canApprove && frameUnsure(b) && <span className="mr-1 text-amber-700">รอเทียบเลขตัวถัง</span>}
                       {note.stage === "approved" &&
                         (b.invoice ? (
                           <span className={b.invoice.status === "confirmed" ? "text-green-700" : "text-amber-700"}>
@@ -1561,10 +1914,19 @@ function Approval({
         })}
       </section>
 
-      {note.stage === "approved" && canInvoice && received.some((b) => !b.invoice) && (
-        <Link href={`/purchase-invoices?note=${note.id}`} className={`${PRIMARY} inline-block`}>
-          ทำใบกำกับภาษีซื้อจากใบรับนี้
-        </Link>
+      {note.stage === "approved" && (
+        <div className="flex flex-wrap gap-3">
+          {canInvoice && received.some((b) => !b.invoice) && (
+            <Link href={`/purchase-invoices?note=${note.id}`} className={`${PRIMARY} inline-block`}>
+              ทำใบกำกับภาษีซื้อจากใบรับนี้
+            </Link>
+          )}
+          {canPrice && received.some((b) => b.motorcycle_status !== "sold") && (
+            <Link href="/inventory?prices=1" className={`${SECONDARY} inline-block`}>
+              ตั้งราคาขาย
+            </Link>
+          )}
+        </div>
       )}
 
       {waiting && !canApprove && (
@@ -1602,6 +1964,7 @@ function Approval({
             <button type="button" onClick={approve} disabled={busy} className={APPROVE}>
               อนุมัติเข้าสต็อก {received.length} คัน
             </button>
+            <p className="w-full text-right text-xs text-gray-500">ไม่ต้องใส่ราคา เจ้าของร้านตั้งราคาขายทีละคันในคลังสินค้า</p>
           </div>
         ))}
     </div>

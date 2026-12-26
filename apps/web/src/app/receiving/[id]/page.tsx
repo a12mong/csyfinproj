@@ -265,8 +265,8 @@ export default function ReceivingDetailPage() {
         )}
         {bikesWithoutPrice.length > 0 && (
           <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            ยังไม่มีราคาขาย: {bikesWithoutPrice.map((it) => it.description).join(", ")} กด &quot;แก้ไข&quot;
-            เพื่อใส่ราคาขายก่อนตรวจรับ
+            ยังไม่มีราคาขาย: {bikesWithoutPrice.map((it) => it.description).join(", ")} ตรวจรับได้เลย
+            เจ้าของร้านตั้งราคาทีหลังในคลังสินค้า
           </div>
         )}
         {totalDiffers && (
@@ -408,13 +408,13 @@ export default function ReceivingDetailPage() {
                               รุ่น / ปี
                             </th>
                             <th className="text-left px-3 py-2 font-medium text-gray-500">
+                              สี
+                            </th>
+                            <th className="text-left px-3 py-2 font-medium text-gray-500">
                               เลขตัวถัง
                             </th>
                             <th className="text-left px-3 py-2 font-medium text-gray-500">
                               เลขเครื่องยนต์
-                            </th>
-                            <th className="text-left px-3 py-2 font-medium text-gray-500">
-                              สี
                             </th>
                             <th className="text-left px-3 py-2 font-medium text-gray-500">
                               สถานะ
@@ -431,14 +431,14 @@ export default function ReceivingDetailPage() {
                               <td className="px-3 py-2 text-gray-700">
                                 {moto.model} {moto.year}
                               </td>
+                              <td className="px-3 py-2 text-gray-600">
+                                {moto.color}
+                              </td>
                               <td className="px-3 py-2 font-mono text-gray-600">
                                 {moto.chassisNumber}
                               </td>
                               <td className="px-3 py-2 font-mono text-gray-600">
                                 {moto.engineNumber}
-                              </td>
-                              <td className="px-3 py-2 text-gray-600">
-                                {moto.color}
                               </td>
                               <td className="px-3 py-2">
                                 <span
@@ -472,9 +472,9 @@ export default function ReceivingDetailPage() {
                     <ul className="mt-2 space-y-1 text-xs text-gray-600">
                       {item.units.map((u) => (
                         <li key={u.chassis_number}>
-                          เลขตัวถัง <span className="font-mono text-gray-900">{u.chassis_number}</span> · เลขเครื่องยนต์{" "}
+                          {item.description} · {item.color ? `สี${item.color}` : "ไม่ระบุสี"} · เลขตัวถัง{" "}
+                          <span className="font-mono text-gray-900">{u.chassis_number}</span> · เลขเครื่องยนต์{" "}
                           <span className="font-mono text-gray-900">{u.engine_number}</span>
-                          {item.color && ` · สี${item.color}`}
                         </li>
                       ))}
                     </ul>

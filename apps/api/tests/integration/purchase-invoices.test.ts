@@ -29,7 +29,7 @@ async function receive(call: Call, numbers: number[]): Promise<string[]> {
   const sent = (await call("POST", `/bike-receivings/${note.id}/submit`, {})).body.data;
   const done = await call("POST", `/bike-receivings/${note.id}/approve`, {
     expected_updated_at: sent.updated_at,
-    bikes: sent.bikes.map((b: any) => ({ id: b.id, model: "TESTER 125", model_version: "XY1200", selling_price: 60000 })),
+    bikes: sent.bikes.map((b: any) => ({ id: b.id, model: "TESTER 125", model_version: "XY1200" })),
   });
   expect(done.status).toBe(200);
   return done.body.data.bikes.map((b: any) => b.motorcycle_id);
@@ -190,7 +190,7 @@ describe("Purchase tax invoices", () => {
   it("gives a bike that was already sold its cost, but not another engine number", async () => {
     const call = await callerFor();
     const ids = await receive(call, [1]);
-    await call("PATCH", `/motorcycles/${ids[0]}`, { engine_number: engine(1) });
+    await call("PATCH", `/motorcycles/${ids[0]}`, { engine_number: engine(1), selling_price: 60000 });
     const customer = await factories.createCustomer();
     const sale = await call("POST", "/sales", {
       invoice_customer_id: customer.id, buyer_customer_id: customer.id, motorcycle_id: ids[0],

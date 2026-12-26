@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { Customer, Motorcycle, PaginatedResponse } from "@csyfinproj/shared";
 import { BikeText } from "@/components/Bike";
 import { apiFetch } from "@/lib/api";
+import { notForSale } from "@/lib/bikeCards";
 import { formatPrice } from "@/lib/format";
 import { loadError, useLatest } from "../../payments/helpers";
 
@@ -175,7 +176,7 @@ function CustomerSearch({ label, onChange }: { label: string; onChange: (custome
 const Bike = ({ bike }: { bike: Motorcycle }) => (
   <span className="block min-w-0">
     <BikeText bike={bike} />
-    {!bike.engineNumber && <span className="block text-xs text-amber-700">ใส่หมายเลขเครื่องในคลังสินค้าก่อนขาย</span>}
+    {notForSale(bike) && <span className="block text-xs text-amber-700">{notForSale(bike)}</span>}
   </span>
 );
 
@@ -204,7 +205,7 @@ function BikeSearch({ onChange }: { onChange: (bike: Motorcycle) => void }) {
   async function takeOnly() {
     if (!search.trim()) return;
     const rows = await load(search);
-    if (rows.length === 1 && rows[0]!.engineNumber) onChange(rows[0]!);
+    if (rows.length === 1 && !notForSale(rows[0]!)) onChange(rows[0]!);
   }
 
   return (
@@ -232,7 +233,7 @@ function BikeSearch({ onChange }: { onChange: (bike: Motorcycle) => void }) {
       ) : (
         <div className={LIST}>
           {result.rows.map((m) => (
-            <Choice key={m.id} right={formatPrice(m.sellingPrice)} disabled={!m.engineNumber} onClick={() => onChange(m)}>
+            <Choice key={m.id} right={formatPrice(m.sellingPrice)} disabled={!!notForSale(m)} onClick={() => onChange(m)}>
               <Bike bike={m} />
             </Choice>
           ))}
@@ -276,7 +277,7 @@ export function BikeChecklist({
   async function tickOnly() {
     if (!search.trim()) return;
     const rows = await load(search);
-    if (rows.length !== 1 || !rows[0]!.engineNumber) return;
+    if (rows.length !== 1 || notForSale(rows[0]!)) return;
     onToggle(rows, true);
     setSearch("");
   }
@@ -319,19 +320,19 @@ export function BikeChecklist({
                   <label
                     key={m.id}
                     className={`flex items-center gap-3 border-b border-gray-50 px-3 py-2 last:border-0 ${
-                      m.engineNumber ? "cursor-pointer" : "bg-gray-50"
+                      notForSale(m) ? "bg-gray-50" : "cursor-pointer"
                     } ${chosen.has(m.id) ? "bg-primary-50" : ""}`}
                   >
                     <input
                       type="checkbox"
                       checked={chosen.has(m.id)}
-                      disabled={!m.engineNumber}
+                      disabled={!!notForSale(m)}
                       onChange={(e) => onToggle([m], e.target.checked)}
                       className="h-5 w-5 shrink-0 rounded border-gray-300 accent-primary-600"
                     />
                     <span className="min-w-0">
                       <Bike bike={m} />
-                      {m.engineNumber && <span className="block text-xs font-medium tabular-nums text-gray-900">{formatPrice(m.sellingPrice)}</span>}
+                      {!notForSale(m) && <span className="block text-xs font-medium tabular-nums text-gray-900">{formatPrice(m.sellingPrice)}</span>}
                     </span>
                   </label>
                 ))}

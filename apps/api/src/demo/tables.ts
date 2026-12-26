@@ -40,6 +40,7 @@ export const CLEARED_TABLES = [
   "purchase_invoices",
   "delivery_note_bikes",
   "motorcycles",
+  "bike_cards",
   "delivery_note_items",
   "delivery_notes",
   "stock_adjustments",

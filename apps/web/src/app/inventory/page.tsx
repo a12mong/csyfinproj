@@ -20,6 +20,8 @@ import CostField, {
   costPayload,
   type CostInput,
 } from "@/components/CostField";
+import CardList from "@/components/bike-cards/CardList";
+import PricesModal from "@/components/bike-cards/PricesModal";
 import type { Motorcycle, PaginatedResponse, Addon } from "@csyfinproj/shared";
 
 const STATUS_OPTIONS = [
@@ -85,7 +87,9 @@ interface AddMotorcycleFormProps {
 }
 
 function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
-  const canSeeCost = useAuth().hasAction("inventory", "view_cost_price");
+  const { hasAction } = useAuth();
+  const canSeeCost = hasAction("inventory", "view_cost_price") && hasAction("inventory", "edit_cost_price");
+  const canPrice = hasAction("inventory", "set_selling_price");
   const [form, setForm] = useState<NewMotorcycleForm>(INITIAL_FORM);
   const [cost, setCost] = useState<CostInput>(EMPTY_COST);
   const [errors, setErrors] = useState<Partial<NewMotorcycleForm> & { cost?: string }>({});
@@ -112,8 +116,7 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
     if (!form.color.trim()) newErrors.color = "กรุณากรอกสี";
     const badCost = canSeeCost ? costError(cost) : undefined;
     if (badCost) newErrors.cost = badCost;
-    const sellingPrice = parseFloat(form.selling_price);
-    if (!form.selling_price || isNaN(sellingPrice) || sellingPrice <= 0) {
+    if (form.selling_price && !(parseFloat(form.selling_price) > 0)) {
       newErrors.selling_price = "กรุณากรอกราคาขายที่ถูกต้อง";
     }
     setErrors(newErrors);
@@ -137,7 +140,7 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
           engine_number: form.engine_number.trim(),
           color: form.color.trim(),
           ...(canSeeCost && costPayload(cost)),
-          selling_price: parseFloat(form.selling_price),
+          ...(form.selling_price && { selling_price: parseFloat(form.selling_price) }),
         }),
       });
       toastSuccess("เพิ่มรถเรียบร้อยแล้ว");
@@ -257,24 +260,26 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
         />
       )}
       {!canSeeCost && (
-        <p className="text-xs text-gray-500">ราคาทุนให้ผู้ที่มีสิทธิ์ดูราคาทุนกรอกเพิ่มภายหลัง</p>
+        <p className="text-xs text-gray-500">ราคาทุนให้ผู้ที่มีสิทธิ์แก้ราคาทุนกรอกเพิ่มภายหลัง</p>
       )}
 
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          ราคาขายรวม VAT (บาท) <span className="text-red-500">*</span>
-        </label>
-        <input
-          type="number"
-          value={form.selling_price}
-          onChange={(e) => set("selling_price", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-          placeholder="84900"
-          min={1}
-          step={0.01}
-        />
-        <FieldError message={errors.selling_price} />
-      </div>
+      {canPrice ? (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">ราคาขายรวม VAT (บาท)</label>
+          <input
+            type="number"
+            value={form.selling_price}
+            onChange={(e) => set("selling_price", e.target.value)}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+            placeholder="ตั้งทีหลังได้"
+            min={1}
+            step={0.01}
+          />
+          <FieldError message={errors.selling_price} />
+        </div>
+      ) : (
+        <p className="text-xs text-gray-500">ราคาขายให้เจ้าของร้านตั้งทีหลัง รถจะขายได้เมื่อมีราคา</p>
+      )}
 
       <div className="flex gap-2 pt-2">
         <button
@@ -324,7 +329,8 @@ interface AddonFormProps {
 }
 
 function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
-  const canSeeCost = useAuth().hasAction("inventory", "view_cost_price");
+  const { hasAction } = useAuth();
+  const canSeeCost = hasAction("inventory", "view_cost_price") && hasAction("inventory", "edit_cost_price");
   const [form, setForm] = useState<AddonFormState>(() => {
     if (addon) {
       return {
@@ -572,7 +578,13 @@ export default function InventoryPage() {
   const { hasPermission, hasAction } = useAuth();
   const canEdit = hasPermission("inventory", "canEdit");
   const canSeeCost = hasAction("inventory", "view_cost_price");
-  const [activeTab, setActiveTab] = useState<"motorcycles" | "addons" | "services">("motorcycles");
+  const canPrice = hasAction("inventory", "set_selling_price");
+  const canEditCards = hasAction("inventory", "edit_card");
+  const [activeTab, setActiveTab] = useState<"motorcycles" | "cards" | "addons" | "services">("motorcycles");
+  const [addingCard, setAddingCard] = useState(false);
+  /** Bikes in stock that wait for a selling price */
+  const [unpriced, setUnpriced] = useState(0);
+  const [showPrices, setShowPrices] = useState(false);
 
   // Motorcycles State
   const [motorcycles, setMotorcycles] = useState<Motorcycle[]>([]);
@@ -655,6 +667,20 @@ export default function InventoryPage() {
     }
   }, [motoPage, motoSearch, motoStatusFilter, motoSortBy, motoSortOrder, activeTab, fetchMotorcycles]);
 
+  const countUnpriced = useCallback(() => {
+    apiFetch<PaginatedResponse<Motorcycle>>("/motorcycles?unpriced=true&limit=1")
+      .then((res) => setUnpriced(res.total))
+      .catch(() => undefined); // the list itself says what is wrong
+  }, []);
+  useEffect(countUnpriced, [countUnpriced]);
+
+  // Links to this page: ?tab=cards, ?prices=1
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get("tab") === "cards") setActiveTab("cards");
+    if (query.has("prices")) setShowPrices(true);
+  }, []);
+
   // Sync Addons
   useEffect(() => {
     if (activeTab === "addons" || activeTab === "services") {
@@ -681,7 +707,12 @@ export default function InventoryPage() {
 
   function handleAddMotoSuccess() {
     setShowAddMotoModal(false);
+    refreshMotorcycles();
+  }
+
+  function refreshMotorcycles() {
     fetchMotorcycles(motoPage, motoSearch, motoStatusFilter, motoSortBy, motoSortOrder);
+    countUnpriced();
   }
 
   // Handlers for Addons
@@ -787,24 +818,34 @@ export default function InventoryPage() {
     <DashboardLayout>
       <div className="px-8 py-6">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="mb-6 flex items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">คลังสินค้า</h1>
             <p className="text-sm text-gray-500 mt-1">
               {activeTab === "motorcycles"
                 ? `รถ${TH.motorcycleStatus[motoStatusFilter] ?? "ทั้งหมด"} ${totalMotorcycles} คัน`
+                : activeTab === "cards"
+                ? "ข้อมูลหลักของรถแต่ละแบบ (SKU) ใช้เติมยี่ห้อและรุ่นตอนรับรถ"
                 : activeTab === "addons"
                 ? `อะไหล่/อุปกรณ์เสริม ${filteredParts.length} รายการ`
                 : `รายการบริการ ${filteredServices.length} รายการ`}
             </p>
           </div>
 
-          {canEdit && (
+          {activeTab === "cards" && canEditCards && (
+            <button
+              onClick={() => setAddingCard(true)}
+              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
+            >
+              <span>+</span> เพิ่ม item card
+            </button>
+          )}
+          {canEdit && activeTab !== "cards" && (
             <div>
               {activeTab === "motorcycles" ? (
                 <button
                   onClick={() => setShowAddMotoModal(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+                  className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
                 >
                   <span>+</span> เพิ่มรถ
                 </button>
@@ -814,7 +855,7 @@ export default function InventoryPage() {
                     setEditingAddon(null);
                     setShowAddAddonModal(true);
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+                  className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
                 >
                   <span>+</span> เพิ่มอะไหล่/อุปกรณ์เสริม
                 </button>
@@ -824,7 +865,7 @@ export default function InventoryPage() {
                     setEditingAddon(null);
                     setShowAddAddonModal(true);
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+                  className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
                 >
                   <span>+</span> เพิ่มรายการบริการ
                 </button>
@@ -834,7 +875,8 @@ export default function InventoryPage() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex border-b border-gray-200 mb-6">
+        {/* On a phone the tabs are wider than the screen and slide */}
+        <div className="mb-6 flex overflow-x-auto whitespace-nowrap border-b border-gray-200">
           <button
             onClick={() => changeTab("motorcycles")}
             className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
@@ -844,6 +886,16 @@ export default function InventoryPage() {
             }`}
           >
             รถจักรยานยนต์
+          </button>
+          <button
+            onClick={() => changeTab("cards")}
+            className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
+              activeTab === "cards"
+                ? "border-primary-600 text-primary-600"
+                : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+            }`}
+          >
+            Item card รถ
           </button>
           <button
             onClick={() => changeTab("addons")}
@@ -868,8 +920,26 @@ export default function InventoryPage() {
         </div>
 
         {/* ─── TAB 1: Motorcycles ────────────────────────────────────────────── */}
+        {activeTab === "cards" && <CardList adding={addingCard} onAddingDone={() => setAddingCard(false)} />}
+
         {activeTab === "motorcycles" && (
           <>
+            {unpriced > 0 && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <p>
+                  <span className="font-semibold">รถ {unpriced} คันยังไม่ตั้งราคาขาย</span> ขายไม่ได้จนกว่าจะมีราคา
+                </p>
+                {canPrice && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPrices(true)}
+                    className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-700"
+                  >
+                    ตั้งราคาขาย
+                  </button>
+                )}
+              </div>
+            )}
             {/* Filters & Controls */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
               {/* Status Sub-tabs (Pills) */}
@@ -1003,7 +1073,11 @@ export default function InventoryPage() {
                           />
                           {canSeeCost && <CostCells costPrice={moto.costPrice} costVat={moto.costVat} />}
                           <td className="px-5 py-3 text-right text-gray-900 font-medium">
-                            {formatPrice(moto.sellingPrice)}
+                            {moto.sellingPrice === null ? (
+                              <span className="font-normal text-amber-700">ยังไม่ตั้งราคา</span>
+                            ) : (
+                              formatPrice(moto.sellingPrice)
+                            )}
                           </td>
                           <td className="px-5 py-3">
                             <StatusBadge status={moto.status} />
@@ -1307,6 +1381,16 @@ export default function InventoryPage() {
           </>
         )}
       </div>
+
+      {showPrices && canPrice && (
+        <PricesModal
+          onClose={() => setShowPrices(false)}
+          onSaved={() => {
+            setShowPrices(false);
+            refreshMotorcycles();
+          }}
+        />
+      )}
 
       {/* Add Motorcycle Modal */}
       <FormModal

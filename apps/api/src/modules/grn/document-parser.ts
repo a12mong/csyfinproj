@@ -322,6 +322,8 @@ function parseBikes(lines: string[]): ParsedBike[] {
 
 // ─── Whole document ───────────────────────────────────────────────────────────
 
+const YAMAHA = "บริษัท ไทยยามาฮ่ามอเตอร์ จำกัด";
+
 export function parseDocumentText(raw: string): ParsedDocument {
   const lines = cleanText(raw);
   const all = lines.join("\n");
@@ -352,7 +354,7 @@ export function parseDocumentText(raw: string): ParsedDocument {
     ls.filter((l) => !isOrderLine(l)).flatMap(datesIn)[0] ?? null;
 
   const supplier_name = /YAMAHA ?MOTOR|ยามาฮ่?า ?มอเตอร/i.test(all)
-    ? "บริษัท ไทยยามาฮ่ามอเตอร์ จำกัด"
+    ? YAMAHA
     : first(/(บริษัท .+? จำกัด)/, topText);
 
   // Order lines above the parts: "-----No : 123 DATE : 01/01/2026"
@@ -400,7 +402,8 @@ export function parseDocumentText(raw: string): ParsedDocument {
   return {
     document_type,
     delivery_note,
-    supplier_name,
+    // Such a job number is printed on Yamaha's own form only
+    supplier_name: supplier_name ?? (trip ? YAMAHA : null),
     supplier_tax_id: first(/\b(\d{13})\b/, topText),
     supplier_branch:
       first(/สาขาที่?\s*(\d{3,5})/, topText) ??

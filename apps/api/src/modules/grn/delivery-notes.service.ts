@@ -11,6 +11,7 @@ import {
   toSatang,
   type PricedDocument,
 } from "./document-math.js";
+import { fillFromCards } from "../bike-cards/service.js";
 import { parseDocumentText } from "./document-parser.js";
 import { readDocumentPhoto } from "./document-reader.js";
 import type {
@@ -451,9 +452,6 @@ async function postStock(tx: Tx, note: { vatAmount: Prisma.Decimal | null }, ite
   const bikes = lines.filter(({ item }) => item.itemType === "motorcycle");
   const parts = lines.filter(({ item }) => item.itemType !== "motorcycle");
 
-  if (bikes.some(({ item }) => !item.sellingPrice)) {
-    throw httpError(409, "กรุณาใส่ราคาขายของรถทุกคันก่อนตรวจรับ");
-  }
   const units = items.flatMap(unitsOf);
   if (units.length > 0) await assertUnitsNotInStock(tx, units);
 
@@ -517,12 +515,14 @@ async function postStock(tx: Tx, note: { vatAmount: Prisma.Decimal | null }, ite
         modelCode: item.modelCode,
         costPrice: item.unitCost,
         costVat,
-        sellingPrice: item.sellingPrice!,
+        // Without one the owner sets it for each bike in stock
+        sellingPrice: item.sellingPrice,
         status: "in_stock" as const,
         deliveryNoteItemId: item.id,
       })),
     });
   }
+  await fillFromCards(tx, bikes.map(({ item }) => item.modelVersion));
 }
 
 /**
@@ -952,7 +952,7 @@ export async function lookupItems(query: {
           model: same[0]!.model,
           last_unit_cost: same[0]!.costPrice!.toNumber(),
           last_unit_vat: num(same[0]!.costVat),
-          selling_price: same[0]!.sellingPrice.toNumber(),
+          selling_price: num(same.find((b) => b.sellingPrice)?.sellingPrice),
           colors: [...colors].map(([model_code, color]) => ({ model_code, color })),
         },
       ];

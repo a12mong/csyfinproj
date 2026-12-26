@@ -4,14 +4,16 @@ import {
   createMotorcycleSchema,
   updateMotorcycleSchema,
   listMotorcyclesSchema,
+  setPricesSchema,
 } from "./motorcycles.schemas.js";
 import {
   createMotorcycle,
   listMotorcycles,
   getMotorcycle,
+  setPrices,
   updateMotorcycle,
 } from "./motorcycles.service.js";
-import { bodyWithAllowedCost } from "../../lib/cost-vat.js";
+import { bodyWithAllowedCost, canEditCost } from "../../lib/cost-vat.js";
 import { sendError } from "../../lib/http-error.js";
 
 export const motorcyclesRouter: IRouter = Router();
@@ -49,6 +51,15 @@ async function stripPrices<T extends Record<string, unknown>>(
   });
 }
 
+/** The body without the prices this user may not set. */
+async function allowedBody(req: Request): Promise<unknown> {
+  const body = await bodyWithAllowedCost(req);
+  if (typeof body !== "object" || body === null || !("selling_price" in body)) return body;
+  if (await userCan(req, "inventory.set_selling_price")) return body;
+  const { selling_price: _price, ...allowed } = body;
+  return allowed;
+}
+
 // GET /api/v1/motorcycles
 motorcyclesRouter.get("/", requirePermission("inventory", "view"), async (req, res) => {
   const parsed = listMotorcyclesSchema.safeParse(req.query);
@@ -61,6 +72,20 @@ motorcyclesRouter.get("/", requirePermission("inventory", "view"), async (req, r
     const result = await listMotorcycles(parsed.data);
     const data = await stripPrices(req, result.data as Record<string, unknown>[]);
     res.json({ ...result, data });
+  } catch (err: unknown) {
+    sendError(res, err);
+  }
+});
+
+// PUT /api/v1/motorcycles/prices — selling prices of several bikes, each its own
+motorcyclesRouter.put("/prices", requirePermission("inventory", "set_selling_price"), async (req, res) => {
+  const parsed = setPricesSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    res.json({ data: await setPrices(parsed.data) });
   } catch (err: unknown) {
     sendError(res, err);
   }
@@ -80,12 +105,12 @@ motorcyclesRouter.get("/:id", requirePermission("inventory", "view"), async (req
 // POST /api/v1/motorcycles
 motorcyclesRouter.post("/", requirePermission("inventory", "edit"), async (req, res) => {
   try {
-    const parsed = createMotorcycleSchema.safeParse(await bodyWithAllowedCost(req));
+    const parsed = createMotorcycleSchema.safeParse(await allowedBody(req));
     if (!parsed.success) {
       res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
       return;
     }
-    if (parsed.data.cost_price === undefined && (await userCan(req, "inventory.view_cost_price"))) {
+    if (parsed.data.cost_price === undefined && (await canEditCost(req))) {
       res.status(400).json({ error: "กรุณากรอกราคาทุน (ใส่ 0 ถ้าไม่มีทุน)" });
       return;
     }
@@ -100,7 +125,7 @@ motorcyclesRouter.post("/", requirePermission("inventory", "edit"), async (req, 
 // PATCH /api/v1/motorcycles/:id
 motorcyclesRouter.patch("/:id", requirePermission("inventory", "edit"), async (req, res) => {
   try {
-    const parsed = updateMotorcycleSchema.safeParse(await bodyWithAllowedCost(req));
+    const parsed = updateMotorcycleSchema.safeParse(await allowedBody(req));
     if (!parsed.success) {
       res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
       return;
