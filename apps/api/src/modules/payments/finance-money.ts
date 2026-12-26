@@ -4,10 +4,18 @@ import { prisma } from "../../lib/prisma.js";
 import { httpError } from "../../lib/http-error.js";
 import { FRESH_READS, lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import { effectivePurpose, PURPOSE_LABELS, settledBy } from "../../lib/sale-receivables.js";
-import { satang, sumOf } from "../finance/money.js";
-import type { FinanceMoneyInput } from "./sales.schemas.js";
+import { satang, sumOf } from "../../lib/money.js";
 
 type FinancePurpose = "finance_payout" | "commission";
+
+/** What a finance company transferred: see financeMoneySchema of the sales */
+export interface FinanceMoneyInput {
+  received_on: string;
+  payout: number;
+  commission: number;
+  withheld_tax: number;
+  slip_image?: string;
+}
 
 export const isFinanceMoney = (purpose: string): purpose is FinancePurpose =>
   purpose === "finance_payout" || purpose === "commission";

@@ -3,8 +3,12 @@ import jwt from "jsonwebtoken";
 import { httpError } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
 import type { AuthPayload } from "../../middleware/auth.js";
-import { loginIdentifier } from "./auth.schemas.js";
-import type { ChangePasswordInput, LoginInput, RegisterInput } from "./auth.schemas.js";
+import {
+  type ChangePasswordInput,
+  loginIdentifier,
+  type LoginInput,
+  type RegisterInput,
+} from "./auth.schemas.js";
 
 export interface UserDto {
   id: string;

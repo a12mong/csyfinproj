@@ -5,10 +5,10 @@ import {
   dueDateFor,
   minimumMonthlyAmount,
   standardMonthlyAmount,
-  todayInBangkok,
   type RoundingStep,
   type ScheduleTerms,
 } from "../../src/modules/contracts/installment-schedule.js";
+import { todayInBangkok } from "../../src/lib/dates.js";
 import { scheduleLockReason } from "../../src/modules/contracts/schedule-edit.service.js";
 
 const d = (iso: string) => new Date(`${iso}T00:00:00.000Z`);

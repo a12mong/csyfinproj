@@ -2,9 +2,8 @@ import type { Payment } from "@prisma/client";
 import { parsePaging } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
 import { effectivePurpose, type PaymentPurpose } from "../../lib/sale-receivables.js";
-import { UNAPPROVED_RECEIPTS } from "../deposits/ledger.js";
-import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
-import { billLedger, figuresOf } from "../wholesale/figures.js";
+import { billFiguresOf, billLedger, UNAPPROVED_RECEIPTS } from "../balances/index.js";
+import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
 import type { ListBillsQuery } from "./payments.schemas.js";
 import { bike, paymentsOrder, paymentsWhere, person, saleSummary, slipTotals } from "./payments.service.js";
 
@@ -210,7 +209,7 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
       bill.id,
       {
         ...bill,
-        ...figuresOf({ sales, payments }),
+        ...billFiguresOf({ sales, payments }),
         sales: sales.map(({ id, motorcycle }) => ({ id, motorcycle })),
       },
     ])

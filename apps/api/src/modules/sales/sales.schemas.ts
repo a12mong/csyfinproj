@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { businessDate } from "../../lib/dates.js";
 import { bahtAmount, counterChannel, positiveBaht } from "../../lib/form.js";
-import { depositUses } from "../wholesale/wholesale.schemas.js";
+import { depositUses } from "../deposits/index.js";
 
 // Largest value a DECIMAL(12,2) column holds
 const MAX_MONEY = 9_999_999_999.99;
@@ -107,6 +107,5 @@ export const financeMoneySchema = z
   });
 
 export type CreateSaleInput = z.infer<typeof createSaleSchema> & { slip_image?: string };
-export type FinanceMoneyInput = z.infer<typeof financeMoneySchema> & { slip_image?: string };
 export type UpdateSaleInput = z.infer<typeof updateSaleSchema>;
 export type ListSalesInput = z.infer<typeof listSalesSchema>;

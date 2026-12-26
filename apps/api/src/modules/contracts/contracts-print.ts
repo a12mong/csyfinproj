@@ -1,9 +1,8 @@
-import { maskIdCard } from "../../lib/audit.js";
+import { maskIdCard } from "../../lib/mask.js";
 import type { DateWriter } from "../../lib/dates.js";
 import { esc } from "../../lib/html.js";
 import type { Shop } from "../../lib/shop.js";
-import { describeLateFee } from "../late-fees/late-fee.js";
-import { lateFeeTermsOf } from "../late-fees/late-fees.service.js";
+import { describeLateFee, lateFeeTermsOf } from "../late-fees/index.js";
 import { rateLabel, type InterestMethod } from "./installment-schedule.js";
 
 export interface PrintOptions {

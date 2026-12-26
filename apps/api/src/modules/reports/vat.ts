@@ -2,8 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { calculateVat } from "../../lib/vat.js";
 import { LIVE_CONTRACT_STATUSES, settledBy } from "../../lib/sale-receivables.js";
-import { satang, sumOf } from "../finance/money.js";
-import { billLedger, figuresOf as billTotals } from "../wholesale/figures.js";
+import { satang, sumOf } from "../../lib/money.js";
+import { billFiguresOf as billTotals, billLedger } from "../balances/index.js";
 import { asMoments, count, dayOf, money, monthOf } from "./format.js";
 import type { Column, Report, ReportContext, Row, Sheet } from "./report.js";
 

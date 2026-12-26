@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalizeCode } from "../grn/document-math.js";
+import { normalizeCode } from "../../lib/document-math.js";
 
 const text = (message: string, max: number) => z.string().trim().min(1, message).max(max, "ข้อความยาวเกินกำหนด");
 

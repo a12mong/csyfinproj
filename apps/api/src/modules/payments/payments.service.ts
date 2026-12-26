@@ -26,16 +26,17 @@ import {
 } from "../../lib/sale-receivables.js";
 import type { CreatePaymentInput, VerifyPaymentInput, ListPaymentsQuery } from "./payments.schemas.js";
 import { createTaxInvoice, type InvoiceType } from "./invoices.service.js";
-import { DEPOSIT_PURPOSE, depositApproved, settleDeposit } from "../deposits/ledger.js";
-import { sendPaymentConfirmation } from "../notifications/notifications.service.js";
 import {
-  assessContract,
-  completeContractIfSettled,
-  reopenContract,
-} from "../late-fees/late-fees.service.js";
-import { voidReceiptsOf } from "../receipts/receipts.service.js";
-import { afterFinanceRejection, isExpected } from "../sales/finance-money.js";
-import { billFigures, settleBill } from "../wholesale/figures.js";
+  billFigures,
+  DEPOSIT_PURPOSE,
+  depositApproved,
+  settleBill,
+  settleDeposit,
+} from "../balances/index.js";
+import { sendPaymentConfirmation } from "../notifications/index.js";
+import { assessContract, completeContractIfSettled, reopenContract } from "../late-fees/index.js";
+import { voidReceiptsOf } from "../receipts/index.js";
+import { afterFinanceRejection, isExpected } from "./finance-money.js";
 
 // ─── List ─────────────────────────────────────────────────────────────────────
 

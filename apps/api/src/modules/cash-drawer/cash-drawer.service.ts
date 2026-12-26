@@ -6,8 +6,8 @@ import { FRESH_READS, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
 import { effectivePurpose, type PaymentPurpose } from "../../lib/sale-receivables.js";
-import { settleDeposits } from "../deposits/ledger.js";
-import { satang, sumOf } from "../finance/money.js";
+import { settleDeposits } from "../balances/index.js";
+import { satang, sumOf } from "../../lib/money.js";
 import { CASH_CATEGORIES, PARTS_SALES, categoryOf } from "./categories.js";
 import type {
   CreateEntriesInput,

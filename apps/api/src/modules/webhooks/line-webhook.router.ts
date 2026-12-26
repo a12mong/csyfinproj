@@ -2,9 +2,9 @@ import express, { Router, type IRouter, type Request, type Response } from "expr
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-import { createLinePayment } from "../payments/payments.service.js";
-import { linkCustomerByCode } from "../customers/customers.service.js";
-import { auditSystem } from "../../lib/audit.js";
+import { createLinePayment } from "../payments/index.js";
+import { linkCustomerByCode } from "../customers/index.js";
+import { auditSystem } from "../audit/index.js";
 
 export const lineWebhookRouter: IRouter = Router();
 

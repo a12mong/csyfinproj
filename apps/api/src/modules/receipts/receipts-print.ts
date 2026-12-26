@@ -2,7 +2,7 @@ import { bahtText } from "../../lib/baht-text.js";
 import type { DateWriter } from "../../lib/dates.js";
 import { baht, printPage } from "../../lib/print-page.js";
 import type { Shop } from "../../lib/shop.js";
-import { sumOf } from "../finance/money.js";
+import { sumOf } from "../../lib/money.js";
 import { linesOf, remainderOf, type FullReceipt } from "./receipts.service.js";
 
 /** "—" stands for "not known" on finance companies added while selling */

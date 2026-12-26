@@ -6,9 +6,9 @@ import { nextReceiptNumber } from "../../lib/doc-number.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
 import { FRESH_READS, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import { effectivePurpose, PURPOSE_LABELS, settledBy, type PaymentPurpose } from "../../lib/sale-receivables.js";
-import { satang, sumOf } from "../finance/money.js";
-import { getSetting } from "../settings/settings.service.js";
-import { billFigures } from "../wholesale/figures.js";
+import { satang, sumOf } from "../../lib/money.js";
+import { getSetting } from "../settings/index.js";
+import { billFigures } from "../balances/index.js";
 
 // A receipt says that the shop took this money, so staff issue it when they take
 // it, before anyone approves the payment. If the payment is rejected later, the

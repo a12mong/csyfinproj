@@ -27,7 +27,7 @@ import {
   type Parsed,
 } from "./values.js";
 import { formatThaiDate } from "../../lib/dates.js";
-import { dueDateFor } from "../contracts/installment-schedule.js";
+import { dueDateFor } from "../contracts/index.js";
 
 export interface Issue {
   level: "error" | "warning";

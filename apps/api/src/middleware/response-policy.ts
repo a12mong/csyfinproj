@@ -1,4 +1,4 @@
-import { maskIdCard } from "../lib/audit.js";
+import { maskIdCard } from "../lib/mask.js";
 
 /**
  * Response policy, applied to every JSON response no matter which endpoint or

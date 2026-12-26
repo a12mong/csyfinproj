@@ -15,15 +15,12 @@ import {
   saleReceivables,
   type PaymentPurpose,
 } from "../../lib/sale-receivables.js";
-import { claimBike, restockBike } from "../deposits/bikes.js";
-import { openDeposit } from "../deposits/deposits.service.js";
-import { depositApproved, planUse, settleDeposits, takeFromDeposits } from "../deposits/ledger.js";
-import { createTaxInvoice } from "../payments/invoices.service.js";
-import { rejectUndecided } from "../payments/undecided.js";
-import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
-import { receiptAfterwards } from "../receipts/receipts.service.js";
-import { cancelBikes } from "../wholesale/wholesale.service.js";
-import { isExpected } from "./finance-money.js";
+import { claimBike, restockBike } from "../inventory/index.js";
+import { openDeposit } from "../deposits/index.js";
+import { depositApproved, planUse, settleDeposits, takeFromDeposits } from "../balances/index.js";
+import { createTaxInvoice, isExpected, rejectUndecided } from "../payments/index.js";
+import { RECEIPT_OF_PAYMENT, receiptAfterwards, receiptOf } from "../receipts/index.js";
+import { cancelBikes } from "../wholesale/index.js";
 import type { CreateSaleInput, ListSalesInput, UpdateSaleInput } from "./sales.schemas.js";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;

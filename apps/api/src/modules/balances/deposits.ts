@@ -4,8 +4,8 @@ import { todayInBangkok } from "../../lib/dates.js";
 import { httpError } from "../../lib/http-error.js";
 import { lockDeposits, type Tx } from "../../lib/locks.js";
 import type { PaymentPurpose } from "../../lib/sale-receivables.js";
-import { satang } from "../finance/money.js";
-import { releaseBike } from "./bikes.js";
+import { satang } from "../../lib/money.js";
+import { holdBikeAgain, releaseBike } from "../inventory/index.js";
 
 // What is left of the money a customer left with the shop. Rows waiting for
 // approval count: the money has moved already. Rejected ones do not.
@@ -40,7 +40,7 @@ export interface DepositFigures {
   balance: number;
 }
 
-export function figuresOf(deposit: Pick<WithLedger, "payments" | "payouts">): DepositFigures {
+export function depositFiguresOf(deposit: Pick<WithLedger, "payments" | "payouts">): DepositFigures {
   const live = deposit.payments.filter((p) => !p.rejectedAt);
   const total = (rows: Array<{ amount: unknown }>) => rows.reduce((sum, r) => sum + satang(r.amount), 0);
   const incoming = live.filter((p) => p.paymentChannel !== "deposit");
@@ -57,7 +57,7 @@ export function figuresOf(deposit: Pick<WithLedger, "payments" | "payouts">): De
 }
 
 export async function depositFigures(db: typeof prisma | Tx, id: string): Promise<DepositFigures> {
-  return figuresOf(await db.customerDeposit.findUniqueOrThrow({ where: { id }, include: ledgerInclude }));
+  return depositFiguresOf(await db.customerDeposit.findUniqueOrThrow({ where: { id }, include: ledgerInclude }));
 }
 
 /**
@@ -76,15 +76,8 @@ export async function settleDeposit(tx: Tx, deposit: CustomerDeposit): Promise<D
   }
   if (deposit.kind === "booking" && deposit.motorcycleId) {
     if (closed) await releaseBike(tx, deposit.motorcycleId, deposit.id);
-    else if (deposit.closedAt) {
-      // Money came back, e.g. from a cancelled sale. The motorcycle too, unless someone else has it now
-      const taken = await tx.customerDeposit.count({
-        where: { motorcycleId: deposit.motorcycleId, kind: "booking", closedAt: null, id: { not: deposit.id } },
-      });
-      if (taken === 0) {
-        await tx.motorcycle.updateMany({ where: { id: deposit.motorcycleId, status: "in_stock" }, data: { status: "reserved" } });
-      }
-    }
+    // Money came back, e.g. from a cancelled sale. The motorcycle too, unless someone else has it now
+    else if (deposit.closedAt) await holdBikeAgain(tx, deposit.motorcycleId, deposit.id);
   }
   return figures;
 }

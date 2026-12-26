@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { gregorianDate } from "./document-math.js";
+import { gregorianDate } from "../../lib/document-math.js";
 
 export const isoDate = z
   .string()

@@ -1,11 +1,11 @@
-import { maskIdCard } from "../../lib/audit.js";
+import { maskIdCard } from "../../lib/mask.js";
 import { bahtText } from "../../lib/baht-text.js";
 import type { DateWriter } from "../../lib/dates.js";
 import { baht, printPage, type PaperParts } from "../../lib/print-page.js";
 import { effectivePurpose } from "../../lib/sale-receivables.js";
 import type { Shop } from "../../lib/shop.js";
-import { satang } from "../finance/money.js";
-import { BIKE_COLUMNS, bikeRows } from "../wholesale/wholesale-print.js";
+import { satang } from "../../lib/money.js";
+import { BIKE_COLUMNS, bikeRows } from "./bill-bikes.js";
 
 const CHANNELS: Record<string, string> = {
   cash: "เงินสด",

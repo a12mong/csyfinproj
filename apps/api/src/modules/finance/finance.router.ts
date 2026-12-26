@@ -7,25 +7,24 @@ import { httpError, parsePaging, sendError } from "../../lib/http-error.js";
 import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { LIVE_CONTRACT_STATUSES, effectivePurpose } from "../../lib/sale-receivables.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
-import { lateFeeDebts } from "../late-fees/late-fees.service.js";
-import { sendInstallmentReminder } from "../notifications/notifications.service.js";
+import { lateFeeDebts } from "../late-fees/index.js";
+import { sendInstallmentReminder } from "../notifications/index.js";
 import {
   createNotificationBatch,
   processNotificationBatch,
   listNotificationBatches,
 } from "./notification-batches.service.js";
 import {
-  LIVE_INSTALLMENT,
-  NEW_MONEY,
-  OPEN_INSTALLMENT,
-  collectedIn,
   isOpen,
   isOverdueInstallment,
+  LIVE_INSTALLMENT,
+  OPEN_INSTALLMENT,
   overdueInstallment,
   remainingOf,
-  sumOf,
   sumRemaining,
-} from "./money.js";
+} from "../installments/index.js";
+import { collectedIn, NEW_MONEY } from "../payments/index.js";
+import { sumOf } from "../../lib/money.js";
 
 export const financeRouter: IRouter = Router();
 

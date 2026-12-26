@@ -5,9 +5,9 @@ import { nextDepositNumber } from "../../lib/doc-number.js";
 import { NEEDS_SLIP } from "../../lib/form.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
 import { FRESH_READS, lockDeposits, retryOnDeadlock, type Tx } from "../../lib/locks.js";
-import { addDepositEntry, changeDrawer, drawerStarted } from "../cash-drawer/cash-drawer.service.js";
-import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
-import { releaseBike, reserveBike } from "./bikes.js";
+import { addDepositEntry, changeDrawer, drawerStarted } from "../cash-drawer/index.js";
+import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
+import { releaseBike, reserveBike } from "../inventory/index.js";
 import type {
   CreateDepositInput,
   DecidePayoutInput,
@@ -19,10 +19,10 @@ import {
   DEPOSIT_LABELS,
   DEPOSIT_PURPOSE,
   depositFigures,
-  figuresOf,
+  depositFiguresOf,
   payoutStatus,
   settleDeposit,
-} from "./ledger.js";
+} from "../balances/index.js";
 
 const person = { select: { id: true, name: true } } as const;
 const bikeFields = { select: { id: true, brand: true, model: true, color: true, chassisNumber: true, status: true } } as const;
@@ -118,7 +118,7 @@ function describe(d: FullDeposit) {
     created_at: d.createdAt,
     created_by: d.createdBy,
     closed_at: d.closedAt,
-    ...figuresOf(d),
+    ...depositFiguresOf(d),
     movements,
   };
 }
@@ -182,7 +182,7 @@ export async function listDeposits(filter: ListDepositsInput, { page, limit, ski
     const mine = held.filter((d) => d.kind === kind);
     return {
       count: mine.length,
-      amount: mine.reduce((sum, d) => sum + Math.round(figuresOf(d).balance * 100), 0) / 100,
+      amount: mine.reduce((sum, d) => sum + Math.round(depositFiguresOf(d).balance * 100), 0) / 100,
     };
   };
   return {

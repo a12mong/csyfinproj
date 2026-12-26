@@ -4,7 +4,7 @@ import { parsePaging, sendError } from "../../lib/http-error.js";
 import { copiesOf } from "../../lib/print-page.js";
 import { getShop } from "../../lib/shop.js";
 import { requireAnyPermission, requireAuth, requirePermission } from "../../middleware/auth.js";
-import { getPaperDates } from "../settings/settings.service.js";
+import { getPaperDates } from "../settings/index.js";
 import { printBill } from "./wholesale-print.js";
 import { cancelBillSchema, createBillSchema, listBillsSchema, updateBillSchema } from "./wholesale.schemas.js";
 import {

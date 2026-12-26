@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { createSaleSchema, financeMoneySchema, listSalesSchema, updateSaleSchema } from "./sales.schemas.js";
-import { receiveFinanceMoney } from "./finance-money.js";
+import { receiveFinanceMoney } from "../payments/index.js";
 import { createSale, listSales, getSaleDetail, updateSale } from "./sales.service.js";
 import { formWithSlip, invalid, slipUrl } from "../../lib/form.js";
 import { requireAnyPermission, requireAuth, requirePermission, userCan } from "../../middleware/auth.js";

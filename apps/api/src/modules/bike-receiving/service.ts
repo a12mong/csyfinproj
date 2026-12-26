@@ -9,11 +9,17 @@ import {
   findExistingDocument,
   isUniqueViolation,
   nextNoteNumber,
+  readDocumentFile,
   TX_OPTIONS,
-} from "../grn/delivery-notes.service.js";
-import { readDocumentFile } from "../grn/document-reader.js";
-import { nearCard, UNKNOWN_COLOR, UNKNOWN_MODEL, type Card } from "../bike-cards/match.js";
-import { addCard, formatCard } from "../bike-cards/service.js";
+} from "../grn/index.js";
+import {
+  addCard,
+  type Card,
+  formatCard,
+  nearCard,
+  UNKNOWN_COLOR,
+  UNKNOWN_MODEL,
+} from "../bike-cards/index.js";
 import { brandOf, codeFits, engineParts, frameModel, modelOf, parseBikeCode, type BikeCode } from "./bike-code.js";
 import { matchMisread, nearlySame, readAgain } from "./misread.js";
 import type {

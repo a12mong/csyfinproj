@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import { discountedUnitCost, gregorianDate, priceDocument, shareVat, splitVat } from "../../src/modules/grn/document-math";
+import { discountedUnitCost, gregorianDate, priceDocument, shareVat, splitVat } from "../../src/lib/document-math";
 import { knownColor, mergeReadings, parseDocumentText, settleModels, withoutThaiFields } from "../../src/modules/grn/document-parser";
 
 // Quantities, prices and amounts follow a real parts invoice; every number that
@@ -151,7 +151,7 @@ describe("Supplier document maths", () => {
 
   it("is the same file in the web app", () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-    expect(read("../../../web/src/lib/document-math.ts")).toBe(read("../../src/modules/grn/document-math.ts"));
+    expect(read("../../../web/src/lib/document-math.ts")).toBe(read("../../src/lib/document-math.ts"));
   });
 
   it("converts Buddhist years", () => {

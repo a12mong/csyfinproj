@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeAudit } from "../../src/lib/audit";
+import { describeAudit } from "../../src/modules/audit/audit.service";
 
 const ID = "b7da26b6-3213-437e-a92f-7c04b671c9fe";
 const ok = (method: string, path: string, body?: unknown, data?: unknown) =>

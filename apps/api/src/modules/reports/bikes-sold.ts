@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
-import { satang } from "../finance/money.js";
+import { satang } from "../../lib/money.js";
 import { asMoments, count, dayAfter, dayOf } from "./format.js";
 import { bikeInvoices, WHOLESALE_DOCUMENTS } from "./stock-events.js";
 

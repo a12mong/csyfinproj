@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
-import { formatThaiDate } from "../../lib/dates.js";
+import { formatThaiDate, todayInBangkok } from "../../lib/dates.js";
 import { prisma } from "../../lib/prisma.js";
 import { SHEETS } from "./columns.js";
 import { parseWorkbook } from "./parse.js";
@@ -15,7 +15,7 @@ import {
   type PlanResult,
 } from "./plan.js";
 import { formatIso, formatSatang, nameKey } from "./values.js";
-import { MAX_RATE, ROUNDING_STEPS, todayInBangkok } from "../contracts/installment-schedule.js";
+import { MAX_RATE, ROUNDING_STEPS } from "../contracts/index.js";
 import type { CompleteContractInput } from "./schemas.js";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];

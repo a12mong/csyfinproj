@@ -1,8 +1,8 @@
 import { prisma } from "../../lib/prisma.js";
-import { sendInstallmentReminder } from "../notifications/notifications.service.js";
+import { sendInstallmentReminder } from "../notifications/index.js";
 import type { NotificationChannel } from "@prisma/client";
 import { httpError } from "../../lib/http-error.js";
-import { remainingOf } from "./money.js";
+import { remainingOf } from "../installments/index.js";
 
 /**
  * Create a notification batch from a list of installment ids.
