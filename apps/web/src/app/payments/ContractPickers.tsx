@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Customer, PaginatedResponse } from "@csyfinproj/shared";
+import Select from "@/components/Select";
 import { apiFetch } from "@/lib/api";
 import { TH, formatDate, formatPrice, installmentLabel } from "@/lib/format";
 import { bikesOf, fetchOpenInstallments, isLive, lookupError, owedOn, useLatest } from "./helpers";
@@ -335,7 +336,7 @@ export function InstallmentPicker({ initialId, onSelect }: PickerProps) {
       <Label required htmlFor="installment">
         งวดชำระ
       </Label>
-      <select
+      <Select
         id="installment"
         value={list?.rows.some((i) => i.id === chosenId) ? chosenId : ""}
         onChange={(e) => pick(list?.rows.find((i) => i.id === e.target.value))}
@@ -356,7 +357,7 @@ export function InstallmentPicker({ initialId, onSelect }: PickerProps) {
               .join(" — ")}
           </option>
         ))}
-      </select>
+      </Select>
       {list && list.total > list.rows.length && (
         <p className="text-xs text-gray-500">
           แสดง {list.rows.length} งวดที่ครบกำหนดก่อน จากทั้งหมด {list.total} งวด ถ้าไม่พบให้ค้นหาด้วยลูกค้าหรือเลขสัญญา

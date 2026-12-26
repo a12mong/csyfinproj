@@ -5,6 +5,7 @@ import type { Customer, Motorcycle, PaginatedResponse, Sale } from "@csyfinproj/
 import FormModal from "@/components/FormModal";
 import { MoneyForm } from "@/components/MoneyForm";
 import { ReceiptLink } from "@/components/ReceiptAction";
+import Select from "@/components/Select";
 import { Segments } from "@/components/Tabs";
 import { apiFetch, postWithSlip } from "@/lib/api";
 import { formatDate, formatPrice } from "@/lib/format";
@@ -156,14 +157,14 @@ function SaleSelect({ customerId, value, onChange }: { customerId: string; value
 
   return (
     <Field label="รถที่จะโอนเล่ม">
-      <select value={value} onChange={(e) => onChange(e.target.value)} disabled={!sales} className={INPUT}>
+      <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={!sales} className={INPUT}>
         <option value="">{sales ? "ไม่ผูกกับการขายในระบบ" : "กำลังโหลด…"}</option>
         {(sales ?? []).map((s) => (
           <option key={s.id} value={s.id}>
             {s.motorcycle.brand} {s.motorcycle.model} {shortFrame(s.motorcycle.chassisNumber)} · {formatDate(s.saleDate)}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 }

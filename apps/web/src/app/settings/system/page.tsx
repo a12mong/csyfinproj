@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
+import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
@@ -73,7 +74,7 @@ export default function SystemSettingsPage() {
 
     if (row.key === "date_format") {
       return (
-        <select
+        <Select
           aria-label={row.label}
           value={v || "buddhist"}
           onChange={(e) => set(e.target.value)}
@@ -81,7 +82,7 @@ export default function SystemSettingsPage() {
         >
           <option value="buddhist">พ.ศ. (เช่น 20 ก.ค. 2569)</option>
           <option value="gregorian">ค.ศ. (เช่น 20 ก.ค. 2026)</option>
-        </select>
+        </Select>
       );
     }
     return (

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ContractLateFees } from "@csyfinproj/shared";
+import Select from "@/components/Select";
 import { API_BASE_URL, apiErrorFrom } from "@/lib/api";
 import { formatPrice, round2, sumMoney, toNum, todayLocalISO } from "@/lib/format";
 import { receiptFor } from "@/lib/receive";
@@ -310,7 +311,7 @@ export function ReceiveForm({
 
       <div>
         <Label htmlFor="payment-channel">ช่องทางชำระ</Label>
-        <select
+        <Select
           id="payment-channel"
           value={channel}
           onChange={(e) => setChannel(e.target.value as typeof channel)}
@@ -319,7 +320,7 @@ export function ReceiveForm({
           <option value="cash">เงินสด</option>
           <option value="bank_transfer">โอนธนาคาร</option>
           <option value="line">สลิปจากแชท LINE</option>
-        </select>
+        </Select>
       </div>
 
       <div>

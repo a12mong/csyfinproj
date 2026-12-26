@@ -1,5 +1,6 @@
 "use client";
 
+import Select from "@/components/Select";
 import { formatDateFull, getFormatConfig, todayLocalISO } from "@/lib/format";
 import { monthPeriod } from "./period";
 import type { Period, ReportInfo, ReportSet } from "./types";
@@ -41,20 +42,20 @@ function MonthField({ label, value, onChange }: FieldProps) {
   const thisYear = Number(todayLocalISO().slice(0, 4));
   return (
     <>
-      <select aria-label={label} value={month} onChange={(e) => onChange(`${year}-${e.target.value}`)} className={FIELD}>
+      <Select aria-label={label} value={month} onChange={(e) => onChange(`${year}-${e.target.value}`)} className={FIELD}>
         {MONTHS.map((name, i) => (
           <option key={name} value={String(i + 1).padStart(2, "0")}>
             {name}
           </option>
         ))}
-      </select>
-      <select aria-label="ปี" value={year} onChange={(e) => onChange(`${e.target.value}-${month}`)} className={FIELD}>
+      </Select>
+      <Select aria-label="ปี" value={year} onChange={(e) => onChange(`${e.target.value}-${month}`)} className={FIELD}>
         {Array.from({ length: YEARS_BACK + 1 }, (_, i) => thisYear - i).map((y) => (
           <option key={y} value={y}>
             {yearLabel(y)}
           </option>
         ))}
-      </select>
+      </Select>
     </>
   );
 }
