@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { BikeCells, BikeHeads, BikeText } from "@/components/Bike";
 import FormModal from "@/components/FormModal";
 import { MoneyForm } from "@/components/MoneyForm";
 import { ReceiptAction, type Receiptable } from "@/components/ReceiptAction";
@@ -11,7 +12,7 @@ import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, sumMoney, TH } from "@/lib/format";
 import { paymentNoteParts } from "@/lib/paymentNotes";
 import { receiveMoney } from "@/lib/receive";
-import { printUrl, shortFrame, type WholesaleBill } from "@/lib/sales";
+import { printUrl, type WholesaleBill } from "@/lib/sales";
 import { alertError, alertInfo, confirm, toastSuccess } from "@/lib/swal";
 import { INPUT } from "./form/pickers";
 import { Box, Line, Sum } from "./form/Totals";
@@ -81,7 +82,7 @@ export function WholesaleBillModal({ id, onClose, onChanged }: { id: string; onC
   const back = () => (view === "bill" ? onClose() : setView("bill"));
 
   return (
-    <FormModal open onClose={back} title={title} maxWidth={view === "bill" ? "max-w-3xl" : "max-w-lg"} fullOnPhone>
+    <FormModal open onClose={back} title={title} maxWidth={view === "bill" ? "max-w-4xl" : "max-w-lg"} fullOnPhone>
       {error && (
         <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
@@ -147,24 +148,29 @@ export function WholesaleBillModal({ id, onClose, onChanged }: { id: string; onC
 
           <section>
             <h3 className="mb-2 text-sm font-semibold text-gray-900">รถในบิล</h3>
-            <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
-              {bill.bikes.map(({ sale_id, status, price, motorcycle }) => {
-                const gone = status === "cancelled";
-                return (
-                  <li key={sale_id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                    <Link href={`/sales/${sale_id}`} className={`min-w-0 hover:underline ${gone ? "text-gray-400 line-through" : "text-gray-900"}`}>
-                      {motorcycle.name} สี{motorcycle.color}{" "}
-                      <span className="whitespace-nowrap font-mono text-xs text-gray-500" title={motorcycle.chassis_number}>
-                        {shortFrame(motorcycle.chassis_number)}
-                      </span>
-                    </Link>
-                    <span className={`shrink-0 tabular-nums ${gone ? "text-gray-400" : "font-medium text-gray-900"}`}>
-                      {gone ? "ยกเลิกแล้ว" : formatPrice(price)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="overflow-hidden rounded-xl border border-gray-200">
+              <table className="w-full text-sm">
+                <thead className="border-b border-gray-100 bg-gray-50 text-left text-xs text-gray-500">
+                  <tr>
+                    <BikeHeads className="px-4 py-2 font-medium" />
+                    <th className="px-4 py-2 text-right font-medium">ราคา</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {bill.bikes.map(({ sale_id, status, price, motorcycle }) => {
+                    const gone = status === "cancelled";
+                    return (
+                      <tr key={sale_id}>
+                        <BikeCells bike={motorcycle} href={`/sales/${sale_id}`} gone={gone} className="px-4 py-2.5" />
+                        <td className={`px-4 py-2.5 text-right tabular-nums ${gone ? "text-gray-400" : "font-medium text-gray-900"}`}>
+                          {gone ? "ยกเลิกแล้ว" : formatPrice(price)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </section>
 
           <Box>
@@ -328,9 +334,7 @@ function CancelBikes({ bill, isAdmin, onDone }: { bill: WholesaleBill; isAdmin: 
                 onChange={(e) => setTicked((ids) => (e.target.checked ? [...ids, b.sale_id] : ids.filter((x) => x !== b.sale_id)))}
                 className="h-5 w-5 shrink-0 rounded border-gray-300 accent-primary-600"
               />
-              <span className="min-w-0 flex-1 text-gray-900">
-                {b.motorcycle.name} <span className="font-mono text-xs text-gray-500">{shortFrame(b.motorcycle.chassis_number)}</span>
-              </span>
+              <BikeText bike={b.motorcycle} className="flex-1" />
               <span className="tabular-nums text-gray-900">{formatPrice(b.price)}</span>
             </label>
           </li>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Customer, Motorcycle, PaginatedResponse } from "@csyfinproj/shared";
+import { BikeText } from "@/components/Bike";
 import { apiFetch } from "@/lib/api";
 import { formatPrice } from "@/lib/format";
-import { shortFrame } from "@/lib/sales";
 import { loadError, useLatest } from "../../payments/helpers";
 
 export const INPUT =
@@ -67,13 +67,17 @@ const Waiting = () => (
   </div>
 );
 
-function Chosen({ title, line, onClear }: { title: string; line: string; onClear: () => void }) {
+const TitleAndLine = ({ title, line }: { title: string; line: string }) => (
+  <span className="block min-w-0">
+    <span className="block truncate text-sm font-medium text-gray-900">{title}</span>
+    <span className="block truncate text-xs text-gray-500">{line}</span>
+  </span>
+);
+
+function Chosen({ children, onClear }: { children: ReactNode; onClear: () => void }) {
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2.5">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-semibold text-gray-900">{title}</p>
-        <p className="truncate text-xs text-gray-500">{line}</p>
-      </div>
+      {children}
       <button type="button" onClick={onClear} className="shrink-0 text-sm font-medium text-primary-600 hover:text-primary-700">
         เปลี่ยน
       </button>
@@ -81,24 +85,24 @@ function Chosen({ title, line, onClear }: { title: string; line: string; onClear
   );
 }
 
-function Choice({ title, line, right, disabled, onClick }: { title: string; line: ReactNode; right?: string; disabled?: boolean; onClick: () => void }) {
+export function Choice({ children, right, disabled, chosen, onClick }: { children: ReactNode; right?: string; disabled?: boolean; chosen?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       disabled={disabled}
+      aria-pressed={chosen}
       onClick={onClick}
-      className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left enabled:hover:bg-primary-50 disabled:bg-gray-50"
+      className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left enabled:hover:bg-primary-50 disabled:bg-gray-50 ${
+        chosen ? "bg-primary-50" : ""
+      }`}
     >
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-medium text-gray-900">{title}</span>
-        <span className="block truncate text-xs text-gray-500">{line}</span>
-      </span>
+      {children}
       {right && <span className="shrink-0 text-sm font-semibold tabular-nums text-gray-900">{right}</span>}
     </button>
   );
 }
 
-const LIST = "max-h-56 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200";
+export const LIST = "max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200";
 
 // ─── Customer ─────────────────────────────────────────────────────────────────
 
@@ -115,7 +119,9 @@ export function CustomerSelect({
     return (
       <div>
         <p className="mb-1 text-xs font-medium text-gray-600">{label}</p>
-        <Chosen title={value.name} line={value.phone} onClear={() => onChange(null)} />
+        <Chosen onClear={() => onChange(null)}>
+          <TitleAndLine title={value.name} line={value.phone} />
+        </Chosen>
       </div>
     );
   }
@@ -153,7 +159,9 @@ function CustomerSearch({ label, onChange }: { label: string; onChange: (custome
       ) : (
         <div className={LIST}>
           {result.rows.map((c) => (
-            <Choice key={c.id} title={c.name} line={c.phone} onClick={() => onChange(c)} />
+            <Choice key={c.id} onClick={() => onChange(c)}>
+              <TitleAndLine title={c.name} line={c.phone} />
+            </Choice>
           ))}
         </div>
       )}
@@ -163,18 +171,22 @@ function CustomerSearch({ label, onChange }: { label: string; onChange: (custome
 
 // ─── One motorcycle ───────────────────────────────────────────────────────────
 
-const NO_ENGINE = "ยังไม่มีเลขเครื่องยนต์ ใส่ในคลังสินค้าก่อนขาย";
+/** One that can't be sold yet still shows, with the reason */
+const Bike = ({ bike }: { bike: Motorcycle }) => (
+  <span className="block min-w-0">
+    <BikeText bike={bike} />
+    {!bike.engineNumber && <span className="block text-xs text-amber-700">ใส่หมายเลขเครื่องในคลังสินค้าก่อนขาย</span>}
+  </span>
+);
 
 export function BikeSelect({ value, onChange }: { value: Motorcycle | null; onChange: (bike: Motorcycle | null) => void }) {
   if (value) {
     return (
       <div>
         <p className="mb-1 text-xs font-medium text-gray-600">รถ</p>
-        <Chosen
-          title={`${value.brand} ${value.model} สี${value.color}`}
-          line={`ตัวถัง ${value.chassisNumber}`}
-          onClear={() => onChange(null)}
-        />
+        <Chosen onClear={() => onChange(null)}>
+          <BikeText bike={value} />
+        </Chosen>
       </div>
     );
   }
@@ -207,7 +219,7 @@ function BikeSearch({ onChange }: { onChange: (bike: Motorcycle) => void }) {
             e.preventDefault();
             takeOnly();
           }}
-          placeholder="ค้นหารุ่น สี เลขตัวถัง หรือสแกน"
+          placeholder="ค้นหารุ่น สี เลขตัวถัง เลขเครื่อง หรือสแกน"
           className={INPUT}
         />
       </Field>
@@ -220,20 +232,9 @@ function BikeSearch({ onChange }: { onChange: (bike: Motorcycle) => void }) {
       ) : (
         <div className={LIST}>
           {result.rows.map((m) => (
-            <Choice
-              key={m.id}
-              title={`${m.brand} ${m.model}`}
-              line={
-                m.engineNumber ? (
-                  `${m.color} · ${m.chassisNumber}`
-                ) : (
-                  <span className="text-amber-700">{NO_ENGINE}</span>
-                )
-              }
-              right={formatPrice(m.sellingPrice)}
-              disabled={!m.engineNumber}
-              onClick={() => onChange(m)}
-            />
+            <Choice key={m.id} right={formatPrice(m.sellingPrice)} disabled={!m.engineNumber} onClick={() => onChange(m)}>
+              <Bike bike={m} />
+            </Choice>
           ))}
         </div>
       )}
@@ -292,7 +293,7 @@ export function BikeChecklist({
             e.preventDefault();
             tickOnly();
           }}
-          placeholder="ค้นหารุ่น สี เลขตัวถัง หรือสแกน"
+          placeholder="ค้นหารุ่น สี เลขตัวถัง เลขเครื่อง หรือสแกน"
           className={INPUT}
         />
       </Field>
@@ -329,16 +330,8 @@ export function BikeChecklist({
                       className="h-5 w-5 shrink-0 rounded border-gray-300 accent-primary-600"
                     />
                     <span className="min-w-0">
-                      <span className="block font-mono text-sm font-semibold text-gray-900" title={m.chassisNumber}>
-                        {shortFrame(m.chassisNumber)}
-                      </span>
-                      <span className="block text-xs text-gray-500">
-                        {m.engineNumber ? (
-                          `${m.color} · ${formatPrice(m.sellingPrice)}`
-                        ) : (
-                          <span className="text-amber-700">{NO_ENGINE}</span>
-                        )}
-                      </span>
+                      <Bike bike={m} />
+                      {m.engineNumber && <span className="block text-xs font-medium tabular-nums text-gray-900">{formatPrice(m.sellingPrice)}</span>}
                     </span>
                   </label>
                 ))}

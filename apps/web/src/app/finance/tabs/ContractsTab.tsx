@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { BikeText } from "@/components/Bike";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
 import { TH, formatPrice, formatDate, toNum } from "@/lib/format";
@@ -128,13 +129,7 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                     {c.motorcycles.length > 0 ? (
                       <div className="space-y-2">
                         {c.motorcycles.map((m) => (
-                          <div key={m.id}>
-                            <p className="font-semibold text-gray-800">
-                              {m.brand} {m.model}
-                            </p>
-                            <p className="font-mono text-gray-500 mt-0.5">{m.chassisNumber}</p>
-                            <p className="text-gray-400">{m.color}</p>
-                          </div>
+                          <BikeText key={m.id} bike={m} className="min-w-[10.5rem]" />
                         ))}
                       </div>
                     ) : (

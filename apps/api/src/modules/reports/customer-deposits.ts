@@ -1,10 +1,11 @@
 import type { Prisma } from "@prisma/client";
+import { BIKE_FIELDS, type BikeFields } from "../../lib/bike.js";
 import { prisma } from "../../lib/prisma.js";
 import { DEPOSIT_LABELS, ledgerInclude, payoutStatus } from "../deposits/ledger.js";
 import { sumOf } from "../finance/money.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
 import { count, longDate, money, periodText, shortDate } from "./format.js";
-import type { Report, ReportContext, Row, Sheet } from "./report.js";
+import { bikeColumns, bikeOnReport, type Report, type ReportContext, type Row, type Sheet } from "./report.js";
 
 // Money customers left with the shop. It is a debt of the shop until it pays for
 // a motorcycle, goes back, is paid on, or the shop keeps it, so whoever does the
@@ -13,7 +14,7 @@ import type { Report, ReportContext, Row, Sheet } from "./report.js";
 
 const TITLE = "รายงานมัดจำและเงินฝาก";
 
-const bike = { select: { brand: true, model: true, color: true, chassisNumber: true } } as const;
+const bike = { select: BIKE_FIELDS } as const;
 const include = {
   customer: { select: { name: true } },
   motorcycle: bike,
@@ -40,15 +41,15 @@ interface Movement {
   amount: number;
   document: string;
   detail: string;
+  /** The one the money was left for, or went to */
+  bike: BikeFields | null;
   waiting: boolean;
 }
 
-const bikeName = (b: { brand: string; model: string; color: string; chassisNumber: string } | null | undefined) =>
-  b ? `${b.brand} ${b.model} สี${b.color} ${b.chassisNumber}` : null;
+const bikeOf = (d: Deposit) => d.motorcycle ?? d.sale?.motorcycle ?? null;
 
-/** What the deposit is for: the motorcycle, or the one the customer is waiting for */
-const purposeOf = (d: Deposit) =>
-  [DEPOSIT_LABELS[d.kind], bikeName(d.motorcycle ?? d.sale?.motorcycle) ?? d.wanted].filter(Boolean).join(": ");
+/** What the deposit is for, with what the customer is waiting for while there is no motorcycle */
+const purposeOf = (d: Deposit) => [DEPOSIT_LABELS[d.kind], !bikeOf(d) && d.wanted].filter(Boolean).join(": ");
 
 function movementsOf(d: Deposit): Movement[] {
   return [
@@ -62,7 +63,8 @@ function movementsOf(d: Deposit): Movement[] {
           at: p.createdAt,
           amount: Number(p.amount),
           document: (isUse && p.wholesaleBill?.billNumber) || receiptOf(p)?.receipt_number || "-",
-          detail: isUse ? (bikeName(p.sale?.motorcycle) ?? "บิลขายส่ง") : purposeOf(d),
+          detail: isUse ? (p.sale ? "ค่ารถ" : "บิลขายส่ง") : purposeOf(d),
+          bike: isUse ? (p.sale?.motorcycle ?? null) : bikeOf(d),
           waiting: !p.verified,
         };
       }),
@@ -76,6 +78,7 @@ function movementsOf(d: Deposit): Movement[] {
           amount: Number(p.amount),
           document: p.cashEntry?.docNumber ?? "-",
           detail: p.notes ?? "",
+          bike: bikeOf(d),
           waiting: payoutStatus(p) === "pending",
         })
       ),
@@ -113,6 +116,7 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
         deposit.depositNumber,
         deposit.customer.name,
         movement.detail,
+        ...bikeOnReport(movement.bike),
         movement.document,
         ...WAYS.map(({ way }) => (way === movement.way ? money(movement.amount) : "")),
       ],
@@ -135,6 +139,7 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
         shortDate(first?.day, buddhist),
         deposit.customer.name,
         purposeOf(deposit),
+        ...bikeOnReport(bikeOf(deposit)),
         money(received),
         money((Math.round(received * 100) - Math.round(balance * 100)) / 100),
         money(balance),
@@ -145,7 +150,7 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
     heldRows.push({ kind: "total", label: `รวม ${count(held.length)} รายการ`, cells: [money(sumOf(held, (h) => h.balance))] });
   }
 
-  const amount = { width: 23, align: "right" as const };
+  const amount = { width: 16, align: "right" as const };
   const sheets: Sheet[] = [
     {
       title: `${TITLE}: เคลื่อนไหว`,
@@ -153,11 +158,12 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
       period: periodText(period, buddhist),
       orientation: "landscape",
       columns: [
-        { label: "วันที่", width: 20 },
-        { label: "เลขที่", width: 24 },
-        { label: "ลูกค้า", width: 38 },
-        { label: "รายละเอียด", width: 54 },
-        { label: "เอกสาร", width: 26 },
+        { label: "วันที่", width: 15.5 },
+        { label: "เลขที่", width: 19 },
+        { label: "ลูกค้า", width: 25.5 },
+        { label: "รายละเอียด", width: 24 },
+        ...bikeColumns(28, 14, 31, 22),
+        { label: "เอกสาร", width: 18 },
         ...WAYS.map(({ column }) => ({ ...amount, label: column })),
       ],
       rows,
@@ -175,13 +181,14 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
       period: `ณ วันที่ ${longDate(period.to, buddhist)}`,
       orientation: "landscape",
       columns: [
-        { label: "เลขที่", width: 28 },
-        { label: "วันที่รับ", width: 24 },
-        { label: "ลูกค้า", width: 55 },
-        { label: "สำหรับ", width: 86 },
-        { label: "รับฝาก", width: 28, align: "right" },
-        { label: "ใช้หรือจ่ายแล้ว", width: 28, align: "right" },
-        { label: "คงเหลือ", width: 28, align: "right" },
+        { label: "เลขที่", width: 19 },
+        { label: "วันที่รับ", width: 15.5 },
+        { label: "ลูกค้า", width: 42 },
+        { label: "สำหรับ", width: 34 },
+        ...bikeColumns(40, 18, 34, 25),
+        { label: "รับฝาก", width: 17, align: "right" },
+        { label: "ใช้หรือจ่ายแล้ว", width: 17, align: "right" },
+        { label: "คงเหลือ", width: 17, align: "right" },
       ],
       rows: heldRows,
       empty: "ร้านไม่ได้ถือเงินฝากของลูกค้า ณ วันนี้",

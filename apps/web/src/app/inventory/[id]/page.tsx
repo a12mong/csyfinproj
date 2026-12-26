@@ -16,6 +16,7 @@ import CostField, {
 } from "@/components/CostField";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
+import { BIKE_LABELS } from "@/lib/bike";
 import { toastSuccess } from "@/lib/swal";
 import { formatPrice, TH } from "@/lib/format";
 import type { Motorcycle } from "@csyfinproj/shared";
@@ -255,7 +256,7 @@ export default function MotorcycleDetailPage() {
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                รุ่น
+                {BIKE_LABELS[0]}
               </label>
               <input
                 type="text"
@@ -268,7 +269,7 @@ export default function MotorcycleDetailPage() {
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                สี
+                {BIKE_LABELS[1]}
               </label>
               <input
                 type="text"
@@ -281,21 +282,20 @@ export default function MotorcycleDetailPage() {
 
             {(
               [
-                ["chassis_number", "เลขตัวถัง", canRenumber],
+                ["chassis_number", BIKE_LABELS[2], canRenumber],
                 // Anyone who may edit can fill it in; only an admin changes one
-                ["engine_number", "เลขเครื่องยนต์", canRenumber || !moto.engineNumber],
+                ["engine_number", BIKE_LABELS[3], canRenumber || !moto.engineNumber],
               ] as const
-            )
-              .filter(([, , shown]) => shown)
-              .map(([key, label]) => (
+            ).map(([key, label, mayChange]) => (
                 <label key={key} className="block text-sm font-medium text-gray-700">
                   {label}
                   <input
                     type="text"
+                    disabled={!mayChange}
                     required={key === "chassis_number" || !!moto.engineNumber}
                     value={form[key]}
                     onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-                    className={`${INPUT} mt-1 font-mono`}
+                    className={`${INPUT} mt-1 font-mono disabled:bg-gray-50 disabled:text-gray-500`}
                   />
                 </label>
               ))}
@@ -386,15 +386,15 @@ export default function MotorcycleDetailPage() {
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100">
             {[
               { label: "ยี่ห้อ", value: moto.brand },
-              { label: "รุ่น", value: moto.model },
+              { label: "ปี", value: moto.year },
               ...(moto.modelVersion || moto.modelCode
                 ? [{ label: "SKU (แบบ) / รหัส", value: [moto.modelVersion, moto.modelCode].filter(Boolean).join(" / ") }]
                 : []),
-              { label: "ปี", value: moto.year },
-              { label: "สี", value: moto.color },
-              { label: "เลขตัวถัง", value: moto.chassisNumber },
+              { label: BIKE_LABELS[0], value: moto.model },
+              { label: BIKE_LABELS[1], value: moto.color },
+              { label: BIKE_LABELS[2], value: moto.chassisNumber },
               {
-                label: "เลขเครื่องยนต์",
+                label: BIKE_LABELS[3],
                 value: moto.engineNumber ?? (
                   <span className="text-amber-700">ยังไม่มี กด แก้ไข เพื่อใส่จากตัวรถ หรือรอใบกำกับ</span>
                 ),

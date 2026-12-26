@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, FormEvent } from "react";
-import Link from "next/link";
+import { BikeCells, BikeHeads } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
 import StatusBadge from "@/components/StatusBadge";
 import FormModal from "@/components/FormModal";
@@ -173,22 +173,6 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
-            รุ่น <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="text"
-            value={form.model}
-            onChange={(e) => set("model", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-            placeholder="NMAX 155"
-          />
-          <FieldError message={errors.model} />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
             ปี <span className="text-red-500">*</span>
           </label>
           <input
@@ -201,6 +185,22 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
             max={2100}
           />
           <FieldError message={errors.year} />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            แบบ/รุ่นรถ <span className="text-red-500">*</span>
+          </label>
+          <input
+            type="text"
+            value={form.model}
+            onChange={(e) => set("model", e.target.value)}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+            placeholder="NMAX 155"
+          />
+          <FieldError message={errors.model} />
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -219,7 +219,7 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
 
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
-          เลขตัวถัง <span className="text-red-500">*</span>
+          หมายเลขตัวถัง <span className="text-red-500">*</span>
         </label>
         <input
           type="text"
@@ -233,7 +233,7 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
 
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
-          เลขเครื่องยนต์ <span className="text-red-500">*</span>
+          หมายเลขเครื่อง <span className="text-red-500">*</span>
         </label>
         <input
           type="text"
@@ -957,24 +957,19 @@ export default function InventoryPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-100 bg-gray-50">
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">รุ่น</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">เลขตัวถัง</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">เลขเครื่องยนต์</th>
+                      <BikeHeads className="text-left px-5 py-3 font-medium text-gray-500" />
                       {canSeeCost && <CostHeaders />}
                       <th className="text-right px-5 py-3 font-medium text-gray-500 whitespace-nowrap">ราคาขายรวม VAT</th>
                       <th className="text-left px-5 py-3 font-medium text-gray-500">สถานะ</th>
-                      <th className="px-5 py-3" />
                     </tr>
                   </thead>
                   <tbody>
                     {motoLoading ? (
                       Array.from({ length: 8 }).map((_, i) => (
                         <tr key={i} className="border-b border-gray-50">
-                          {Array.from({ length: motoColumns }).map((__, j) => (
-                            <td key={j} className="px-5 py-3">
-                              <div className="h-4 bg-gray-100 rounded animate-pulse" />
-                            </td>
-                          ))}
+                          <td colSpan={motoColumns} className="px-5 py-3">
+                            <div className="h-4 bg-gray-100 rounded animate-pulse" />
+                          </td>
                         </tr>
                       ))
                     ) : motorcycles.length === 0 ? (
@@ -1000,35 +995,18 @@ export default function InventoryPage() {
                           key={moto.id}
                           className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
                         >
-                          <td className="px-5 py-3 font-medium text-gray-900">
-                            {moto.brand} {moto.model}
-                            <p className="text-xs font-normal text-gray-500">
-                              {moto.modelVersion && (
-                                <span className="font-mono text-gray-700">{moto.modelVersion} · </span>
-                              )}
-                              ปี {moto.year} · {moto.color}
-                            </p>
-                          </td>
-                          <td className="px-5 py-3 text-gray-500 font-mono text-xs">
-                            {moto.chassisNumber || "-"}
-                          </td>
-                          <td className="px-5 py-3 text-gray-500 font-mono text-xs">
-                            {moto.engineNumber || <span className="font-sans text-amber-700">ยังไม่มี</span>}
-                          </td>
+                          <BikeCells
+                            bike={moto}
+                            href={`/inventory/${moto.id}`}
+                            note={`ปี ${moto.year}`}
+                            className="text-left px-5 py-3"
+                          />
                           {canSeeCost && <CostCells costPrice={moto.costPrice} costVat={moto.costVat} />}
                           <td className="px-5 py-3 text-right text-gray-900 font-medium">
                             {formatPrice(moto.sellingPrice)}
                           </td>
                           <td className="px-5 py-3">
                             <StatusBadge status={moto.status} />
-                          </td>
-                          <td className="px-5 py-3 text-right">
-                            <Link
-                              href={`/inventory/${moto.id}`}
-                              className="text-primary-600 hover:text-primary-700 text-xs font-medium"
-                            >
-                              ดูรายละเอียด
-                            </Link>
                           </td>
                         </tr>
                       ))

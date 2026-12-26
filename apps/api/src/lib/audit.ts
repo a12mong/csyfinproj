@@ -248,8 +248,8 @@ function referenceFrom(entity: string, source: Fields): string {
   if (entity === "roles" || entity === "users" || entity === "reports") parts.push(textOf(source.name));
   if (entity === "motorcycles" || entity === "sales") {
     const bike = entity === "sales" ? fieldsOf(source.motorcycle) : source;
-    const { brand, model, chassisNumber, chassis_number } = bike;
-    parts.push([brand, model, chassisNumber ?? chassis_number].map(textOf).filter(Boolean).join(" "));
+    const { brand, model, color, chassisNumber, chassis_number, engineNumber, engine_number } = bike;
+    parts.push([brand, model, color, chassisNumber ?? chassis_number, engineNumber ?? engine_number].map(textOf).filter(Boolean).join(" "));
   }
   return [...new Set(parts.filter(Boolean))].join(" · ");
 }

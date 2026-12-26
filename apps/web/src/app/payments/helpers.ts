@@ -7,12 +7,8 @@ import type { Bike, BillPayment, ContractRow, OpenInstallment } from "./types";
 /** Contracts that still take money */
 export const isLive = (status: string) => status === "active" || status === "defaulted";
 
-export function bikeLabel(bike: Bike): string {
-  return `${bike.brand} ${bike.model}${bike.color ? ` (${bike.color})` : ""} · ตัวถัง ${bike.chassisNumber}`;
-}
-
-export function bikesOf(contract: ContractRow | null | undefined): string[] {
-  return (contract?.contractSales ?? []).flatMap((cs) => (cs.sale?.motorcycle ? [bikeLabel(cs.sale.motorcycle)] : []));
+export function bikesOf(contract: ContractRow | null | undefined): Bike[] {
+  return (contract?.contractSales ?? []).flatMap((cs) => cs.sale?.motorcycle ?? []);
 }
 
 /** Text for a failed lookup. "Not found" and "not allowed" must not look the same. */

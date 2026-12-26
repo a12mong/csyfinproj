@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { BikeCells, BikeHeads } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
 import { useAuth } from "@/contexts/AuthContext";
@@ -236,7 +237,7 @@ function ContractImport() {
                 <tr className="border-b border-gray-100 bg-gray-50 text-gray-500">
                   <th className="text-left px-4 py-3 font-medium">แถว</th>
                   <th className="text-left px-4 py-3 font-medium">เลขที่บัญชี / ผู้เช่าซื้อ</th>
-                  <th className="text-left px-4 py-3 font-medium">รถ</th>
+                  <BikeHeads className="text-left px-4 py-3 font-medium" />
                   <th className="text-right px-4 py-3 font-medium">ค่างวด</th>
                   <th className="text-left px-4 py-3 font-medium">งวดแรก / งวดสุดท้าย</th>
                   <th className="text-right px-4 py-3 font-medium">จ่ายแล้ว</th>
@@ -254,7 +255,7 @@ function ContractImport() {
                     </td>
                     {c.summary ? (
                       <>
-                        <td className="px-4 py-3 text-gray-700">{c.summary.motorcycle ?? "—"}</td>
+                        <BikeCells bike={c.summary.motorcycle} className="px-4 py-3" />
                         <td className="px-4 py-3 text-right text-gray-900 whitespace-nowrap">
                           {formatPrice(c.summary.installment_amount)}
                           <p className="text-xs text-gray-500">{c.summary.num_installments} งวด</p>
@@ -275,7 +276,10 @@ function ContractImport() {
                         </td>
                       </>
                     ) : (
-                      <td colSpan={5} />
+                      <>
+                        <BikeCells bike={null} className="px-4 py-3 text-gray-400" />
+                        <td colSpan={4} />
+                      </>
                     )}
                     <td className="px-4 py-3 min-w-[260px] whitespace-normal">
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS[c.status].className}`}>
@@ -296,7 +300,7 @@ function ContractImport() {
                 ))}
                 {shown.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-5 py-8 text-center text-gray-400">ไม่มีรายการ</td>
+                    <td colSpan={11} className="px-5 py-8 text-center text-gray-400">ไม่มีรายการ</td>
                   </tr>
                 )}
               </tbody>

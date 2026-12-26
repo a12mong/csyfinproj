@@ -1,4 +1,5 @@
 import { bahtText } from "../../lib/baht-text.js";
+import { BIKE_LABELS, bikeCells } from "../../lib/bike.js";
 import { formatThaiDate } from "../../lib/dates.js";
 import { baht, printPage, type Cell, type Column, type PaperParts } from "../../lib/print-page.js";
 import type { Shop } from "../../lib/shop.js";
@@ -9,18 +10,17 @@ import type { FullBill } from "./wholesale.service.js";
 /** The motorcycles of a bill, one line each, on the bill and on its tax invoice */
 export const BIKE_COLUMNS: Column[] = [
   { label: "ที่", width: 10, align: "center" },
-  { label: "รุ่นและสี", width: 79 },
-  { label: "เลขตัวถัง", width: 36, code: true },
-  { label: "เลขเครื่องยนต์", width: 33, code: true },
+  { label: BIKE_LABELS[0], width: 55 },
+  { label: BIKE_LABELS[1], width: 24 },
+  { label: BIKE_LABELS[2], width: 37, code: true },
+  { label: BIKE_LABELS[3], width: 32, code: true },
   { label: "ราคารวม VAT (บาท)", width: 32, align: "right" },
 ];
 
 export const bikeRows = (sales: Array<Pick<FullBill["sales"][number], "motorcycle" | "totalPrice" | "discountAmount">>): Cell[][] =>
   sales.map(({ motorcycle: m, totalPrice, discountAmount }, i) => [
     String(i + 1),
-    `${m.brand} ${m.model} สี${m.color}`,
-    m.chassisNumber,
-    m.engineNumber ?? "-",
+    ...bikeCells(m),
     baht((satang(totalPrice) - satang(discountAmount)) / 100),
   ]);
 

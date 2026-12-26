@@ -8,8 +8,13 @@ const styleOf = (columns: ReportColumn[], i: number, align = columns[i]!.align ?
 };
 const HEAD = "px-2 py-2 first:pl-4 last:pr-4 font-medium text-gray-500 align-bottom whitespace-normal";
 const CELL = "px-2 py-1.5 first:pl-4 last:pr-4 text-gray-700";
-/** Cells keep to one line (globals.css); only longer Thai text may wrap */
-const wrapOf = (text: string) => (/[ก-๙]/.test(text) && text.length > 20 ? "min-w-[9rem] whitespace-normal" : "tabular-nums");
+/** Cells keep to one line (globals.css); only longer names may wrap */
+const wrapOf = (text: string) =>
+  text.includes("\n")
+    ? "whitespace-pre-line tabular-nums"
+    : text.length > 20 && /[ก-๙]| .* /.test(text)
+      ? "min-w-[9rem] whitespace-normal"
+      : "tabular-nums";
 
 function TableHead({ columns }: { columns: ReportColumn[] }) {
   if (!columns.some((c) => c.group)) {

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { Motorcycle } from "@csyfinproj/shared";
+import { BikeText } from "@/components/Bike";
 import { MoneyChannel, type MoneyHow } from "@/components/MoneyChannel";
 import { formatPrice, sumMoney, toNum, todayLocalISO } from "@/lib/format";
-import { CREDIT_DAYS, dueText, shortFrame } from "@/lib/sales";
+import { CREDIT_DAYS, dueText } from "@/lib/sales";
 import type { wholesaleFigures } from "./figures";
 import { byModel, Field, INPUT } from "./pickers";
 import { Line, Sum } from "./Totals";
@@ -76,13 +77,11 @@ export function BillLines({ lines, onChange }: { lines: BikeLine[]; onChange: (l
                 {formatPrice(sumMoney(rows, (r) => r.price))}
               </span>
             </div>
-            <ul className="mt-1 text-xs text-gray-500">
+            <ul className="mt-1 divide-y divide-gray-50">
               {rows.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-3 py-0.5">
-                  <span>
-                    {r.bike.color} <span className="font-mono">{shortFrame(r.bike.chassisNumber)}</span>
-                  </span>
-                  <span className="flex items-center gap-2">
+                <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">
+                  <BikeText bike={r.bike} />
+                  <span className="flex shrink-0 items-center gap-2">
                     {!single && input([r], r.bike.chassisNumber)}
                     {remove(r)}
                   </span>

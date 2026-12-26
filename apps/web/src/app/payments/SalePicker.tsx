@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { PaginatedResponse } from "@csyfinproj/shared";
+import { BikeText } from "@/components/Bike";
 import { apiFetch } from "@/lib/api";
 import { TH, formatDate, formatPrice } from "@/lib/format";
-import { bikeLabel, isLive, lookupError, useLatest } from "./helpers";
+import { isLive, lookupError, useLatest } from "./helpers";
 import type { PickerProps } from "./ContractPickers";
 import type { Receivable, SaleDetail, SaleRow } from "./types";
 import { Label, Notice, ResultButton, SearchBox } from "./ui";
@@ -14,12 +15,10 @@ const MAX_RESULTS = 20;
 export const buyerOf = (sale: SaleRow) => sale.buyerCustomer ?? sale.customer;
 const itemKey = (r: Receivable) => `${r.purpose}:${r.addon_id ?? ""}`;
 
-const saleLines = (sale: SaleRow) => [
-  sale.motorcycle && bikeLabel(sale.motorcycle),
+const saleLine = (sale: SaleRow) =>
   `${TH.paymentMethod[sale.paymentMethod] ?? sale.paymentMethod} · ขายวันที่ ${formatDate(sale.saleDate)} · ${
     TH.saleStatus[sale.status] ?? sale.status
-  }`,
-];
+  }`;
 
 interface SalePickerProps extends PickerProps {
   /** Item to preselect (?purpose= and ?addonId=) */
@@ -119,7 +118,7 @@ export function SalePicker({
           </Label>
           <SearchBox
             id="sale-search"
-            placeholder="ชื่อลูกค้า เบอร์โทร หรือเลขตัวถัง"
+            placeholder="ชื่อลูกค้า เบอร์โทร เลขตัวถัง หรือเลขเครื่อง"
             value={search}
             loading={loading}
             onChange={(value) => {
@@ -141,7 +140,8 @@ export function SalePicker({
             <ResultButton
               key={row.id}
               title={buyerOf(row)?.name ?? "—"}
-              lines={saleLines(row)}
+              bikes={row.motorcycle ? [row.motorcycle] : []}
+              lines={[saleLine(row)]}
               onClick={() => load(row.id, (items) => (items.length === 1 ? items[0] : undefined))}
             />
           ))}
@@ -153,11 +153,8 @@ export function SalePicker({
           <div className="flex items-start justify-between gap-3 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2">
             <div className="text-xs text-primary-700">
               <p className="text-sm font-semibold text-primary-900">{buyerOf(sale)?.name}</p>
-              {saleLines(sale)
-                .filter(Boolean)
-                .map((line) => (
-                  <p key={line}>{line}</p>
-                ))}
+              {sale.motorcycle && <BikeText bike={sale.motorcycle} />}
+              <p>{saleLine(sale)}</p>
             </div>
             <button
               type="button"

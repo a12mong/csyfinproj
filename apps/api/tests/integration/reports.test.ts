@@ -113,7 +113,7 @@ describe("Stock reports", () => {
       include: { items: true },
     });
     const { sale, motorcycle } = await sell(admin, {}, { modelVersion: "XY1200", deliveryNoteItemId: received.items[0]!.id });
-    const chassis = async (to: string) => column((await read(admin, "stock_on_hand", { from: to, to })).sheets[0], "เลขตัวถัง");
+    const chassis = async (to: string) => column((await read(admin, "stock_on_hand", { from: to, to })).sheets[0], "หมายเลขตัวถัง");
 
     expect(await chassis(daysAgo(6))).toEqual([]);
     expect(await chassis(daysAgo(1))).toEqual([motorcycle.chassisNumber]);

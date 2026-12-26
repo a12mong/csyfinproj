@@ -48,7 +48,8 @@ function fit(text: string, width: number, bold = false): Text {
   // A little to spare for rounding
   const room = (width - CELL_PADDING.x * 2) * 0.98;
   const scale = Math.min(1, Math.max(0.5, Math.floor((room / longestPiece(text, { ...FONT, bold })) * 20) / 20));
-  return { lines: breakLines(text, room, { size: FONT.size * scale, bold }), scale };
+  const font = { size: FONT.size * scale, bold };
+  return { lines: text.split("\n").flatMap((line) => breakLines(line, room, font)), scale };
 }
 
 const heightOf = (texts: Text[]) => Math.max(...texts.map((t) => t.lines.length)) * LINE + CELL_PADDING.y * 2;
