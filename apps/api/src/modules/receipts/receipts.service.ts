@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { bikeAndColor, BIKE_FIELDS, bikeNumbers, bikeText } from "../../lib/bike.js";
 import { prisma } from "../../lib/prisma.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { nextReceiptNumber } from "../../lib/doc-number.js";
@@ -15,7 +16,7 @@ import { billFigures } from "../wholesale/figures.js";
 // receipt becomes void and the rest of it can get a new one. Tax invoices are
 // separate: they still come with the approval.
 
-const bikeFields = { select: { brand: true, model: true, color: true, chassisNumber: true, engineNumber: true } } as const;
+const bikeFields = { select: BIKE_FIELDS } as const;
 const contractFields = {
   select: { id: true, contractNumber: true, customerId: true, numInstallments: true, contractSales: { select: { sale: { select: { motorcycle: bikeFields } } } } },
 } as const;
@@ -220,10 +221,6 @@ const receiptInclude = {
 } satisfies Prisma.ReceiptInclude;
 export type FullReceipt = Prisma.ReceiptGetPayload<{ include: typeof receiptInclude }>;
 
-type Bike = { brand: string; model: string; color: string; chassisNumber: string; engineNumber: string | null };
-const bikeName = (b: Bike) => `${b.brand} ${b.model} สี${b.color}`;
-const bikeNumbers = (b: Bike) => `ตัวถัง ${b.chassisNumber}${b.engineNumber ? ` · เครื่อง ${b.engineNumber}` : ""}`;
-
 export interface ReceiptLine {
   text: string;
   details: string[];
@@ -231,13 +228,14 @@ export interface ReceiptLine {
   amount: number;
 }
 
-function lineOf(payment: ReceiptPayment): Omit<ReceiptLine, "amount"> {
+/** `bikes`: what an installment is for, said once on the receipt however many installments it has */
+function lineOf(payment: ReceiptPayment): Omit<ReceiptLine, "amount"> & { bikes?: string[] } {
   const { sale, deposit, wholesaleBill: bill, installment } = payment;
   const purpose: PaymentPurpose = effectivePurpose(payment, sale);
   const contract = contractOf(payment);
   const bike = sale?.motorcycle;
   const ofBike = (text: string, ...more: string[]) => ({
-    text: bike ? `${text} ${bikeName(bike)}` : text,
+    text: bike ? `${text} ${bikeAndColor(bike)}` : text,
     details: [...(bike ? [bikeNumbers(bike)] : []), ...more],
   });
   switch (purpose) {
@@ -259,15 +257,15 @@ function lineOf(payment: ReceiptPayment): Omit<ReceiptLine, "amount"> {
     case "booking_deposit": {
       const held = deposit?.motorcycle;
       return {
-        text: `มัดจำจองรถจักรยานยนต์ ${held ? bikeName(held) : deposit?.wanted ?? ""}`.trim(),
-        details: [`เลขที่มัดจำ ${deposit?.depositNumber ?? "-"}`, ...(held ? [bikeNumbers(held)] : [])],
+        text: `มัดจำจองรถจักรยานยนต์ ${held ? bikeAndColor(held) : deposit?.wanted ?? ""}`.trim(),
+        details: [...(held ? [bikeNumbers(held)] : []), `เลขที่มัดจำ ${deposit?.depositNumber ?? "-"}`],
       };
     }
     case "transfer_fee": {
       const of = deposit?.sale?.motorcycle ?? bike;
       return {
         text: "รับฝากค่าโอนเล่มทะเบียน",
-        details: [`เลขที่เงินฝาก ${deposit?.depositNumber ?? "-"}`, ...(of && !bike ? [bikeName(of), bikeNumbers(of)] : [])],
+        details: [`เลขที่เงินฝาก ${deposit?.depositNumber ?? "-"}`, ...(of && !bike ? [bikeText(of)] : [])],
       };
     }
     default: {
@@ -277,7 +275,8 @@ function lineOf(payment: ReceiptPayment): Omit<ReceiptLine, "amount"> {
         text: [purpose === "late_fee" ? "ค่าปรับชำระล่าช้า" : "ค่างวด", nth, contract && `สัญญา ${contract.contractNumber}`]
           .filter(Boolean)
           .join(" "),
-        details: bikes.map(bikeName),
+        details: [],
+        bikes: bikes.map(bikeText),
       };
     }
   }
@@ -288,13 +287,13 @@ function lineOf(payment: ReceiptPayment): Omit<ReceiptLine, "amount"> {
  * comes off as a line of its own. So does tax that the payer kept back.
  */
 export function linesOf(receipt: Pick<FullReceipt, "items">): ReceiptLine[] {
-  const lines = new Map<string, ReceiptLine>();
+  const lines = new Map<string, ReceiptLine & { bikes: string[] }>();
   const taken: ReceiptLine[] = [];
   for (const { payment, amount } of receipt.items) {
-    const { text, details } = lineOf(payment);
+    const { text, details, bikes = [] } = lineOf(payment);
     // The down payment and the deposit that pays part of it are one line
     const key = [text, ...details].join("\n");
-    const line = lines.get(key) ?? { text, details, amount: 0 };
+    const line = lines.get(key) ?? { text, details, bikes, amount: 0 };
     line.amount = (satang(line.amount) + settledBy({ amount, withheldTax: payment.withheldTax })) / 100;
     lines.set(key, line);
     if (satang(payment.withheldTax) > 0) {
@@ -313,7 +312,13 @@ export function linesOf(receipt: Pick<FullReceipt, "items">): ReceiptLine[] {
       });
     }
   }
-  return [...lines.values(), ...taken];
+  const named = new Set<string>();
+  const written = [...lines.values()].map(({ bikes, details, ...line }) => {
+    const first = bikes.filter((bike) => !named.has(bike));
+    first.forEach((bike) => named.add(bike));
+    return { ...line, details: [...first, ...details] };
+  });
+  return [...written, ...taken];
 }
 
 /** What the receipt says is still to come: owed by the payer, or by the finance company. */

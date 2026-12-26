@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { Addon, Payment, Prisma } from "@prisma/client";
+import { bikeNumberHas } from "../../lib/bike.js";
 import { prisma } from "../../lib/prisma.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { NEEDS_SLIP } from "../../lib/form.js";
@@ -364,8 +365,7 @@ export async function listSales(filter: ListSalesInput, { page, limit, skip }: P
       OR: [
         { customer: { name: { contains: filter.q } } },
         { customer: { phone: { contains: filter.q } } },
-        { motorcycle: { chassisNumber: { contains: filter.q } } },
-        { motorcycle: { engineNumber: { contains: filter.q } } },
+        { motorcycle: bikeNumberHas(filter.q) },
         { wholesaleBill: { billNumber: { contains: filter.q } } },
       ],
     }),

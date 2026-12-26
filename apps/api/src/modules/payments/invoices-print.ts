@@ -1,5 +1,6 @@
 import { maskIdCard } from "../../lib/audit.js";
 import { bahtText } from "../../lib/baht-text.js";
+import { bikeAndColor, bikeNumbers, bikeText, type BikeFields } from "../../lib/bike.js";
 import type { DateWriter } from "../../lib/dates.js";
 import { baht, printPage, type PaperParts } from "../../lib/print-page.js";
 import { effectivePurpose } from "../../lib/sale-receivables.js";
@@ -14,8 +15,8 @@ const CHANNELS: Record<string, string> = {
   deposit: "หักจากเงินมัดจำที่รับไว้",
 };
 
-/** What was paid for */
-function describe(invoice: any, bikeName: string): string {
+/** What was paid for. `bike` ends the text where the motorcycle itself was. */
+function describe(invoice: any, bike: string): string {
   const { sale, payment } = invoice;
   const company =
     sale?.financeCompanyName || sale?.financialInstitution?.name || invoice.customer?.name || "สถาบันการเงิน";
@@ -28,10 +29,10 @@ function describe(invoice: any, bikeName: string): string {
   switch (invoice.type) {
     case "motorcycle":
       return payment && effectivePurpose(payment, sale) === "finance_payout"
-        ? `ยอดจัดไฟแนนซ์จาก ${company} ค่ารถจักรยานยนต์ ${bikeName}`
-        : `ชำระค่าซื้อรถจักรยานยนต์ ${bikeName}${inFull ? " (เงินสดเต็มจำนวน)" : ""}`;
+        ? `ยอดจัดไฟแนนซ์จาก ${company} ค่ารถจักรยานยนต์ ${bike}`
+        : `ชำระค่าซื้อรถจักรยานยนต์ ${bike}${inFull ? " (เงินสดเต็มจำนวน)" : ""}`;
     case "down_payment":
-      return `ชำระเงินดาวน์รถจักรยานยนต์ ${bikeName}`;
+      return `ชำระเงินดาวน์รถจักรยานยนต์ ${bike}`;
     case "installment": {
       const number = payment?.installment?.installmentNumber;
       const contract = payment?.contract?.contractNumber;
@@ -46,7 +47,8 @@ function describe(invoice: any, bikeName: string): string {
   }
 }
 
-const bikeName = (bike: any) => [bike.brand, bike.model].filter(Boolean).join(" ");
+/** Invoices whose text names the motorcycle; the numbers stand below it */
+const FOR_BIKE = ["motorcycle", "down_payment"];
 
 export function generateInvoiceHtml(
   invoice: any,
@@ -71,11 +73,12 @@ export function generateInvoiceHtml(
     !value || value.startsWith("FI-") ? "—" : options.maskId ? maskIdCard(value) : value;
 
   // A contract can cover several motorcycles; everything else is about the sale's own
-  const bikes: any[] = (payment?.contract?.contractSales ?? []).flatMap((cs: any) => cs.sale?.motorcycle ?? []);
+  const bikes: BikeFields[] = (payment?.contract?.contractSales ?? []).flatMap((cs: any) => cs.sale?.motorcycle ?? []);
   if (bikes.length === 0 && sale?.motorcycle) bikes.push(sale.motorcycle);
+  const named = FOR_BIKE.includes(invoice.type) && bikes.length === 1 ? bikes[0]! : null;
   const buyer = sale?.buyerCustomer && sale.buyerCustomer.id !== customer.id ? sale.buyerCustomer : null;
   const details = [
-    ...bikes.map((b) => `${bikeName(b)} · เลขตัวถัง ${b.chassisNumber} · เลขเครื่องยนต์ ${b.engineNumber ?? "-"}`),
+    ...(named ? [bikeNumbers(named)] : bikes.map(bikeText)),
     ...(payment
       ? [`ชำระวันที่ ${dates.date(payment.paymentDate)} · ช่องทาง: ${CHANNELS[payment.paymentChannel] ?? payment.paymentChannel}`]
       : []),
@@ -114,7 +117,7 @@ export function generateInvoiceHtml(
         ],
     rows: bill
       ? bikeRows(bill.sales)
-      : [["1", { text: describe(invoice, bikes.map(bikeName).join(", ")).trim(), details }, baht(total)]],
+      : [["1", { text: describe(invoice, named ? bikeAndColor(named) : "").trim(), details }, baht(total)]],
     notes: [
       `(${bahtText(total)})`,
       ...(bill ? [`รวม ${bill.sales.length} คัน ตามบิลขายส่งเลขที่ ${bill.billNumber}`] : []),

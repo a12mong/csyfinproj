@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import type { ContractStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
+import { BIKE_FIELDS } from "../../lib/bike.js";
 import { prisma } from "../../lib/prisma.js";
 import { bangkokDayRange, bangkokMonthRange, businessDate, todayInBangkok } from "../../lib/dates.js";
 import { httpError, parsePaging, sendError } from "../../lib/http-error.js";
@@ -126,7 +127,7 @@ financeRouter.get("/contracts", requirePermission("finance", "view"), async (req
             select: {
               sale: {
                 select: {
-                  motorcycle: { select: { id: true, brand: true, model: true, chassisNumber: true, color: true } },
+                  motorcycle: { select: { ...BIKE_FIELDS, id: true } },
                 },
               },
             },

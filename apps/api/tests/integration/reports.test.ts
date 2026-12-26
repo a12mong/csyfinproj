@@ -114,7 +114,7 @@ describe("Stock reports", () => {
       include: { items: true },
     });
     const { sale, motorcycle } = await sell(admin, {}, { modelVersion: "XY1200", deliveryNoteItemId: received.items[0]!.id });
-    const chassis = async (to: string) => column((await read(admin, "stock_on_hand", { from: to, to })).sheets[0], "เลขตัวถัง");
+    const chassis = async (to: string) => column((await read(admin, "stock_on_hand", { from: to, to })).sheets[0], "หมายเลขตัวถัง");
 
     expect(await chassis(daysAgo(6))).toEqual([]);
     expect(await chassis(daysAgo(1))).toEqual([motorcycle.chassisNumber]);
@@ -274,8 +274,10 @@ describe("Deposits report", () => {
     expect(summary(moves, "ยกมา")).toBe("3,000.00 บาท");
     expect(cells(moves, "total")).toEqual([["5,700.00", "4,500.00", "2,000.00", "0.00", "1,000.00"]]);
     expect(held(moves)).toBe("1,200.00 บาท");
-    expect(cells(moves).map((c) => c[1])).not.toContain(wrong.deposit_number);
-    expect(cells(moves).find((c) => c[9] === "1,000.00")).toMatchObject({ 1: gone.deposit_number, 3: "ไม่มารับรถ" });
+    expect(JSON.stringify(moves.rows)).not.toContain(wrong.deposit_number);
+    const kept = column(moves, "ริบ").indexOf("1,000.00");
+    expect(column(moves, "วันที่ / เลขที่")[kept]).toContain(gone.deposit_number);
+    expect(column(moves, "ลูกค้า / รายการ")[kept]).toContain("\nไม่มารับรถ");
     expect(cells(left).map((c) => c.slice(-3))).toEqual([["5,000.00", "4,500.00", "500.00"], ["700.00", "0.00", "700.00"]]);
     expect(cells(left, "total")).toEqual([["1,200.00"]]);
     expect(checks.join()).toContain("รออนุมัติ");
@@ -409,8 +411,8 @@ describe("Daily cash report", () => {
     }
     const bill = await admin.done("POST", "/wholesale-bills", { customer_id: dealer.id, motorcycles });
     const { sheets } = await read(admin, "daily_cash_flow", oneDay);
-    expect(column(sheets[1], "ประเภท")).toEqual(["ขายส่ง", "ขายส่ง"]);
-    expect(column(sheets[1], "เลขบัญชี")).toEqual([bill.bill_number, bill.bill_number]);
+    expect(column(sheets[1], "วันที่ / ประเภท").map((c) => c.split("\n")[1])).toEqual(["ขายส่ง", "ขายส่ง"]);
+    expect(column(sheets[1], "เลขบัญชี / ใบกำกับภาษี").map((c) => c.split("\n")[0])).toEqual([bill.bill_number, bill.bill_number]);
     expect(cells(sheets[1], "total")).toEqual([["114,000.00", "0.00", "114,000.00"]]);
     expect(summary(sheets[0], "กำไรสุทธิขั้นต้นประจำวัน")).toBe("7,000.00 บาท");
 

@@ -1,3 +1,4 @@
+import { BIKE_LABELS, bikeCells, type BikeFields } from "../../lib/bike.js";
 import type { DateWriter } from "../../lib/dates.js";
 import type { Shop } from "../../lib/shop.js";
 
@@ -24,6 +25,7 @@ export interface Column {
 }
 
 export type Row =
+  /** A line break in a cell starts a next line there */
   | { kind: "line"; cells: string[] }
   /** Heads the lines below it, up to the next group */
   | { kind: "group"; text: string }
@@ -69,6 +71,13 @@ export interface ReportContext {
   /** Whether the reader may see cost prices, and so profit */
   seesCost: boolean;
 }
+
+/** The motorcycle's columns, side by side in every report that lists any. The widths are in the order of the labels. */
+export const bikeColumns = (...widths: [number, number, number, number]): Column[] =>
+  BIKE_LABELS.map((label, i) => ({ label, width: widths[i]! }));
+/** What stands in them: the name of the model with the supplier's code, which the shop knows it by */
+export const bikeOnReport = (bike: BikeFields | null | undefined): string[] =>
+  bike ? bikeCells(bike, [bike.model, bike.modelVersion].filter(Boolean).join(" ")) : BIKE_LABELS.map(() => "-");
 
 /** Columns and cells with the hidden ones taken out. */
 export function visible<T>(items: Array<T | false>): T[] {

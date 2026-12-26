@@ -8,8 +8,8 @@ const ok = (method: string, path: string, body?: unknown, data?: unknown) =>
 describe("describeAudit", () => {
   it.each([
     ["cancel sale", "PATCH", `sales/${ID}`, { status: "cancelled", cancel_reason: "x" },
-      { motorcycle: { brand: "Yamaha", model: "Fino", chassisNumber: "CH1" }, customer: { name: "ลูกค้าทดสอบ" } },
-      "ยกเลิกรายการขาย · Yamaha Fino CH1"],
+      { motorcycle: { brand: "Yamaha", model: "Fino", color: "แดง", chassisNumber: "CH1", engineNumber: "EN1" }, customer: { name: "ลูกค้าทดสอบ" } },
+      "ยกเลิกรายการขาย · Yamaha Fino แดง CH1 EN1"],
     ["cancel contract", "PATCH", `contracts/${ID}`, { status: "cancelled" }, { contractNumber: "CTR-1" }, "ยกเลิกสัญญา · CTR-1"],
     ["other contract edit", "PATCH", `contracts/${ID}`, { notes: "x" }, { contractNumber: "CTR-1" }, "แก้ไขสัญญา · CTR-1"],
     ["schedule edit", "PUT", `contracts/${ID}/schedule`, { reason: "x" }, { contract_number: "CTR-1" }, "แก้ตารางค่างวด · CTR-1"],

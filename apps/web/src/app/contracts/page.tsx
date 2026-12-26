@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { BikeText } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
 import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
@@ -357,13 +358,10 @@ function StepSales({
                       )}
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-gray-900">
-                        {sale.motorcycle
-                          ? `${sale.motorcycle.brand} ${sale.motorcycle.model} ${sale.motorcycle.color}`
-                          : formatDate(sale.saleDate)}
-                      </p>
-                      {sale.motorcycle && (
-                        <p className="text-xs text-gray-600">ตัวถัง {sale.motorcycle.chassisNumber}</p>
+                      {sale.motorcycle ? (
+                        <BikeText bike={sale.motorcycle} />
+                      ) : (
+                        <p className="text-sm font-medium text-gray-900">{formatDate(sale.saleDate)}</p>
                       )}
                       <p className="text-xs text-gray-500">
                         ขายเมื่อ {formatDate(sale.saleDate)} ·{" "}

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { BikeText } from "@/components/Bike";
+import type { Bike } from "./types";
 
 export const inputClass =
   "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
@@ -75,12 +77,15 @@ export function ResultButton({
   disabled,
   onClick,
   title,
+  bikes = [],
   lines,
 }: {
   selected?: boolean;
   disabled?: boolean;
   onClick: () => void;
   title: ReactNode;
+  /** Said below the title, before the lines */
+  bikes?: Bike[];
   lines: ReactNode[];
 }) {
   return (
@@ -96,6 +101,9 @@ export function ResultButton({
       }`}
     >
       <span className="block text-sm font-semibold text-gray-900">{title}</span>
+      {bikes.map((bike) => (
+        <BikeText key={bike.chassisNumber} bike={bike} />
+      ))}
       {lines.filter(Boolean).map((line, i) => (
         <span key={i} className="block text-xs text-gray-600">
           {line}

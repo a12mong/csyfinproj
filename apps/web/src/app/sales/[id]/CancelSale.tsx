@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BikeText } from "@/components/Bike";
 import FormModal from "@/components/FormModal";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
@@ -59,10 +60,9 @@ export default function CancelSale({ sale, onCancelled }: { sale: SaleDetail; on
 
       <FormModal open={open} onClose={() => setOpen(false)} title="ยกเลิกรายการขาย">
         <div className="space-y-4 text-left">
+          <BikeText bike={sale.motorcycle} className="rounded-lg border border-gray-200 px-3 py-2.5" />
           <ul className="list-disc pl-5 text-sm text-gray-700 space-y-1">
-            <li>
-              รถ {sale.motorcycle.brand} {sale.motorcycle.model} ({sale.motorcycle.chassisNumber}) และสินค้าเสริมจะกลับเข้าสต็อก
-            </li>
+            <li>รถคันนี้และสินค้าเสริมจะกลับเข้าสต็อก</li>
             <li>รายการรับเงินที่รออนุมัติจะถูกปฏิเสธทั้งหมด</li>
             <li>รายการขายที่ยกเลิกแล้วเปิดใหม่ไม่ได้</li>
           </ul>

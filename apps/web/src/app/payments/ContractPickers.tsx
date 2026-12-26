@@ -176,7 +176,8 @@ export function CustomerPicker({ target, onSelect }: PickerProps) {
               key={c.id}
               selected={selectedContractId(target) === c.id}
               title={contractTitle(c)}
-              lines={bikesOf(c)}
+              bikes={bikesOf(c)}
+              lines={[]}
               onClick={() => choice.choose(c)}
             />
           ))}
@@ -271,7 +272,8 @@ export function ContractPicker({ initialId, target, onSelect }: PickerProps) {
               key={c.id}
               selected={selectedContractId(target) === c.id}
               title={contractTitle(c)}
-              lines={[c.customer?.name, ...bikesOf(c)]}
+              bikes={bikesOf(c)}
+              lines={[c.customer?.name]}
               onClick={() => choose(c)}
             />
           ))}

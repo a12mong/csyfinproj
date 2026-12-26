@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Addon, Customer, FinancialInstitution, Motorcycle, PaginatedResponse, Sale } from "@csyfinproj/shared";
+import { BikeText } from "@/components/Bike";
 import FormModal from "@/components/FormModal";
 import { CASH, slipMissing, slipOf, type MoneyHow } from "@/components/MoneyChannel";
 import { ReceiptLink } from "@/components/ReceiptAction";
 import { Segments } from "@/components/Tabs";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch, postWithSlip } from "@/lib/api";
+import { bikeText } from "@/lib/bike";
 import { formatDate, formatPrice, round2, toNum } from "@/lib/format";
-import { printUrl, shortFrame, type BillsResponse, type Deposit, type DepositsResponse, type ReceiptRef, type WholesaleBill } from "@/lib/sales";
+import { printUrl, type BillsResponse, type Deposit, type DepositsResponse, type ReceiptRef, type WholesaleBill } from "@/lib/sales";
 import { alertInfo, confirm } from "@/lib/swal";
 import { KINDS, saleFigures, wholesaleFigures, type ChosenAddon, type Prices, type SaleKind } from "./figures";
 import { BikeChecklist, BikeSelect, CustomerSelect, Field, INPUT } from "./pickers";
@@ -229,7 +231,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
           }
         : {
             title: `${KINDS[kind].label} ${formatPrice(single!.net)}?`,
-            text: `${customer.name} · ${bike!.brand} ${bike!.model} ${bike!.chassisNumber} · เก็บจากลูกค้าวันนี้ ${formatPrice(today)}`,
+            text: `${customer.name} · ${bikeText(bike!)} · เก็บจากลูกค้าวันนี้ ${formatPrice(today)}`,
             confirmText: "บันทึกการขาย",
           }
     );
@@ -339,8 +341,14 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
   ) : deposits.length > 0 && (
     <div className="space-y-2">
       {held.map((m) => (
-        <button key={m.id} type="button" onClick={() => takeHeld(m.id)} className="block text-left text-sm font-medium text-primary-600 hover:underline">
-          ใช้คันที่จองไว้ {m.name} {m.color} {shortFrame(m.chassis_number)}
+        <button
+          key={m.id}
+          type="button"
+          onClick={() => takeHeld(m.id)}
+          className="flex w-full items-center justify-between gap-3 rounded-lg border border-primary-500 bg-primary-50 px-3 py-2.5 text-left"
+        >
+          <BikeText bike={m} />
+          <span className="shrink-0 text-sm font-semibold text-primary-600">ใช้คันที่จองไว้</span>
         </button>
       ))}
       {deposits.map((d) => {
@@ -495,8 +503,9 @@ function SavedSale({ saved, customer, bike, onClose }: { saved: Saved; customer:
     <div className="space-y-4 text-center">
       <div>
         <p className="text-lg font-bold text-gray-900">
-          {isBill ? `บิลขายส่ง ${saved.bill.bill_number}` : `${KINDS[saved.kind].label} ${bike?.brand ?? ""} ${bike?.model ?? ""}`}
+          {isBill ? `บิลขายส่ง ${saved.bill.bill_number}` : KINDS[saved.kind].label}
         </p>
+        {!isBill && bike && <BikeText bike={bike} className="mx-auto mt-2 w-fit rounded-lg border border-gray-200 px-4 py-2.5" />}
         <p className="mt-1 text-sm text-gray-600">
           {customer.name}
           {isBill

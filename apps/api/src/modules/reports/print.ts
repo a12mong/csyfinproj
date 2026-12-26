@@ -48,7 +48,8 @@ function fit(text: string, width: number, bold = false): Text {
   // A little to spare for rounding
   const room = (width - CELL_PADDING.x * 2) * 0.98;
   const scale = Math.min(1, Math.max(0.5, Math.floor((room / longestPiece(text, { ...FONT, bold })) * 20) / 20));
-  return { lines: breakLines(text, room, { size: FONT.size * scale, bold }), scale };
+  const font = { size: FONT.size * scale, bold };
+  return { lines: text.split("\n").flatMap((line) => breakLines(line, room, font)), scale };
 }
 
 const heightOf = (texts: Text[]) => Math.max(...texts.map((t) => t.lines.length)) * LINE + CELL_PADDING.y * 2;
@@ -130,7 +131,8 @@ const alignment = ({ align = "left" }: Column) => (align === "left" ? "" : ` cla
 
 const textHtml = ({ lines, scale }: Text) => {
   const html = lines.map(esc).join("<br>");
-  return scale < 1 ? `<span style="font-size:${mm(FONT.size * scale)}">${html}</span>` : html;
+  // Smaller text sits off the middle of its line and would make the row higher than counted: it takes no height
+  return scale < 1 ? `<span style="font-size:${mm(FONT.size * scale)};line-height:0">${html}</span>` : html;
 };
 
 function headRows(columns: Column[], widths: number[]): string {

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { BikeText } from "@/components/Bike";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
 import { TH, formatPrice, formatDate, toNum } from "@/lib/format";
@@ -128,13 +129,7 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                     {c.motorcycles.length > 0 ? (
                       <div className="space-y-2">
                         {c.motorcycles.map((m) => (
-                          <div key={m.id}>
-                            <p className="font-semibold text-gray-800">
-                              {m.brand} {m.model}
-                            </p>
-                            <p className="font-mono text-gray-500 mt-0.5">{m.chassisNumber}</p>
-                            <p className="text-gray-400">{m.color}</p>
-                          </div>
+                          <BikeText key={m.id} bike={m} className="min-w-[10.5rem]" />
                         ))}
                       </div>
                     ) : (
@@ -207,7 +202,7 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                   {canSendReminder && (
                     <td className="px-5 py-4 text-center">
                       {oldestUnpaid ? (
-                        <div className="inline-flex gap-1.5 mx-auto">
+                        <div className="mx-auto inline-flex max-w-[12.5rem] flex-wrap justify-center gap-1.5 2xl:max-w-none">
                           <button
                             onClick={() => triggerReminder(oldestUnpaid.id, "line")}
                             disabled={!c.customer.isLineLinked || reminderLoadingId !== null}

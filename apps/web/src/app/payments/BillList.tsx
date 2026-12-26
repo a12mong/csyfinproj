@@ -233,7 +233,7 @@ export function BillList({
             <input
               type="search"
               aria-label="ค้นหาบิล"
-              placeholder="ค้นหาชื่อ เบอร์โทร เลขสัญญา เลขตัวถัง…"
+              placeholder="ค้นหาชื่อ เบอร์โทร เลขสัญญา เลขตัวถัง เลขเครื่อง…"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               className={inputClass}

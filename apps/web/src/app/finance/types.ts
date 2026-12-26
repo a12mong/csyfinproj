@@ -26,8 +26,10 @@ export interface ContractSummary {
     id: string;
     brand: string;
     model: string;
-    chassisNumber: string;
+    modelVersion: string | null;
     color: string;
+    chassisNumber: string;
+    engineNumber: string | null;
   }>;
   installments: Array<{
     id: string;

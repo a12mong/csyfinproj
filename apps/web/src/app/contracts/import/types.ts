@@ -17,7 +17,7 @@ export interface PreviewContract {
   missing: MissingInfo[];
   summary: null | {
     contract_date: string;
-    motorcycle: string | null;
+    motorcycle: { brand: string; model: string; color: string; chassis_number: string; engine_number: string } | null;
     hp_price: number;
     down_payment: number;
     num_installments: number;

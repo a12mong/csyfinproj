@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Link from "next/link";
+import { BikeText } from "@/components/Bike";
 import { ReceiptAction } from "@/components/ReceiptAction";
 import StatusBadge from "@/components/StatusBadge";
 import { API_BASE_URL } from "@/lib/api";
@@ -17,7 +18,7 @@ import {
   type PaymentDetails,
 } from "./bills";
 import { isExpected, isWithoutAmount, itemLabel } from "./helpers";
-import type { Bike, BillPayment, PaymentBill } from "./types";
+import type { BillPayment, PaymentBill } from "./types";
 
 // Slip images are served by the API host, not the web host
 const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
@@ -101,15 +102,16 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
           </p>
           <h2 className="mt-1 text-base font-bold text-gray-900">{customerOf(bill)}</h2>
           {sales.map(({ id, motorcycle }) =>
-            motorcycle ? <BikeLine key={id} bike={motorcycle} method={sale?.paymentMethod} /> : null
+            motorcycle ? <BikeText key={id} bike={motorcycle} className="mt-0.5" /> : null
           )}
+          {sale && <p className="mt-0.5">{TH.paymentMethod[sale.paymentMethod] ?? sale.paymentMethod}</p>}
           {wholesale && (
             <p className="mt-0.5">
               {wholesale.sales.length} คัน รวม {formatPrice(wholesale.total)}
               {wholesale.status === "open" && ` · ค้างชำระ ${formatPrice(wholesale.outstanding)}`}
             </p>
           )}
-          {deposit?.motorcycle && <BikeLine bike={deposit.motorcycle} />}
+          {deposit?.motorcycle && <BikeText bike={deposit.motorcycle} className="mt-0.5" />}
           {deposit && !deposit.motorcycle && deposit.wanted && <p className="mt-0.5">รอรถเข้า: {deposit.wanted}</p>}
         </div>
         <div className="shrink-0 text-right text-xs text-gray-500">
@@ -152,19 +154,6 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
         </p>
       )}
     </article>
-  );
-}
-
-function BikeLine({ bike, method }: { bike: Bike; method?: string }) {
-  return (
-    <p className="mt-0.5">
-      {bike.brand} {bike.model}
-      {bike.color && ` (${bike.color})`}
-      {method && ` · ${TH.paymentMethod[method] ?? method}`}
-      <span className="block" title={bike.chassisNumber}>
-        ตัวถัง <span className="font-mono">…{bike.chassisNumber.slice(-6)}</span>
-      </span>
-    </p>
   );
 }
 

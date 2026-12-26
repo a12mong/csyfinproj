@@ -104,7 +104,14 @@ describe("reportsHtml", () => {
     expect(widths(short)).toHaveLength(2);
     expect(widths(long)).toEqual(widths(short));
     expect(short).toContain('<td class="right">1.00</td>');
-    expect(long).toMatch(/<td class="right"><span style="font-size:[\d.]+mm">112,757,900\.00<\/span><\/td>/);
+    // Without a height of its own, or its row would be taller than the page has room for
+    expect(long).toMatch(/<td class="right"><span style="font-size:[\d.]+mm;line-height:0">112,757,900\.00<\/span><\/td>/);
+  });
+
+  it("breaks a cell where it says so, and counts both lines", () => {
+    const two = Array.from({ length: 60 }, (_, i): Row => ({ kind: "line", cells: [String(i), "26/12/2026\nขายสด"] }));
+    expect(print([report([sheet(two)])])).toContain("26/12/2026<br>ขายสด");
+    expect(splitIntoPages(sheet(two)).length).toBeGreaterThan(splitIntoPages(sheet(lines(60))).length);
   });
 
   it("puts every part of a sheet in the same place on each page", () => {
