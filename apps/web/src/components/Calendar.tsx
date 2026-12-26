@@ -11,7 +11,7 @@ const YEARS_AHEAD = 5;
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
 /** Room the calendar takes beside its field, px */
-export const CALENDAR = { width: 288, height: 356 };
+export const CALENDAR = { width: 288, height: 364 };
 
 const ARROW = "rounded-lg px-3 py-1.5 text-lg leading-none text-gray-600 enabled:hover:bg-gray-100 disabled:opacity-30";
 const LIST = "min-w-0 rounded-lg border border-gray-300 bg-white px-1.5 py-1.5 text-sm";
