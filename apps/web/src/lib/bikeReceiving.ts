@@ -32,6 +32,8 @@ export interface BikeApi {
   /** Fields read from a photo that nobody has confirmed */
   unsure: string[];
   condition_note: string | null;
+  /** Pictures of the label its numbers were read from, sent by /bike-receivings/:id/files/:file */
+  label_photos: FileApi[];
   received_at: string | null;
   received_by: Person;
   scan_method: "camera" | "scanner" | "manual" | null;
@@ -107,9 +109,9 @@ export const STAGE_STYLES: Record<BikeNoteStage, string> = {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /** POST a file in the field "file". */
-export async function uploadFile<T>(path: string, file: File): Promise<T> {
+export async function uploadFile<T>(path: string, file: Blob): Promise<T> {
   const form = new FormData();
-  form.append("file", file);
+  form.append("file", file, file instanceof File ? file.name : "photo.jpg");
   const res = await fetch(`${API_BASE_URL}${path}`, { method: "POST", credentials: "include", body: form });
   if (!res.ok) throw await apiErrorFrom(res);
   return ((await res.json()) as { data: T }).data;

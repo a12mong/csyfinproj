@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { codeFits, parseBikeCode, type BikeNumbers } from "@/lib/bike-code";
+import { smallPhoto, toJpeg } from "@/lib/labelPhotos";
 
 /**
  * Reads the barcode on a motorcycle's label with the phone's camera. Decoding
@@ -96,11 +97,16 @@ function cameraProblem(err: unknown): string {
   return "เปิดกล้องไม่สำเร็จ ลองใหม่ หรือใช้ปุ่มถ่ายรูปป้าย";
 }
 
+export type TakePicture = () => Promise<Blob | null>;
+
 interface Props {
   /** Bikes on the note, whose barcodes are looked for */
   bikes: BikeNumbers[];
-  /** Called once per code that was read. The next one is read after it resolves. */
-  onCode: (text: string) => Promise<void>;
+  /**
+   * Called once per code that was read. The next one is read after it resolves.
+   * `picture` makes the picture it was read from; ask for it before resolving.
+   */
+  onCode: (text: string, picture: TakePicture) => Promise<void>;
   /** A barcode that says nothing about any bike */
   onOther: (text: string) => void;
 }
@@ -200,7 +206,7 @@ export default function BikeScanner({ bikes, onCode, onOther }: Props) {
         // Code 39 has no check of its own: a code counts when two pictures agree on it
         if (text && text === before && !ended) {
           before = "";
-          await latest.current.onCode(text);
+          await latest.current.onCode(text, () => toJpeg(canvas));
         } else {
           before = text;
         }
@@ -227,7 +233,7 @@ export default function BikeScanner({ bikes, onCode, onOther }: Props) {
     try {
       const found = await findCode(file, latest.current.bikes);
       if (found?.other) latest.current.onOther(found.text);
-      else if (found) await latest.current.onCode(found.text);
+      else if (found) await latest.current.onCode(found.text, () => smallPhoto(file));
       else {
         signal("error");
         setProblem("ไม่พบบาร์โค้ดในรูป ถ่ายป้ายให้ชัดและเต็มกรอบ แล้วลองใหม่");
