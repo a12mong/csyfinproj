@@ -37,6 +37,7 @@ import { receiptsRouter } from "./modules/receipts/receipts.router.js";
 import { requireAuth } from "./middleware/auth.js";
 import { hideDatabaseErrors } from "./middleware/errors.js";
 import { PRINT_SCRIPT } from "./lib/html.js";
+import { fontFile } from "./lib/fonts.js";
 import { sendError } from "./lib/http-error.js";
 import { ensureInvoiceLockRow } from "./modules/payments/invoices.service.js";
 
@@ -126,6 +127,16 @@ app.get("/api/health", (_req, res) => {
 app.get("/api/v1/static/print.js", (_req, res) => {
   res.type("application/javascript").setHeader("Cache-Control", "public, max-age=3600");
   res.send(PRINT_SCRIPT);
+});
+
+// Their font
+app.get("/api/v1/static/fonts/:name", (req, res) => {
+  const file = fontFile(req.params.name);
+  if (!file) {
+    res.sendStatus(404);
+    return;
+  }
+  res.sendFile(file, { maxAge: "365d", immutable: true, dotfiles: "allow" });
 });
 
 // API v1 routes

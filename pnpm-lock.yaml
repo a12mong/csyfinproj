@@ -23,6 +23,9 @@ importers:
       '@csyfinproj/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@fontsource/sarabun':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@prisma/client':
         specifier: ^6.3.0
         version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
@@ -375,6 +378,9 @@ packages:
 
   '@fast-csv/parse@4.3.6':
     resolution: {integrity: sha512-uRsLYksqpbDmWaSmzvJcuApSEe38+6NQZBUsuAyMZKqHxH0g1wcJgsKUvN3WC8tewaqFjBMMGrkHmC+T7k8LvA==}
+
+  '@fontsource/sarabun@6.0.0':
+    resolution: {integrity: sha512-zmf9fSsMh+J4e408RDX4HmoTK55MjJ5wgHB1s4kl+wfJdsxNHiysmXRxNJ83RA+cI0dVgbBHo4l7ezB8P1YiTw==}
 
   '@humanwhocodes/config-array@0.13.0':
     resolution: {integrity: sha512-DZLEEqFWQFiyK6h5YIeynKx7JlvCYWL0cImfSRXZ9l4Sg2efkFGTuFf6vzXjK1cq6IYkU+Eg/JizXw+TD2vRNw==}
@@ -3875,6 +3881,8 @@ snapshots:
       lodash.isnil: 4.0.0
       lodash.isundefined: 3.0.1
       lodash.uniq: 4.5.0
+
+  '@fontsource/sarabun@6.0.0': {}
 
   '@humanwhocodes/config-array@0.13.0':
     dependencies:

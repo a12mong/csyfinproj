@@ -99,11 +99,16 @@ describe("Foundation", () => {
     expect(((await res.json()) as { error: string }).error).toContain("ไม่มีสิทธิ์");
   });
 
-  it("serves the print script without a sign-in", async () => {
+  it("serves the print script and font without a sign-in", async () => {
     const res = await fetch(`${TEST_API_URL}/api/v1/static/print.js`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/javascript");
     expect(await res.text()).toContain("window.print()");
+
+    const font = (name: string) => fetch(`${TEST_API_URL}/api/v1/static/fonts/${name}`);
+    const thai = await font("sarabun-thai-400-normal.woff2");
+    expect([thai.status, thai.headers.get("content-type")]).toEqual([200, "font/woff2"]);
+    for (const name of ["sarabun-thai-300-normal.woff2", "..%2Fpackage.json"]) expect((await font(name)).status).toBe(404);
   });
 
   it("makes a second transaction wait for a locked contract and then read what the first wrote", async () => {

@@ -18,6 +18,7 @@ import { requireAuth, requirePermission, userCan } from "../../middleware/auth.j
 import { sendError } from "../../lib/http-error.js";
 import { uploadSlip, verifyUploadedFiles } from "../../lib/upload.js";
 import { generateInvoiceHtml } from "./invoices-print.js";
+import { copiesOf } from "../../lib/print-page.js";
 import { prisma } from "../../lib/prisma.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
 import { getShop } from "../../lib/shop.js";
@@ -157,7 +158,12 @@ paymentsRouter.get("/invoices/:id/print", requireAuth, requirePermission("paymen
     if (invoice.wholesaleBill && invoice.wholesaleBill.status !== "cancelled") {
       invoice.wholesaleBill.sales = invoice.wholesaleBill.sales.filter((s) => s.status !== "cancelled");
     }
-    const html = generateInvoiceHtml(invoice, { maskId: !fullId, shop: await getShop(), receiptNumber: receipt?.receipt_number });
+    const html = generateInvoiceHtml(invoice, {
+      maskId: !fullId,
+      shop: await getShop(),
+      receiptNumber: receipt?.receipt_number,
+      copies: copiesOf(req.query),
+    });
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(html);
   } catch (err: unknown) {
