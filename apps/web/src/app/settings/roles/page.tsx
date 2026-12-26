@@ -40,7 +40,10 @@ const ACTION_LABELS: Record<string, string> = {
   view: "ดู",
   edit: "แก้ไข",
   view_cost_price: "เห็นราคาทุน",
+  edit_cost_price: "แก้ราคาทุน",
   view_selling_price: "เห็นราคาขาย",
+  set_selling_price: "ตั้งราคาขายรถ",
+  edit_card: "แก้ item card รถ",
   view_pii: "เห็นข้อมูลส่วนบุคคลเต็ม",
   edit_schedule: "แก้ตารางค่างวด",
   send_reminder: "ส่งแจ้งเตือน",
@@ -282,7 +285,10 @@ export default function RolesSettingsPage() {
 
   const specialActions = new Set([
     "view_cost_price",
+    "edit_cost_price",
     "view_selling_price",
+    "set_selling_price",
+    "edit_card",
     "view_pii",
     "edit_schedule",
     "import",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cardSchema } from "../bike-cards/schemas.js";
 import { normalizeCode } from "../grn/document-math.js";
 import { isoDate, optionalText } from "../grn/delivery-notes.schemas.js";
 
@@ -42,7 +43,6 @@ const bikeFields = {
   model_code: clearableCode(50),
   color: clearable(50),
   year: z.number().int().min(1900).max(2100).nullable(),
-  selling_price: z.number().positive("ราคาขายต้องมากกว่า 0").max(9_999_999).nullable(),
   condition_note: clearable(500),
 };
 
@@ -96,6 +96,8 @@ export const approveSchema = z.object({
     .array(updateBikesSchema.shape.bikes.element.extend({ brand: z.string().trim().min(1, "กรุณาใส่ยี่ห้อ").max(100).optional() }))
     .max(500)
     .optional(),
+  /** Item cards to make from codes on this note that have none. Needs inventory.edit_card */
+  cards: z.array(cardSchema).max(100).optional(),
   /** `updated_at` as the manager saw it; refused when the note changed since */
   expected_updated_at: stamp,
 });

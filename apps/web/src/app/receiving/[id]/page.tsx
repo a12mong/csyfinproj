@@ -265,8 +265,8 @@ export default function ReceivingDetailPage() {
         )}
         {bikesWithoutPrice.length > 0 && (
           <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            ยังไม่มีราคาขาย: {bikesWithoutPrice.map((it) => it.description).join(", ")} กด &quot;แก้ไข&quot;
-            เพื่อใส่ราคาขายก่อนตรวจรับ
+            ยังไม่มีราคาขาย: {bikesWithoutPrice.map((it) => it.description).join(", ")} ตรวจรับได้เลย
+            เจ้าของร้านตั้งราคาทีหลังในคลังสินค้า
           </div>
         )}
         {totalDiffers && (

@@ -64,6 +64,7 @@ export function maskForAudit(value: unknown, depth = 0): unknown {
 const ENTITY_LABELS: Record<string, string> = {
   auth: "การเข้าสู่ระบบ",
   motorcycles: "รถจักรยานยนต์",
+  "bike-cards": "item card รถ",
   addons: "สินค้า/บริการเสริม",
   "delivery-notes": "ใบรับสินค้า",
   "bike-receivings": "ใบรับรถ",
@@ -107,6 +108,10 @@ const ROUTE_ACTIONS: Record<string, string> = {
   // The account is switched off, not deleted
   "DELETE users/:id": "ปิดใช้งานผู้ใช้",
   "PUT roles/:id/permissions": "กำหนดสิทธิ์ของบทบาท",
+  "POST bike-cards": "เพิ่ม item card รถ",
+  "PUT bike-cards/:id": "แก้ item card รถ",
+  "DELETE bike-cards/:id": "ลบ item card รถ",
+  "PUT motorcycles/prices": "ตั้งราคาขายรถ",
   "POST bike-receivings": "เปิดใบรับรถ",
   "POST bike-receivings/:id/files": "เพิ่มรูปใบส่งของ",
   "POST bike-receivings/:id/bikes": "เพิ่มรถในใบรับ",

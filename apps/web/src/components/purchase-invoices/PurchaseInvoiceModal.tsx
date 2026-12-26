@@ -50,6 +50,8 @@ interface Row {
   sku: string;
   code: string;
   color: string;
+  /** Its name on the invoice, for a bike whose model nobody knew */
+  model: string;
   /** Fields read from a photo that nobody compared with the paper yet */
   check: string[];
   /** What the photo seemed to say, when that differs from the bike's frame number */
@@ -65,6 +67,7 @@ const makeRow = (bike: StockBikeApi, patch: Partial<Row> = {}): Row => ({
   engine: text(bike.engine_number),
   sku: text(bike.model_version),
   code: text(bike.model_code),
+  model: "",
   color: text(bike.color),
   check: [],
   ...patch,
@@ -318,6 +321,7 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
             engine: l.engine_number || old?.engine || text(bike.engine_number),
             sku: l.model_version || text(bike.model_version),
             code: l.model_code || text(bike.model_code),
+            model: bike.model ? "" : text(l.model),
             color: text(bike.color) || text(l.color),
             // The frame number was scanned from the bike itself
             check: l.check.flatMap((c) => {
@@ -447,6 +451,7 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
               engine_number: optional(r.engine),
               model_version: optional(r.sku),
               model_code: optional(r.code),
+              model: optional(r.model),
               color: optional(r.color),
             })),
             confirm: confirming,
@@ -1044,7 +1049,7 @@ function Group({
   const [apart, setApart] = useState(false);
   const perBike = apart || !samePrice;
   const priceMarked = !pricesProven && rows.some((r) => r.check.includes("price"));
-  const models = [...new Set(rows.map((r) => r.bike.model))].join(", ");
+  const models = [...new Set(rows.map((r) => r.bike.model || r.model).filter(Boolean))].join(", ");
   const showLast =
     editable && last && last.includes_vat === includesVat && !rows.every((r) => toNum(r.price) === last.price);
 
@@ -1108,7 +1113,7 @@ function Group({
           return (
             <li key={r.bike.id} className="grid grid-cols-2 items-center gap-x-3 gap-y-1.5 px-3 py-2 md:grid-cols-12">
               <div className="min-w-0 md:col-span-4">
-                <ModelColor bike={{ model_version: r.sku, model: r.bike.model, color: r.color }} />
+                <ModelColor bike={{ model_version: r.sku, model: r.bike.model || r.model, color: r.color }} />
                 <Frame number={r.bike.chassis_number} />
                 {r.bike.note && (
                   <span className="block truncate text-xs text-gray-500">

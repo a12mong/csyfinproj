@@ -7,7 +7,8 @@ import { TX_OPTIONS } from "../grn/delivery-notes.service.js";
 import { priceDocument } from "../grn/document-math.js";
 import { readDocumentFile } from "../grn/document-reader.js";
 import { matchMisread } from "../bike-receiving/misread.js";
-import { UNKNOWN_COLOR } from "../bike-receiving/service.js";
+import { UNKNOWN_COLOR, UNKNOWN_MODEL } from "../bike-cards/match.js";
+import { fillFromCards } from "../bike-cards/service.js";
 import type { ListPurchaseInvoicesInput, SavePurchaseInvoiceInput } from "./schemas.js";
 
 /**
@@ -52,7 +53,7 @@ function formatBike(m: StockBike) {
     id: m.id,
     chassis_number: m.chassisNumber,
     engine_number: m.engineNumber,
-    model: m.model,
+    model: m.model === UNKNOWN_MODEL ? null : m.model,
     model_version: m.modelVersion,
     model_code: m.modelCode,
     color: m.color === UNKNOWN_COLOR ? null : m.color,
@@ -309,6 +310,7 @@ export async function readPurchaseInvoice(file: Buffer) {
     const line = {
       chassis_number: b.chassis_number,
       engine_number: b.engine_number || null,
+      model: b.description || null,
       model_version: b.model_version,
       model_code: b.model_code,
       color: b.color,
@@ -455,12 +457,15 @@ async function writeDetails(
       if (owner) throw httpError(409, `เลขเครื่องยนต์ ${engine} เป็นของรถ ${owner.chassisNumber} อยู่แล้ว`);
     }
     const color = item.color && bike.color === UNKNOWN_COLOR ? item.color : undefined;
-    if (!engine && !item.model_version && !item.model_code && !color) continue;
+    const model = item.model && bike.model === UNKNOWN_MODEL ? item.model : undefined;
+    if (!engine && !item.model_version && !item.model_code && !color && !model) continue;
     await tx.motorcycle.update({
       where: { id: bike.id },
-      data: { engineNumber: engine, modelVersion: item.model_version, modelCode: item.model_code, color },
+      data: { engineNumber: engine, modelVersion: item.model_version, modelCode: item.model_code, color, model },
     });
   }
+  // With the codes of the invoice a bike may have an item card now
+  await fillFromCards(tx, items.map((item) => item.model_version ?? bikes.find((b) => b.id === item.motorcycle_id)!.modelVersion));
 }
 
 /** Create an invoice, or replace the contents of one. A confirmed one stays confirmed. */

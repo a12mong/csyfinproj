@@ -2,7 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { assertCostVat, costUpdate } from "../../lib/cost-vat.js";
 import { httpError } from "../../lib/http-error.js";
-import type { CreateMotorcycleInput, UpdateMotorcycleInput, ListMotorcyclesInput } from "./motorcycles.schemas.js";
+import { fillFromCards, formatCard } from "../bike-cards/service.js";
+import type { CreateMotorcycleInput, ListMotorcyclesInput, SetPricesInput, UpdateMotorcycleInput } from "./motorcycles.schemas.js";
 
 function formatMotorcycle(m: {
   id: string;
@@ -16,14 +17,15 @@ function formatMotorcycle(m: {
   modelCode: string | null;
   costPrice: { toNumber(): number } | null;
   costVat: { toNumber(): number } | null;
-  sellingPrice: { toNumber(): number } | number;
+  sellingPrice: { toNumber(): number } | null;
   status: string;
   createdAt: Date;
   updatedAt: Date;
 }) {
   /** Null while the bike waits for its purchase tax invoice */
   const cost = m.costPrice?.toNumber() ?? null;
-  const selling = typeof m.sellingPrice === "object" ? (m.sellingPrice as { toNumber(): number }).toNumber() : m.sellingPrice;
+  /** Null until the owner sets it */
+  const selling = m.sellingPrice?.toNumber() ?? null;
   return {
     id: m.id,
     brand: m.brand,
@@ -51,18 +53,24 @@ function formatMotorcycle(m: {
 }
 
 export async function createMotorcycle(input: CreateMotorcycleInput) {
-  const motorcycle = await prisma.motorcycle.create({
-    data: {
-      brand: input.brand ?? "Yamaha",
-      model: input.model,
-      year: input.year,
-      chassisNumber: input.chassis_number,
-      engineNumber: input.engine_number,
-      color: input.color,
-      costPrice: input.cost_price ?? 0,
-      costVat: input.cost_vat ?? null,
-      sellingPrice: input.selling_price,
-    },
+  const motorcycle = await prisma.$transaction(async (tx) => {
+    const { id } = await tx.motorcycle.create({
+      data: {
+        brand: input.brand ?? "Yamaha",
+        model: input.model,
+        year: input.year,
+        chassisNumber: input.chassis_number,
+        engineNumber: input.engine_number,
+        color: input.color,
+        costPrice: input.cost_price ?? 0,
+        costVat: input.cost_vat ?? null,
+        sellingPrice: input.selling_price ?? null,
+        modelVersion: input.model_version ?? null,
+        modelCode: input.model_code ?? null,
+      },
+    });
+    await fillFromCards(tx, [input.model_version]);
+    return tx.motorcycle.findUniqueOrThrow({ where: { id } });
   });
   return formatMotorcycle(motorcycle);
 }
@@ -75,6 +83,10 @@ export async function listMotorcycles(input: ListMotorcyclesInput) {
 
   if (status) {
     where.status = status;
+  }
+  if (input.unpriced) {
+    where.sellingPrice = null;
+    where.status = status ?? { not: "sold" };
   }
 
   if (search) {
@@ -123,6 +135,10 @@ export async function getMotorcycle(id: string) {
     },
   });
   if (!motorcycle) throw httpError(404, "ไม่พบข้อมูลรถ");
+  const card =
+    motorcycle.status !== "sold" && motorcycle.modelVersion
+      ? await prisma.bikeCard.findUnique({ where: { modelVersion: motorcycle.modelVersion } })
+      : null;
   const invoice = motorcycle.purchaseInvoiceItems[0]?.purchaseInvoice;
   const received = motorcycle.deliveryNoteBike;
   return {
@@ -133,6 +149,8 @@ export async function getMotorcycle(id: string) {
       note_number: received.deliveryNote.noteNumber,
       condition_note: received.conditionNote,
     },
+    /** Says its brand and model. Null for a bike without one, and for one that was sold */
+    card: card && formatCard(card),
     purchaseInvoice: invoice ? { id: invoice.id, number: invoice.invoiceNumber, status: invoice.status } : null,
   };
 }
@@ -185,6 +203,15 @@ export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput,
       }
     }
 
+    // An unsold bike is what its item card says
+    const version = input.model_version === undefined ? stored.modelVersion : input.model_version;
+    const card =
+      stored.status !== "sold" && version ? await tx.bikeCard.findUnique({ where: { modelVersion: version } }) : null;
+    if (card && version === stored.modelVersion) {
+      const differs = (["brand", "model"] as const).some((f) => input[f] !== undefined && input[f] !== card[f]);
+      if (differs) throw httpError(409, `ยี่ห้อและรุ่นของรถคันนี้มาจาก item card ${card.modelVersion} กรุณาแก้ที่การ์ด`);
+    }
+
     return tx.motorcycle.update({
       where: { id },
       data: {
@@ -196,9 +223,27 @@ export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput,
         ...costUpdate(input),
         ...(input.selling_price !== undefined && { sellingPrice: input.selling_price }),
         ...(input.status !== undefined && { status: input.status }),
+        modelVersion: version,
+        ...(input.model_code !== undefined && { modelCode: input.model_code }),
+        ...(card && { brand: card.brand, model: card.model }),
       },
     });
   });
 
   return formatMotorcycle(motorcycle);
+}
+
+/** The owner's prices, one for each bike. A sold bike keeps the one it had. */
+export async function setPrices({ prices }: SetPricesInput) {
+  await prisma.$transaction(async (tx) => {
+    // In id order, so that two people saving at once don't wait for each other
+    for (const { id, selling_price } of [...prices].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      const { count } = await tx.motorcycle.updateMany({
+        where: { id, status: { not: "sold" } },
+        data: { sellingPrice: selling_price },
+      });
+      if (count !== 1) throw httpError(409, "มีรถที่ขายไปแล้วหรือไม่อยู่ในระบบ กรุณาเปิดใหม่แล้วตั้งราคาอีกครั้ง");
+    }
+  });
+  return { saved: prices.length };
 }

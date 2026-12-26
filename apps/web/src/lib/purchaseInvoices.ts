@@ -10,7 +10,8 @@ export interface StockBikeApi {
   id: string;
   chassis_number: string;
   engine_number: string | null;
-  model: string;
+  /** null = nobody knew it yet */
+  model: string | null;
   /** SKU: the "Version" column of the invoice */
   model_version: string | null;
   model_code: string | null;
@@ -76,6 +77,7 @@ export interface LastPriceApi {
 export interface ReadInvoiceLineApi {
   chassis_number: string;
   engine_number: string | null;
+  model: string | null;
   model_version: string | null;
   model_code: string | null;
   color: string | null;

@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request } from "express";
 import multer from "multer";
-import { requireAuth, requirePermission, resolveUserPermissions } from "../../middleware/auth.js";
+import { requireAuth, requirePermission, resolveUserPermissions, userCan } from "../../middleware/auth.js";
 import { sendError } from "../../lib/http-error.js";
 import {
   createDeliveryNoteSchema,
@@ -52,6 +52,20 @@ async function hidePrices(req: Request, ...rows: object[][]): Promise<void> {
   for (const row of rows.flat() as Record<string, unknown>[]) {
     for (const field of PRICE_FIELDS) delete row[field];
   }
+}
+
+/** The selling price of a motorcycle is the owner's to set: left out of notes of anyone else. */
+async function bodyWithAllowedPrices(req: Request): Promise<unknown> {
+  const body = req.body as { items?: unknown };
+  if (!Array.isArray(body?.items) || (await userCan(req, "inventory.set_selling_price"))) return body;
+  return {
+    ...body,
+    items: body.items.map((item: unknown) => {
+      if ((item as { item_type?: unknown } | null)?.item_type !== "motorcycle") return item;
+      const { selling_price: _price, ...rest } = item as Record<string, unknown>;
+      return rest;
+    }),
+  };
 }
 
 // GET /api/v1/delivery-notes
@@ -135,7 +149,7 @@ deliveryNotesRouter.get("/:id", requirePermission("receiving", "view"), async (r
 
 // POST /api/v1/delivery-notes
 deliveryNotesRouter.post("/", requirePermission("receiving", "edit"), async (req, res) => {
-  const parsed = createDeliveryNoteSchema.safeParse(req.body);
+  const parsed = createDeliveryNoteSchema.safeParse(await bodyWithAllowedPrices(req));
   if (!parsed.success) {
     res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
     return;
@@ -151,7 +165,7 @@ deliveryNotesRouter.post("/", requirePermission("receiving", "edit"), async (req
 
 // PUT /api/v1/delivery-notes/:id — correct a note that is not in stock yet
 deliveryNotesRouter.put("/:id", requirePermission("receiving", "edit"), async (req, res) => {
-  const parsed = replaceDeliveryNoteSchema.safeParse(req.body);
+  const parsed = replaceDeliveryNoteSchema.safeParse(await bodyWithAllowedPrices(req));
   if (!parsed.success) {
     res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
     return;
