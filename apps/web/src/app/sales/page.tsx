@@ -8,7 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { DepositForm } from "./DepositForm";
 import { DepositList } from "./DepositList";
 import { ReceiptList } from "./ReceiptList";
-import { SalesTable } from "./SalesTable";
+import { COMMISSIONS, SalesTable } from "./SalesTable";
 import { WholesaleBillModal } from "./WholesaleBillModal";
 import { WholesaleList } from "./WholesaleList";
 import type { SaleKind } from "./form/figures";
@@ -30,7 +30,7 @@ const isTab = (value: string | null): value is Tab => value !== null && value in
 const kindOf = (tab: Tab): SaleKind | undefined =>
   tab === "all" || tab === "deposits" || tab === "receipts" ? undefined : tab;
 
-/** Links from other pages: ?tab=, ?bill= (a wholesale bill), ?open=new&customer_id= or &deposit_id= */
+/** Links from other pages: ?tab=, ?show=commissions (those that wait), ?bill= (a wholesale bill), ?open=new&customer_id= or &deposit_id= */
 function SalesPageInner() {
   const { hasAction } = useAuth();
   const canSell = hasAction("sales", "edit");
@@ -98,7 +98,12 @@ function SalesPageInner() {
           <ReceiptList version={version} onChanged={changed} />
         ) : (
           // Another tab starts with its own filters
-          <SalesTable key={tab} method={tab === "all" ? "" : tab} version={version} />
+          <SalesTable
+            key={tab}
+            method={tab === "all" ? "" : tab}
+            version={version}
+            initialStatus={tab === "finance_company" && params.get("show") === COMMISSIONS ? COMMISSIONS : ""}
+          />
         )}
       </div>
 

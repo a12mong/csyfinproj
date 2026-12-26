@@ -16,7 +16,13 @@ export const isFinanceMoney = (purpose: string): purpose is FinancePurpose =>
 export const isExpected = (purpose: string, p: Pick<Payment, "batchId" | "verified" | "rejectedAt">) =>
   isFinanceMoney(purpose) && p.batchId === null && !p.verified && !p.rejectedAt;
 
-async function financeRows(tx: Tx, sale: Sale, purpose: FinancePurpose) {
+/** Why money of a finance company can't be stated or recorded for this sale, or null. */
+export function financeRefusal(sale: Sale): string | null {
+  if (sale.paymentMethod !== "finance_company") return "รายการขายนี้ไม่ได้ขายผ่านไฟแนนซ์";
+  return sale.status === "cancelled" ? "รายการขายนี้ถูกยกเลิกแล้ว" : null;
+}
+
+export async function financeRows(tx: Tx, sale: Sale, purpose: FinancePurpose) {
   const live = (await tx.payment.findMany({ where: { saleId: sale.id, rejectedAt: null } })).filter(
     (p) => effectivePurpose(p, sale) === purpose
   );
@@ -26,7 +32,7 @@ async function financeRows(tx: Tx, sale: Sale, purpose: FinancePurpose) {
 }
 
 /** List `amount` as still to come, in the row that waits already or in a new one. */
-async function expectAmount(tx: Tx, sale: Sale, purpose: FinancePurpose, amount: number, userId: string, waiting?: Payment) {
+export async function expectAmount(tx: Tx, sale: Sale, purpose: FinancePurpose, amount: number, userId: string, waiting?: Payment) {
   if (waiting) {
     await tx.payment.update({ where: { id: waiting.id }, data: { amount } });
     return;
@@ -41,6 +47,28 @@ async function expectAmount(tx: Tx, sale: Sale, purpose: FinancePurpose, amount:
       recordedByUserId: userId,
     },
   });
+}
+
+/** Columns that every row of one transfer shares */
+export type Arrived = Pick<Payment, "paymentDate" | "paymentChannel" | "slipImageUrl" | "recordedByUserId" | "batchId">;
+
+interface Money {
+  amount: number;
+  withheldTax?: number;
+}
+
+/** Date the row that waits, or add one, for the amount that came in */
+async function arrive(tx: Tx, saleId: string, purpose: FinancePurpose, money: Money, arrived: Arrived, waiting?: Payment) {
+  if (waiting) await tx.payment.update({ where: { id: waiting.id }, data: { ...arrived, purpose, ...money } });
+  else await tx.payment.create({ data: { ...arrived, saleId, purpose, ...money } });
+}
+
+/** A commission is in the bank: whatever was agreed on, the sale takes over what the company paid, with the tax it kept back. */
+export async function takeCommission(tx: Tx, sale: Sale, money: Money, arrived: Arrived): Promise<void> {
+  const { waiting, received } = await financeRows(tx, sale, "commission");
+  await arrive(tx, sale.id, "commission", money, arrived, waiting[0]);
+  const commissionAmount = (received + settledBy(money)) / 100;
+  await tx.sale.update({ where: { id: sale.id }, data: { commissionAmount, commissionAwaited: false } });
 }
 
 /**
@@ -70,29 +98,22 @@ export async function afterFinanceRejection(tx: Tx, sale: Sale, rejected: Paymen
  * of the price and perhaps a commission. Nobody knows the day yet, so those rows
  * have no batch. Here the transfer has arrived: the rows get the day and the
  * amount really received, and then wait for approval like any other payment.
- *
- * Less than the rest of the price leaves a row for the difference. The commission
- * is whatever the company pays: the sale takes over the amount received, together
- * with the tax the company kept back from it.
+ * Less than the rest of the price leaves a row for the difference. A commission may
+ * also come without one: often nobody knows the amount before (see commissions.ts).
  */
 export async function receiveFinanceMoney(saleId: string, input: FinanceMoneyInput, userId: string) {
   const batchId = randomUUID();
   const receive = async (tx: Tx) => {
     const [sale] = await lockSales(tx, [saleId]);
-    if (sale!.paymentMethod !== "finance_company") throw httpError(409, "รายการขายนี้ไม่ได้ขายผ่านไฟแนนซ์");
-    if (sale!.status === "cancelled") throw httpError(409, "รายการขายนี้ถูกยกเลิกแล้ว");
+    const refused = financeRefusal(sale!);
+    if (refused) throw httpError(409, refused);
 
-    const arrived = {
+    const arrived: Arrived = {
       paymentDate: new Date(input.received_on),
-      paymentChannel: "bank_transfer" as const,
+      paymentChannel: "bank_transfer",
       slipImageUrl: input.slip_image ?? null,
       recordedByUserId: userId,
       batchId,
-    };
-    /** Date the row that waits, or add one, for the amount that came in */
-    const take = async (purpose: FinancePurpose, money: { amount: number; withheldTax?: number }, waiting?: Payment) => {
-      if (waiting) await tx.payment.update({ where: { id: waiting.id }, data: { ...arrived, purpose, ...money } });
-      else await tx.payment.create({ data: { ...arrived, saleId, purpose, ...money } });
     };
 
     if (input.payout > 0) {
@@ -106,17 +127,11 @@ export async function receiveFinanceMoney(saleId: string, input: FinanceMoneyInp
           `${PURPOSE_LABELS.finance_payout}ค้างรับ ${(due / 100).toFixed(2)} บาท ส่วนที่เกินให้ใส่ในช่องค่าคอมมิชชัน`
         );
       }
-      await take("finance_payout", { amount: input.payout }, waiting[0]);
+      await arrive(tx, saleId, "finance_payout", { amount: input.payout }, arrived, waiting[0]);
       if (left > 0) await expectAmount(tx, sale!, "finance_payout", left / 100, userId);
     }
     if (input.commission > 0) {
-      const { waiting, received } = await financeRows(tx, sale!, "commission");
-      const money = { amount: input.commission, withheldTax: input.withheld_tax || undefined };
-      await take("commission", money, waiting[0]);
-      const commissionAmount = (received + settledBy(money)) / 100;
-      if (satang(commissionAmount) !== satang(sale!.commissionAmount)) {
-        await tx.sale.update({ where: { id: saleId }, data: { commissionAmount } });
-      }
+      await takeCommission(tx, sale!, { amount: input.commission, withheldTax: input.withheld_tax || undefined }, arrived);
     }
 
     const total = satang(input.payout) + satang(input.commission);
