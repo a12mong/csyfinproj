@@ -62,8 +62,8 @@ export function BikeList({ bike, year }: { bike: BikeLike; year?: number }) {
       {version && <span className="block font-mono text-xs font-normal text-gray-500">{version}</span>}
     </>,
     color,
-    <span className="font-mono">{frame}</span>,
-    <span className="font-mono">{engine ?? NO_ENGINE}</span>,
+    <span key="frame" className="font-mono">{frame}</span>,
+    <span key="engine" className="font-mono">{engine ?? NO_ENGINE}</span>,
   ];
   return (
     <dl className="space-y-1.5 text-sm">

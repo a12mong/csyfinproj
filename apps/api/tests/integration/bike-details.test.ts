@@ -142,7 +142,8 @@ describe("A motorcycle's four details", () => {
   });
 
   it("are four columns side by side in every report that lists motorcycles", async () => {
-    await shop.admin.done("POST", "/cash-drawer/start", { counted: 0, approved_before: "", payments: [] });
+    const { approved_before } = await get("/cash-drawer");
+    await shop.admin.done("POST", "/cash-drawer/start", { counted: 0, approved_before: approved_before ?? "", payments: [] });
     const deposit = await shop.admin.done("POST", "/deposits", { kind: "booking", customer_id: customer.id, amount: 500, motorcycle_id: bike.id });
     await sell({ deposits: [{ id: deposit.data.id, amount: 300 }] });
     const four = ["TESTER 125 TT1200", "ขาว-ฟ้า", bike.chassisNumber, "TT12E-000077"];

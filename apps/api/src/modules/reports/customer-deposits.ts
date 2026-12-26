@@ -112,10 +112,8 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
     ({ deposit, movement }): Row => ({
       kind: "line",
       cells: [
-        shortDate(movement.day, buddhist),
-        deposit.depositNumber,
-        deposit.customer.name,
-        movement.detail,
+        `${shortDate(movement.day, buddhist)}\n${deposit.depositNumber}`,
+        [deposit.customer.name, movement.detail].filter(Boolean).join("\n"),
         ...bikeOnReport(movement.bike),
         movement.document,
         ...WAYS.map(({ way }) => (way === movement.way ? money(movement.amount) : "")),
@@ -135,10 +133,8 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
     return {
       kind: "line",
       cells: [
-        deposit.depositNumber,
-        shortDate(first?.day, buddhist),
-        deposit.customer.name,
-        purposeOf(deposit),
+        `${shortDate(first?.day, buddhist)}\n${deposit.depositNumber}`,
+        `${deposit.customer.name}\n${purposeOf(deposit)}`,
         ...bikeOnReport(bikeOf(deposit)),
         money(received),
         money((Math.round(received * 100) - Math.round(balance * 100)) / 100),
@@ -150,7 +146,7 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
     heldRows.push({ kind: "total", label: `รวม ${count(held.length)} รายการ`, cells: [money(sumOf(held, (h) => h.balance))] });
   }
 
-  const amount = { width: 16, align: "right" as const };
+  const amount = { width: 18, align: "right" as const };
   const sheets: Sheet[] = [
     {
       title: `${TITLE}: เคลื่อนไหว`,
@@ -158,12 +154,11 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
       period: periodText(period, buddhist),
       orientation: "landscape",
       columns: [
-        { label: "วันที่", width: 15.5 },
-        { label: "เลขที่", width: 19 },
-        { label: "ลูกค้า", width: 25.5 },
-        { label: "รายละเอียด", width: 24 },
-        ...bikeColumns(28, 14, 31, 22),
-        { label: "เอกสาร", width: 18 },
+        // Two in a column: twelve is as many as a laptop shows side by side
+        { label: "วันที่ / เลขที่", width: 19 },
+        { label: "ลูกค้า / รายการ", width: 40 },
+        ...bikeColumns(36, 16, 33, 24),
+        { label: "เอกสาร", width: 19 },
         ...WAYS.map(({ column }) => ({ ...amount, label: column })),
       ],
       rows,
@@ -181,14 +176,12 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
       period: `ณ วันที่ ${longDate(period.to, buddhist)}`,
       orientation: "landscape",
       columns: [
-        { label: "เลขที่", width: 19 },
-        { label: "วันที่รับ", width: 15.5 },
-        { label: "ลูกค้า", width: 42 },
-        { label: "สำหรับ", width: 34 },
-        ...bikeColumns(40, 18, 34, 25),
-        { label: "รับฝาก", width: 17, align: "right" },
-        { label: "ใช้หรือจ่ายแล้ว", width: 17, align: "right" },
-        { label: "คงเหลือ", width: 17, align: "right" },
+        { label: "วันที่รับ / เลขที่", width: 24 },
+        { label: "ลูกค้า / สำหรับ", width: 55 },
+        ...bikeColumns(50, 21, 38, 29),
+        { label: "รับฝาก", width: 20, align: "right" },
+        { label: "ใช้หรือจ่ายแล้ว", width: 20, align: "right" },
+        { label: "คงเหลือ", width: 20, align: "right" },
       ],
       rows: heldRows,
       empty: "ร้านไม่ได้ถือเงินฝากของลูกค้า ณ วันนี้",

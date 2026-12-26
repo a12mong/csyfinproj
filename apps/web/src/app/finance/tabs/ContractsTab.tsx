@@ -202,7 +202,7 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                   {canSendReminder && (
                     <td className="px-5 py-4 text-center">
                       {oldestUnpaid ? (
-                        <div className="inline-flex gap-1.5 mx-auto">
+                        <div className="mx-auto inline-flex max-w-[12.5rem] flex-wrap justify-center gap-1.5 2xl:max-w-none">
                           <button
                             onClick={() => triggerReminder(oldestUnpaid.id, "line")}
                             disabled={!c.customer.isLineLinked || reminderLoadingId !== null}
