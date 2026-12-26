@@ -105,6 +105,16 @@ describe("Papers with an original and a copy", () => {
     expect(row).toMatch(/<div class="small" style="font-size:[\d.]+mm;line-height:[\d.]+mm">CHASSIS-1798268012131185<\/div>/);
   });
 
+  it("draw the line before the amounts straight through the totals", () => {
+    const html = printPage(DEFAULT_SHOP, parts(rowsOf(1)));
+    const last = Number(html.match(/<col style="width:([\d.]+)mm"><\/colgroup>/)![1]);
+    const line = Number([...html.split("</section>")[0]!.matchAll(/<i style="left:([\d.]+)mm">/g)].at(-1)![1]);
+    const amounts = Number(html.match(/\.foot \.amounts \{ width: ([\d.]+)mm/)![1]);
+    // Inside a frame of 0.25 mm on both sides
+    expect(amounts).toBe(last);
+    expect(line + amounts).toBeCloseTo(190 - 0.25 * 2);
+  });
+
   it("bring their font", () => {
     for (const name of SARABUN_CSS.match(/sarabun-[\w-]+\.woff2/g)!) expect(fontFile(name)).toContain(name);
     expect(fontFile("../package.json")).toBeNull();
