@@ -52,7 +52,7 @@ reportsRouter.get(
 reportsRouter.get("/print", async (req, res) => {
   try {
     const keys = keysOf(req.query["reports"]);
-    const { shop, reports, refused } = await buildReports(keys, parse(periodSchema, req.query), await rightsOf(req));
+    const { shop, dates, reports, refused } = await buildReports(keys, parse(periodSchema, req.query), await rightsOf(req));
     const notices = [
       ...(refused.length > 0
         ? [`บัญชีนี้ไม่มีสิทธิ์ดู ${refused.map(reportName).join(", ")} จึงไม่ได้พิมพ์รวมมาด้วย`]
@@ -62,7 +62,7 @@ reportsRouter.get("/print", async (req, res) => {
         : []),
     ];
     res.type("html").setHeader("Cache-Control", "no-store");
-    res.send(reportsHtml(reports, { shop, notices, printNow: req.query["now"] === "1" }));
+    res.send(reportsHtml(reports, { shop, dates, notices, printNow: req.query["now"] === "1" }));
   } catch (err: unknown) {
     const { statusCode, message } = err as { statusCode?: number; message?: string };
     if (!statusCode) console.error("[reports] print:", err);

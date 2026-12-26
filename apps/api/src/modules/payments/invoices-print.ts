@@ -1,7 +1,7 @@
 import { maskIdCard } from "../../lib/audit.js";
 import { bahtText } from "../../lib/baht-text.js";
 import { bikeAndColor, bikeNumbers, bikeText, type BikeFields } from "../../lib/bike.js";
-import { formatThaiDate, formatThaiDateTime } from "../../lib/dates.js";
+import type { DateWriter } from "../../lib/dates.js";
 import { baht, printPage, type PaperParts } from "../../lib/print-page.js";
 import { effectivePurpose } from "../../lib/sale-receivables.js";
 import type { Shop } from "../../lib/shop.js";
@@ -55,13 +55,14 @@ export function generateInvoiceHtml(
   options: {
     maskId: boolean;
     shop: Shop;
+    dates: DateWriter;
     /** Of the receipt written for the same money */
     receiptNumber?: string;
     /** On wholesale invoices only */
     copies?: PaperParts["copies"];
   }
 ): string {
-  const { shop, receiptNumber } = options;
+  const { shop, dates, receiptNumber } = options;
   const { customer, sale, payment, wholesaleBill: bill } = invoice;
   // Money gets one receipt. Where the shop wrote one, where the money came in
   // earlier as a deposit, or the goods went out on credit, this is a tax invoice only
@@ -79,7 +80,7 @@ export function generateInvoiceHtml(
   const details = [
     ...(named ? [bikeNumbers(named)] : bikes.map(bikeText)),
     ...(payment
-      ? [`ชำระวันที่ ${formatThaiDate(payment.paymentDate)} · ช่องทาง: ${CHANNELS[payment.paymentChannel] ?? payment.paymentChannel}`]
+      ? [`ชำระวันที่ ${dates.date(payment.paymentDate)} · ช่องทาง: ${CHANNELS[payment.paymentChannel] ?? payment.paymentChannel}`]
       : []),
     ...(receiptNumber ? [`รับเงินแล้วตามใบเสร็จรับเงินเลขที่ ${receiptNumber}`] : []),
     ...(buyer
@@ -100,7 +101,7 @@ export function generateInvoiceHtml(
   return printPage(shop, {
     title: isReceipt ? "ใบกำกับภาษี / ใบเสร็จรับเงิน" : "ใบกำกับภาษี",
     subtitle: isReceipt ? "TAX INVOICE / RECEIPT" : "TAX INVOICE",
-    facts: [`เลขที่ ${invoice.invoiceNumber}`, `วันที่ ${formatThaiDateTime(invoice.issuedAt)}`],
+    facts: [`เลขที่ ${invoice.invoiceNumber}`, `วันที่ ${dates.date(invoice.issuedAt)}`],
     party: {
       role: "ลูกค้า",
       name: customer.name,

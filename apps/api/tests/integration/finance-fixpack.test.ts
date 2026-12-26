@@ -252,7 +252,7 @@ describe("Reminders", () => {
   const lastMessage = async () =>
     (await prisma.notificationLog.findFirstOrThrow({ orderBy: { createdAt: "desc" } })).message;
 
-  it("words a reminder by the due date, with a Thai date and what is left to pay", async () => {
+  it("words a reminder by the due date, with its day and what is left to pay", async () => {
     const customer = await factories.createCustomer({ lineId: LINE_ID, isLineLinked: true });
     const { contract } = await factories.createContractDeal(admin, { customer });
     await pay({ contract_id: contract.id, amount: 500 });
@@ -264,7 +264,7 @@ describe("Reminders", () => {
     expect(early).toContain("แจ้งเตือนค่างวดที่จะถึงกำหนด");
     expect(early).not.toContain("ค้างชำระ");
     expect(early).toContain("2,000.00 บาท");
-    expect(early).toMatch(/วันที่ \d+ [ก-๙]+ 25\d\d/);
+    expect(early).toMatch(/วันที่ \d\d\/\d\d\/20\d\d /);
 
     await setDue(contract, 1, day(-1));
     await remind(inst.id, "line");

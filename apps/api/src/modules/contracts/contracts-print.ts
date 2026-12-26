@@ -1,5 +1,5 @@
 import { maskIdCard } from "../../lib/audit.js";
-import { formatThaiDate } from "../../lib/dates.js";
+import type { DateWriter } from "../../lib/dates.js";
 import { esc } from "../../lib/html.js";
 import type { Shop } from "../../lib/shop.js";
 import { describeLateFee } from "../late-fees/late-fee.js";
@@ -12,6 +12,7 @@ export interface PrintOptions {
   /** Down payment approved so far, over every linked sale */
   downPaid: number;
   shop: Shop;
+  dates: DateWriter;
 }
 
 function formatCurrency(val: number) {
@@ -105,7 +106,7 @@ export function generateCoverPageHtml(contract: any, options: PrintOptions): str
       <div class="header">
         <h1>ใบปะหน้าสัญญาเช่าซื้อรถจักรยานยนต์</h1>
         <p>${esc(options.shop.name)}</p>
-        <p>เลขที่สัญญา: ${esc(contract.contractNumber)} | วันที่ทำสัญญา: ${formatThaiDate(contract.startDate)}</p>
+        <p>เลขที่สัญญา: ${esc(contract.contractNumber)} | วันที่ทำสัญญา: ${options.dates.date(contract.startDate)}</p>
       </div>
 
       <div class="section-title">ข้อมูลลูกค้า (ผู้เช่าซื้อ)</div>
@@ -167,7 +168,7 @@ export function generateFullAgreementHtml(contract: any, options: PrintOptions):
   const downPaymentRow = flat && downPayment > 0 ? `
     <tr>
       <td style="text-align: center;">ดาวน์</td>
-      <td style="text-align: center;">${formatThaiDate(contract.startDate)}</td>
+      <td style="text-align: center;">${options.dates.date(contract.startDate)}</td>
       <td style="text-align: right;">${formatCurrency(downPayment)} บาท</td>
       <td style="text-align: right;">-</td>
       <td style="text-align: right;">-</td>
@@ -178,7 +179,7 @@ export function generateFullAgreementHtml(contract: any, options: PrintOptions):
   const installmentRows = contract.installments?.map((inst: any) => `
     <tr>
       <td style="text-align: center;">${esc(inst.installmentNumber)}</td>
-      <td style="text-align: center;">${formatThaiDate(inst.dueDate)}</td>
+      <td style="text-align: center;">${options.dates.date(inst.dueDate)}</td>
       <td style="text-align: right;">${formatCurrency(Number(inst.amountDue))} บาท</td>
       <td style="text-align: right;">${formatCurrency(Number(inst.principalPortion))} บาท</td>
       <td style="text-align: right;">${formatCurrency(Number(inst.interestPortion))} บาท</td>
@@ -215,7 +216,7 @@ export function generateFullAgreementHtml(contract: any, options: PrintOptions):
       
       <p style="text-align: right;">เลขที่สัญญา: ${esc(contract.contractNumber)}</p>
       <p style="text-align: right;">ทำที่: ${esc(options.shop.short_name)}</p>
-      <p style="text-align: right;">วันที่: ${formatThaiDate(contract.startDate)}</p>
+      <p style="text-align: right;">วันที่: ${options.dates.date(contract.startDate)}</p>
 
       <div class="section-text">
         สัญญาฉบับนี้ทำขึ้นระหว่าง <strong>${esc(options.shop.name)}</strong> สำนักงานตั้งอยู่เลขที่ ${esc(options.shop.address)} ซึ่งต่อไปในสัญญานี้จะเรียกว่า <strong>"ผู้ให้เช่าซื้อ"</strong> ฝ่ายหนึ่ง กับ <strong>คุณ ${esc(customer.name)}</strong> ถือบัตรประจำตัวประชาชนเลขที่ ${idCardOf(contract, options)} อยู่บ้านเลขที่ ${esc(customer.address || "...")} ซึ่งต่อไปในสัญญานี้จะเรียกว่า <strong>"ผู้เช่าซื้อ"</strong> อีกฝ่ายหนึ่ง ทั้งสองฝ่ายได้ตกลงทำสัญญากันดังมีข้อความต่อไปนี้:

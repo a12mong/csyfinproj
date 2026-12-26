@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { factories } from "../factories";
-import { parallel, todayIso } from "../helpers";
+import { asRead, parallel, todayIso } from "../helpers";
 import { testPrisma as prisma } from "../setup";
 import { bikes, openShop, type Shop, type Worker } from "./shop";
 
@@ -57,7 +57,7 @@ describe("Receipts", () => {
     expect(receipt).toMatchObject({ approved: false, voided_at: null, customer: { name: "สมชาย รับใบเสร็จ" } });
 
     const { html } = await shop.staff.page(`/receipts/${sale.receipt.id}/print`);
-    for (const text of [`${year}W-0001`, "51,300.00", "ห้าหมื่นหนึ่งพันสามร้อยบาทถ้วน", "ต้นฉบับ", "สำเนา", "เงินสด 51,300.00"]) {
+    for (const text of [`${year}W-0001`, "51,300.00", "ห้าหมื่นหนึ่งพันสามร้อยบาทถ้วน", "ต้นฉบับ", "สำเนา", "เงินสด 51,300.00", `วันที่ ${asRead(todayIso())}`]) {
       expect(html).toContain(text);
     }
     expect((await shop.staff.page(`/receipts/${customer.id}/print`)).status).toBe(404);

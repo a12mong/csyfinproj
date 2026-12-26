@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import DateInput from "@/components/DateInput";
 import { NavTabs, Pills } from "@/components/Tabs";
 import { apiFetch } from "@/lib/api";
 import { formatPrice, todayLocalISO } from "@/lib/format";
@@ -210,11 +211,11 @@ export function BillList({
               <label htmlFor="bill-date" className="text-gray-500">
                 {day.label}
               </label>
-              <input
+              <DateInput
                 id="bill-date"
-                type="date"
+                compact
                 value={date}
-                onChange={(e) => show({ date: e.target.value })}
+                onChange={(day) => show({ date: day })}
                 className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
               />
               {date && (

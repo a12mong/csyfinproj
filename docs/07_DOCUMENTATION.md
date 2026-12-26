@@ -69,3 +69,22 @@ See `docs/03_API_CONTRACT.yml` for complete API endpoint documentation.
 ## Database Schema
 
 See `docs/02_DATABASE.yml` for table definitions and relationships.
+
+## Dates
+
+Everything people read or type is day/month/year with the CE year, like `26/12/2026`: screens, date
+fields, messages and LINE notifications. Papers and reports have the same shape, with the year chosen in
+ตั้งค่า > ตั้งค่าระบบ (`date_format`): ค.ศ. unless the shop picks พ.ศ. The same goes for a paper printed again.
+
+- **Screens:** `formatDate`, `formatDateTime` and `formatMonth` from `apps/web/src/lib/format.ts`.
+- **Date fields:** `components/DateInput.tsx` and `components/MonthInput.tsx`. Never `<input type="date">`
+  or `type="month"`: those follow the device, and an iPhone in Thai shows the Buddhist year.
+- **Messages from the API:** `formatThaiDate` from `apps/api/src/lib/dates.ts`.
+- **Papers and reports:** never `formatThaiDate`. They are handed `dates`, from `getPaperDates()`, and write
+  `dates.date(…)` or `dates.month(…)`. No paper has a time. A report on screen reads as it does on paper.
+- A month alone goes by its name: ธันวาคม 2026.
+- Days between the web and the API, and in the database, stay `YYYY-MM-DD`.
+- Years typed in the Buddhist era, as on the shop's own papers, are still understood in date fields, in
+  the Excel import and by the document reader, and become CE.
+- Document numbers that begin with the Buddhist year (`69W-0001`, `6912P-0001`) continue the shop's own
+  books and stay as they are.

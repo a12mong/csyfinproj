@@ -4,7 +4,7 @@ import { prisma } from "../../lib/prisma.js";
 import { DEPOSIT_LABELS, ledgerInclude, payoutStatus } from "../deposits/ledger.js";
 import { sumOf } from "../finance/money.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
-import { count, longDate, money, periodText, shortDate } from "./format.js";
+import { count, money, periodText } from "./format.js";
 import { bikeColumns, bikeOnReport, type Report, type ReportContext, type Row, type Sheet } from "./report.js";
 
 // Money customers left with the shop. It is a debt of the shop until it pays for
@@ -89,7 +89,7 @@ const totalOf = (movements: Movement[], way: Way) => sumOf(movements.filter((m) 
 /** What the shop still holds after these movements */
 const heldAfter = (movements: Movement[]) => sumOf(movements, (m) => (m.way === "received" ? m.amount : -m.amount));
 
-export async function customerDeposits({ period, buddhist }: ReportContext): Promise<Report> {
+export async function customerDeposits({ period, dates }: ReportContext): Promise<Report> {
   const deposits = await prisma.customerDeposit.findMany({
     // Closed before the period: nothing of it moved since. One closed later may have been open then
     where: { payments: { some: { paymentDate: { lte: period.to } } } },
@@ -112,7 +112,7 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
     ({ deposit, movement }): Row => ({
       kind: "line",
       cells: [
-        `${shortDate(movement.day, buddhist)}\n${deposit.depositNumber}`,
+        `${dates.date(movement.day)}\n${deposit.depositNumber}`,
         [deposit.customer.name, movement.detail].filter(Boolean).join("\n"),
         ...bikeOnReport(movement.bike),
         movement.document,
@@ -133,7 +133,7 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
     return {
       kind: "line",
       cells: [
-        `${shortDate(first?.day, buddhist)}\n${deposit.depositNumber}`,
+        `${dates.date(first?.day)}\n${deposit.depositNumber}`,
         `${deposit.customer.name}\n${purposeOf(deposit)}`,
         ...bikeOnReport(bikeOf(deposit)),
         money(received),
@@ -151,7 +151,7 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
     {
       title: `${TITLE}: เคลื่อนไหว`,
       tab: "เคลื่อนไหว",
-      period: periodText(period, buddhist),
+      period: periodText(period, dates),
       orientation: "landscape",
       columns: [
         // Two in a column: twelve is as many as a laptop shows side by side
@@ -173,7 +173,7 @@ export async function customerDeposits({ period, buddhist }: ReportContext): Pro
     {
       title: `${TITLE}: คงเหลือ`,
       tab: "คงเหลือ",
-      period: `ณ วันที่ ${longDate(period.to, buddhist)}`,
+      period: `ณ วันที่ ${dates.date(period.to)}`,
       orientation: "landscape",
       columns: [
         { label: "วันที่รับ / เลขที่", width: 24 },

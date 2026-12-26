@@ -4,7 +4,7 @@ import { calculateVat } from "../../lib/vat.js";
 import { LIVE_CONTRACT_STATUSES, settledBy } from "../../lib/sale-receivables.js";
 import { satang, sumOf } from "../finance/money.js";
 import { billLedger, figuresOf as billTotals } from "../wholesale/figures.js";
-import { asMoments, count, dayOf, money, monthName, monthOf, shortDate } from "./format.js";
+import { asMoments, count, dayOf, money, monthOf } from "./format.js";
 import type { Column, Report, ReportContext, Row, Sheet } from "./report.js";
 
 // Columns and heading follow the forms of the Revenue Department's VAT notice 89
@@ -37,14 +37,14 @@ const columns = (party: string): Column[] => [
 ];
 
 function vatSheet(
-  { shop, buddhist }: ReportContext,
+  { shop, dates }: ReportContext,
   month: Date,
   sheet: Pick<Sheet, "title" | "rows" | "empty" | "footnotes"> & { party: string }
 ): Sheet {
   const { party, ...rest } = sheet;
   return {
     ...rest,
-    period: `เดือนภาษี ${monthName(month, buddhist)}`,
+    period: `เดือนภาษี ${dates.month(month)}`,
     heading: [
       `ชื่อผู้ประกอบการ ${shop.name}`,
       `เลขประจำตัวผู้เสียภาษี ${shop.tax_id}`,
@@ -124,7 +124,7 @@ const billsWithoutInvoice = (month: ReturnType<typeof monthOf>) =>
   });
 
 export async function salesVat(context: ReportContext): Promise<Report> {
-  const { period, buddhist } = context;
+  const { period, dates } = context;
   const month = monthOf(period.to);
   const [invoices, uninvoiced, bills, withheld] = await Promise.all([
     prisma.taxInvoice.findMany({
@@ -146,7 +146,7 @@ export async function salesVat(context: ReportContext): Promise<Report> {
       kind: "line",
       cells: [
         count(i + 1),
-        shortDate(dayOf(invoice.issuedAt), buddhist),
+        dates.date(dayOf(invoice.issuedAt)),
         invoice.invoiceNumber,
         customer.name,
         ...buyerCells(customer),
@@ -203,7 +203,7 @@ export async function salesVat(context: ReportContext): Promise<Report> {
  * It comes off the shop's own income tax, so the accountant matches it with the
  * certificates the companies send.
  */
-async function withheldSheet({ buddhist, shop }: ReportContext, month: ReturnType<typeof monthOf>): Promise<Sheet | null> {
+async function withheldSheet({ shop, dates }: ReportContext, month: ReturnType<typeof monthOf>): Promise<Sheet | null> {
   const payments = await prisma.payment.findMany({
     where: { withheldTax: { gt: 0 }, verified: true, paymentDate: { gte: month.start, lt: month.end } },
     include: {
@@ -221,7 +221,7 @@ async function withheldSheet({ buddhist, shop }: ReportContext, month: ReturnTyp
   return {
     title: "ภาษีที่ถูกหัก ณ ที่จ่าย",
     tab: "ถูกหัก ณ ที่จ่าย",
-    period: `เดือนภาษี ${monthName(month.start, buddhist)}`,
+    period: `เดือนภาษี ${dates.month(month.start)}`,
     heading: [`ชื่อผู้ประกอบการ ${shop.name}`, `เลขประจำตัวผู้เสียภาษี ${shop.tax_id}`],
     orientation: "landscape",
     columns: [
@@ -241,7 +241,7 @@ async function withheldSheet({ buddhist, shop }: ReportContext, month: ReturnTyp
         return {
           kind: "line",
           cells: [
-            shortDate(p.paymentDate, buddhist),
+            dates.date(p.paymentDate),
             company?.name ?? p.sale?.financeCompanyName ?? UNKNOWN,
             company ? buyerCells(company)[0] : UNKNOWN,
             p.sale?.customer.name ?? UNKNOWN,
@@ -353,7 +353,7 @@ const monthsLate = (date: Date, month: Date) =>
 const CLAIM_WITHIN_MONTHS = 6;
 
 export async function purchaseVat(context: ReportContext): Promise<Report> {
-  const { period, buddhist } = context;
+  const { period, dates } = context;
   const month = monthOf(period.to);
   const [documents, unpriced] = await Promise.all([
     purchaseInvoicesOf(month),
@@ -371,7 +371,7 @@ export async function purchaseVat(context: ReportContext): Promise<Report> {
       kind: "line",
       cells: [
         count(i + 1),
-        shortDate(doc.date, buddhist),
+        dates.date(doc.date),
         doc.number ?? UNKNOWN,
         doc.supplier,
         doc.taxId ?? UNKNOWN,
@@ -379,7 +379,7 @@ export async function purchaseVat(context: ReportContext): Promise<Report> {
         money(doc.net),
         money(doc.vat),
         money((satang(doc.net) + satang(doc.vat)) / 100),
-        late === 0 ? "" : `ใบกำกับเดือน ${monthName(doc.date!, buddhist)}`,
+        late === 0 ? "" : `ใบกำกับเดือน ${dates.month(doc.date!)}`,
       ],
     };
   });
@@ -388,7 +388,7 @@ export async function purchaseVat(context: ReportContext): Promise<Report> {
   }
 
   const checks: string[] = [];
-  const nameOf = (doc: PurchaseDocument) => doc.number ?? `ของ ${doc.supplier} รับ ${shortDate(doc.received, buddhist)}`;
+  const nameOf = (doc: PurchaseDocument) => doc.number ?? `ของ ${doc.supplier} รับ ${dates.date(doc.received)}`;
   const listed = (docs: PurchaseDocument[]) => docs.map(nameOf).join(", ");
   const incomplete = documents.filter((d) => !d.number || !d.date || !d.taxId || !d.branch);
   if (incomplete.length > 0) {

@@ -1,7 +1,8 @@
+import type { DateWriter } from "../../lib/dates.js";
 import { prisma } from "../../lib/prisma.js";
 import { calculateVat } from "../../lib/vat.js";
 import { satang, sumOf } from "../finance/money.js";
-import { count, dayBefore, longDate, money, monthOf, periodText, shortDate } from "./format.js";
+import { count, dayBefore, money, monthOf, periodText } from "./format.js";
 import { bikeColumns, bikeOnReport, visible, type Report, type ReportContext, type Row, type Sheet } from "./report.js";
 import {
   bikeEvents,
@@ -42,8 +43,8 @@ function movementRows<T extends { event: StockEvent }>(
   name: string,
   opening: number,
   moves: T[],
-  describe: (move: T) => string[],
-  buddhist: boolean
+  dates: DateWriter,
+  describe: (move: T) => string[]
 ): Row[] {
   let balance = opening;
   const lines = [...moves].sort((a, b) => inOrder(a.event, b.event)).map((move): Row => {
@@ -52,7 +53,7 @@ function movementRows<T extends { event: StockEvent }>(
     return {
       kind: "line",
       cells: [
-        shortDate(day, buddhist),
+        dates.date(day),
         what,
         document,
         ...describe(move),
@@ -97,7 +98,7 @@ function addUp(totals: Totals, opening: number, events: StockEvent[]) {
   }
 }
 
-export async function stockMovement({ period, buddhist }: ReportContext): Promise<Report> {
+export async function stockMovement({ period, dates }: ReportContext): Promise<Report> {
   const [bikes, parts, since, checks] = await Promise.all([
     bikesInStockSince(period.from),
     stockedParts(),
@@ -106,7 +107,7 @@ export async function stockMovement({ period, buddhist }: ReportContext): Promis
   ]);
   const inPeriod = (e: StockEvent) => e.day >= period.from && e.day <= period.to;
   const title = "รายงานสินค้าเคลื่อนไหว";
-  const covered = periodText(period, buddhist);
+  const covered = periodText(period, dates);
 
   // Motorcycles, one group per model
   const models = new Map<string, StockBike[]>();
@@ -123,8 +124,8 @@ export async function stockMovement({ period, buddhist }: ReportContext): Promis
       key === model ? key : `${key} ${model}`,
       opening,
       moves,
-      ({ bike }) => bikeOnReport(bike),
-      buddhist
+      dates,
+      ({ bike }) => bikeOnReport(bike)
     );
   });
 
@@ -137,7 +138,7 @@ export async function stockMovement({ period, buddhist }: ReportContext): Promis
     addUp(partTotals, opening, moves);
     if (moves.length === 0) return [];
     const name = [part.sku, part.name].filter(Boolean).join(" ");
-    return movementRows(name, opening, moves.map((event) => ({ event })), () => [], buddhist);
+    return movementRows(name, opening, moves.map((event) => ({ event })), dates, () => []);
   });
 
   const footnotes = ["แสดงเฉพาะรายการที่มีรับหรือจ่ายในช่วงนี้ ส่วนยอดยกมาและคงเหลือทั้งหมดนับทุกรายการในสต็อก"];
@@ -148,10 +149,10 @@ export async function stockMovement({ period, buddhist }: ReportContext): Promis
       period: covered,
       orientation: "landscape",
       columns: [
-        { label: "วันที่", width: 18 },
+        { label: "วันที่", width: 19 },
         { label: "รายการ", width: 22 },
         { label: "เลขที่เอกสาร", width: 34 },
-        ...bikeColumns(52, 24, 36, 28),
+        ...bikeColumns(51, 24, 36, 28),
         ...quantityColumns,
       ],
       rows: bikeRows,
@@ -179,7 +180,7 @@ export async function stockMovement({ period, buddhist }: ReportContext): Promis
 
   if (since && period.from < since) {
     checks.push(
-      `การปรับยอดอะไหล่ด้วยมือเริ่มเก็บประวัติเมื่อ ${longDate(since, buddhist)} ยอดที่ปรับก่อนหน้านั้นรวมอยู่ในยอดยกมาแล้ว แต่ไม่แสดงเป็นรายการ`
+      `การปรับยอดอะไหล่ด้วยมือเริ่มเก็บประวัติเมื่อ ${dates.date(since)} ยอดที่ปรับก่อนหน้านั้นรวมอยู่ในยอดยกมาแล้ว แต่ไม่แสดงเป็นรายการ`
     );
   }
   return { key: "stock_movement", title, sheets, checks };
@@ -200,7 +201,7 @@ const salePrice = (sale: NonNullable<BikeOnReport["sale"]>) =>
 /** Nobody has entered a cost yet: null, or the 0 that older records were given. */
 const hasCost = (bike: StockBike) => bike.costPrice != null && Number(bike.costPrice) > 0;
 
-function bikesOnHand(bikes: StockBike[], { period, buddhist, seesCost }: ReportContext): { sheet: Sheet; checks: string[] } {
+function bikesOnHand(bikes: StockBike[], { period, dates, seesCost }: ReportContext): { sheet: Sheet; checks: string[] } {
   const { to } = period;
   const month = monthOf(to);
   const listed: BikeOnReport[] = [];
@@ -228,11 +229,11 @@ function bikesOnHand(bikes: StockBike[], { period, buddhist, seesCost }: ReportC
       kind: "line",
       cells: [
         count(i + 1),
-        shortDate(receipt.day, buddhist),
+        dates.date(receipt.day),
         receipt.supplierInvoice ?? "-",
         ...bikeOnReport(bike),
         ...(seesCost ? [hasCost(bike) ? money(bike.costPrice) : "-", money(bike.costVat)] : []),
-        sale ? shortDate(sale.saleDate, buddhist) : "",
+        sale ? dates.date(sale.saleDate) : "",
         sale ? bikeInvoices(sale).join(", ") || "-" : "",
         price ? money(price.amountBeforeTax) : "",
         price ? money(price.vatAmount) : "",
@@ -267,19 +268,19 @@ function bikesOnHand(bikes: StockBike[], { period, buddhist, seesCost }: ReportC
     sheet: {
       title: `รายงานสต็อกคงเหลือ: ${BIKES}`,
       tab: BIKES,
-      period: `ณ วันที่ ${longDate(to, buddhist)}`,
+      period: `ณ วันที่ ${dates.date(to)}`,
       orientation: "landscape",
       columns: visible([
         { label: "ลำดับ", width: 8, align: "right" },
-        { label: "วันที่รับเข้า", width: 15.5 },
-        { label: "ใบกำกับภาษีซื้อ", width: 25 },
-        ...bikeColumns(43, 17, 33, 24),
-        seesCost && { label: "ราคาซื้อ", width: 17.5, align: "right" },
-        seesCost && { label: "ภาษีซื้อ", width: 15, align: "right" },
-        { label: "วันที่ขาย", width: 15.5 },
-        { label: "ใบกำกับภาษีขาย", width: 30.5 },
-        { label: "ราคาขาย", width: 17.5, align: "right" },
-        { label: "ภาษีขาย", width: 15, align: "right" },
+        { label: "วันที่รับเข้า", width: 18.5 },
+        { label: "ใบกำกับภาษีซื้อ", width: 23 },
+        ...bikeColumns(37.5, 17, 34.5, 25),
+        seesCost && { label: "ราคาซื้อ", width: 17, align: "right" },
+        seesCost && { label: "ภาษีซื้อ", width: 14.5, align: "right" },
+        { label: "วันที่ขาย", width: 18.5 },
+        { label: "ใบกำกับภาษีขาย", width: 31 },
+        { label: "ราคาขาย", width: 18, align: "right" },
+        { label: "ภาษีขาย", width: 14.5, align: "right" },
       ]),
       rows,
       empty: "ไม่มีรถในสต็อก ณ วันนี้",
@@ -292,7 +293,7 @@ function bikesOnHand(bikes: StockBike[], { period, buddhist, seesCost }: ReportC
 }
 
 export async function stockOnHand(context: ReportContext): Promise<Report> {
-  const { period, buddhist, seesCost } = context;
+  const { period, dates, seesCost } = context;
   const [bikes, parts, waiting] = await Promise.all([
     bikesInStockSince(monthOf(period.to).start),
     stockedParts(),
@@ -333,7 +334,7 @@ export async function stockOnHand(context: ReportContext): Promise<Report> {
       {
         title: `${title}: ${PARTS}`,
         tab: PARTS,
-        period: `ณ วันที่ ${longDate(period.to, buddhist)}`,
+        period: `ณ วันที่ ${dates.date(period.to)}`,
         orientation: "portrait",
         columns: visible([
           { label: "ลำดับ", width: 12, align: "right" },
