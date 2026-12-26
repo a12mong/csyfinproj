@@ -3,6 +3,7 @@ import { Pills } from "@/components/Tabs";
 import { formatDate, formatPrice } from "@/lib/format";
 import type { BillsResponse, WholesaleBill } from "@/lib/sales";
 import { Badge, cell, ListError, Pager, ROW, SearchInput, Table, usePagedList, useSearchText, type Column } from "./list";
+import { Button } from "@/components/ui";
 
 const COLUMNS: Column[] = [
   { label: "เลขที่บิล" },
@@ -77,9 +78,7 @@ export function WholesaleList({ version, onOpen }: { version: number; onOpen: (i
             result.data.map((bill) => (
               <tr key={bill.id} className={ROW}>
                 <td className={cell()}>
-                  <button type="button" onClick={() => onOpen(bill.id)} className="whitespace-nowrap font-semibold text-primary-600 hover:underline">
-                    {bill.bill_number}
-                  </button>
+                  <Button onClick={() => onOpen(bill.id)} variant="link" className="whitespace-nowrap">{bill.bill_number}</Button>
                   <p className="text-xs text-gray-500">{formatDate(bill.bill_date)}</p>
                 </td>
                 <td className={cell()}>

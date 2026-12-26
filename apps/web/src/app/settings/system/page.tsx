@@ -8,6 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
 import { ShopCard } from "./ShopCard";
+import { Button, filterClass, Input, Notice, PageHeader } from "@/components/ui";
 
 interface SettingRow {
   key: string;
@@ -77,26 +78,21 @@ export default function SystemSettingsPage() {
 
     if (row.key === "date_format") {
       return (
-        <Select
-          aria-label={row.label}
-          value={v}
-          onChange={(e) => set(e.target.value)}
-          className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none"
-        >
+        <Select aria-label={row.label} value={v} onChange={(e) => set(e.target.value)} className={filterClass}>
           <option value="gregorian">ค.ศ. (เช่น 26/12/2026)</option>
           <option value="buddhist">พ.ศ. (เช่น 26/12/2569)</option>
         </Select>
       );
     }
     return (
-      <input
+      <Input
         // Without limits it is not a number, such as the receipt number "69W-1456"
         type={LIMITS[row.key] ? "number" : "text"}
         {...(LIMITS[row.key] ?? { placeholder: "69W-0001", maxLength: 10 })}
         aria-label={row.label}
         value={v}
         onChange={(e) => set(e.target.value)}
-        className="w-32 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none"
+        className="!w-32"
       />
     );
   }
@@ -105,19 +101,12 @@ export default function SystemSettingsPage() {
     <PermissionGuard page="settings">
       <DashboardLayout>
         <div className="px-8 py-8 max-w-3xl">
-          <div className="mb-6">
-            <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-              <a href="/settings" className="hover:text-primary-600 transition-colors">
-                ตั้งค่า
-              </a>
-              <span>/</span>
-              <span className="text-gray-700 font-medium">ระบบ</span>
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900">ตั้งค่าระบบ</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              ข้อมูลร้าน การขายและใบเสร็จ วันที่ในเอกสาร และนโยบายการเก็บข้อมูล (PDPA)
-            </p>
-          </div>
+          <PageHeader
+            title="ตั้งค่าระบบ"
+            note="ข้อมูลร้าน การขายและใบเสร็จ วันที่ในเอกสาร และนโยบายการเก็บข้อมูล (PDPA)"
+            trail={[{ href: "/settings", label: "ตั้งค่า" }]}
+            here="ระบบ"
+          />
 
           <ShopCard canEdit={isAdmin} />
 
@@ -126,7 +115,7 @@ export default function SystemSettingsPage() {
               กำลังโหลด…
             </div>
           ) : loadError ? (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</div>
+            <Notice tone="error">{loadError}</Notice>
           ) : (
             <div className="space-y-4">
               {settings.map((row) => (
@@ -139,13 +128,9 @@ export default function SystemSettingsPage() {
                     <p className="text-xs text-gray-500 mt-0.5">{row.description}</p>
                   </div>
                   {inputFor(row)}
-                  <button
-                    onClick={() => save(row.key)}
-                    disabled={!isAdmin || savingKey === row.key}
-                    className="px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
-                  >
+                  <Button onClick={() => save(row.key)} disabled={!isAdmin || savingKey === row.key} variant="primary">
                     {savingKey === row.key ? "กำลังบันทึก…" : "บันทึก"}
-                  </button>
+                  </Button>
                 </div>
               ))}
               {!isAdmin && <p className="text-xs text-gray-500">เฉพาะ Admin เท่านั้นที่แก้การตั้งค่าได้</p>}

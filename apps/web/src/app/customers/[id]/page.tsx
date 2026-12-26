@@ -13,12 +13,13 @@ import type { Sale, PaginatedResponse } from "@csyfinproj/shared";
 import EditCustomerForm from "./EditCustomerForm";
 import QrImage from "./QrImage";
 import type { CustomerDetail } from "./types";
+import { Badge, Button, buttonClass, HeadRow, Notice, PageHeader, TableCard, Th, type Tone } from "@/components/ui";
 
-const SALE_STATUS_STYLES: Record<string, string> = {
-  active: "bg-blue-50 text-blue-700",
-  completed: "bg-green-50 text-green-700",
-  defaulted: "bg-red-50 text-red-700",
-  cancelled: "bg-gray-100 text-gray-500",
+const SALE_STATUS_TONES: Record<string, Tone> = {
+  active: "blue",
+  completed: "green",
+  defaulted: "red",
+  cancelled: "gray",
 };
 
 export default function CustomerDetailPage() {
@@ -249,9 +250,7 @@ export default function CustomerDetailPage() {
     return (
       <DashboardLayout>
         <div className="px-8 py-8">
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error ?? "ไม่พบลูกค้า"}
-          </div>
+          <Notice tone="error">{error ?? "ไม่พบลูกค้า"}</Notice>
           <Link
             href="/customers"
             className="mt-4 inline-block text-sm text-primary-600 hover:underline"
@@ -271,41 +270,19 @@ export default function CustomerDetailPage() {
   return (
     <DashboardLayout>
       <div className="px-8 py-6 max-w-3xl">
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
-          <Link href="/customers" className="hover:text-gray-700 transition-colors">
-            ลูกค้า
-          </Link>
-          <span>/</span>
-          <span className="text-gray-900 font-medium">{customer.name}</span>
-        </div>
-
-        {/* Header */}
-        <div className="flex items-start justify-between mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">{customer.name}</h1>
-            <p className="text-sm text-gray-500 mt-1">{customer.phone}</p>
-          </div>
-          <div className="flex gap-2 shrink-0">
-            {canEditCustomer && !customer.anonymizedAt && (
-              <button
-                type="button"
-                onClick={() => setShowEdit(true)}
-                className="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors"
-              >
-                แก้ไขข้อมูล
-              </button>
-            )}
-            {canCreateSale && (
-              <Link
-                href={`/sales?open=new&customer_id=${customer.id}`}
-                className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
-              >
-                + สร้างรายการขาย
-              </Link>
-            )}
-          </div>
-        </div>
+        <PageHeader title={customer.name} note={customer.phone} trail={[{ href: "/customers", label: "ลูกค้า" }]}>
+          {canEditCustomer && !customer.anonymizedAt && (
+            <Button onClick={() => setShowEdit(true)}>แก้ไขข้อมูล</Button>
+          )}
+          {canCreateSale && (
+            <Link
+              href={`/sales?open=new&customer_id=${customer.id}`}
+              className={buttonClass({ variant: "primary" })}
+            >
+              + สร้างรายการขาย
+            </Link>
+          )}
+        </PageHeader>
 
         <FormModal open={showEdit} onClose={() => setShowEdit(false)} title="แก้ไขข้อมูลลูกค้า">
           <EditCustomerForm
@@ -410,13 +387,9 @@ export default function CustomerDetailPage() {
                     ) : (
                       <span className="font-mono text-gray-700">{c.contract_number}</span>
                     )}
-                    <span
-                      className={`ml-2 inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                        SALE_STATUS_STYLES[c.status] ?? "bg-gray-100 text-gray-500"
-                      }`}
-                    >
+                    <Badge tone={SALE_STATUS_TONES[c.status] ?? "gray"} className="ml-2">
                       {TH.contractStatus[c.status] ?? c.status}
-                    </span>
+                    </Badge>
                   </div>
                   <div className="text-right">
                     <p className="font-medium text-gray-900">คงเหลือ {formatPrice(c.balance)}</p>
@@ -509,9 +482,7 @@ export default function CustomerDetailPage() {
               <div className="flex-1 space-y-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold text-gray-800">เชื่อมต่อแล้ว</span>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-50 text-green-700">
-                    ใช้งานอยู่
-                  </span>
+                  <Badge tone="green">ใช้งานอยู่</Badge>
                 </div>
                 <p className="text-xs text-gray-500">
                   บัญชีลูกค้ารายนี้เชื่อมต่อกับบัญชี LINE เรียบร้อยแล้ว
@@ -519,13 +490,9 @@ export default function CustomerDetailPage() {
                 <div className="mt-2 font-mono text-xs text-gray-600 bg-gray-50 rounded-lg p-2 max-w-md truncate flex justify-between items-center border border-gray-100">
                   <span className="truncate flex-1">LINE ID: {customer.lineId}</span>
                   {canEditCustomer && (
-                    <button
-                      onClick={handleUnlink}
-                      disabled={unlinking}
-                      className="text-red-600 hover:text-red-700 font-semibold text-xs ml-4 shrink-0 transition-colors"
-                    >
+                    <Button onClick={handleUnlink} disabled={unlinking} variant="dangerLink" size="sm" className="ml-4 shrink-0">
                       {unlinking ? "กำลังยกเลิกการเชื่อมต่อ..." : "ยกเลิกการเชื่อมต่อ"}
-                    </button>
+                    </Button>
                   )}
                 </div>
                 {canEditCustomer && (
@@ -550,9 +517,7 @@ export default function CustomerDetailPage() {
               <div className="flex-1 space-y-3">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold text-gray-800">ยังไม่เชื่อมต่อ</span>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700">
-                    รอเชื่อมต่อ
-                  </span>
+                  <Badge tone="amber">รอเชื่อมต่อ</Badge>
                 </div>
 
                 {linkCode?.oa_basic_id ? (
@@ -572,14 +537,14 @@ export default function CustomerDetailPage() {
                       </div>
                       <div className="text-[11px] text-gray-400">
                         <p>ใช้ได้ถึง {formatDateTime(linkCode.expires_at)}</p>
-                        <button
+                        <Button
                           onClick={() => loadLinkCode(true)}
                           disabled={generatingCode}
                           title="รหัสเดิมที่ให้ลูกค้าไปแล้วจะใช้ไม่ได้"
-                          className="text-primary-600 hover:underline font-medium disabled:opacity-50"
+                          variant="link"
                         >
                           {generatingCode ? "กำลังสร้าง…" : "สร้างรหัสใหม่"}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                     <p className="text-[11px] text-gray-400">
@@ -617,15 +582,16 @@ export default function CustomerDetailPage() {
                         {`${windowOrigin}${liffLinkPath}`}
                       </a>
                       {!linkCode?.oa_basic_id && (
-                        <button
-                          type="button"
+                        <Button
                           onClick={() => loadLinkCode(true)}
                           disabled={generatingCode}
                           title="ลิงก์เดิมที่ให้ลูกค้าไปแล้วจะใช้ไม่ได้"
-                          className="block mt-1 text-[11px] font-medium text-primary-600 hover:underline disabled:opacity-50"
+                          variant="link"
+                          size="sm"
+                          className="block mt-1"
                         >
                           {generatingCode ? "กำลังสร้าง…" : "สร้างรหัสใหม่"}
-                        </button>
+                        </Button>
                       )}
                     </>
                   ) : (
@@ -698,25 +664,15 @@ export default function CustomerDetailPage() {
               )}
             </div>
           ) : (
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+            <TableCard>
                   <thead>
-                    <tr className="border-b border-gray-100 bg-gray-50">
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">
-                        วันที่
-                      </th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">
-                        วิธีชำระ
-                      </th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">
-                        ยอดรวม
-                      </th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">
-                        สถานะ
-                      </th>
-                      <th className="px-5 py-3" />
-                    </tr>
+                    <HeadRow>
+                      <Th>วันที่</Th>
+                      <Th>วิธีชำระ</Th>
+                      <Th align="right">ยอดรวม</Th>
+                      <Th>สถานะ</Th>
+                      <Th />
+                    </HeadRow>
                   </thead>
                   <tbody>
                     {sales.map((sale) => (
@@ -734,13 +690,7 @@ export default function CustomerDetailPage() {
                           {formatPrice(sale.totalPrice)}
                         </td>
                         <td className="px-5 py-3">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                              SALE_STATUS_STYLES[sale.status] ?? "bg-gray-100 text-gray-500"
-                            }`}
-                          >
-                            {saleStatusLabel(sale)}
-                          </span>
+                          <Badge tone={SALE_STATUS_TONES[sale.status] ?? "gray"}>{saleStatusLabel(sale)}</Badge>
                         </td>
                         <td className="px-5 py-3 text-right">
                           <Link
@@ -753,9 +703,7 @@ export default function CustomerDetailPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
-              </div>
-            </div>
+                </TableCard>
           )}
         </div>
 
@@ -767,12 +715,7 @@ export default function CustomerDetailPage() {
             ← กลับไปหน้าลูกค้า
           </Link>
           {authUser?.role === "admin" && (
-            <button
-              onClick={handleAnonymize}
-              className="text-xs text-red-600 hover:text-red-700 hover:underline"
-            >
-              ปกปิดข้อมูลลูกค้า (PDPA)
-            </button>
+            <Button onClick={handleAnonymize} variant="dangerLink" size="sm">ปกปิดข้อมูลลูกค้า (PDPA)</Button>
           )}
         </div>
       </div>

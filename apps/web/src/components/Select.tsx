@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import SelectList from "@/components/SelectList";
+import { inputClass } from "@/components/ui";
 import type { Option } from "@/lib/options";
 
 /** The <option>s among the children, as a native select finds them. */
@@ -32,8 +33,8 @@ interface SelectProps {
   onChange: ChangeEventHandler<HTMLSelectElement>;
   required?: boolean;
   disabled?: boolean;
-  /** Look of the field itself */
-  className: string;
+  /** Look of the field itself, when not that of every other box */
+  className?: string;
   /** <option>s, as in a native select */
   children: ReactNode;
 }
@@ -43,7 +44,7 @@ interface SelectProps {
  * written like a native select. That one is still there, out of sight behind the field:
  * it gives the field its size, checks `required` and sends the change to the page.
  */
-export default function Select({ id, "aria-label": label, className, children, ...rest }: SelectProps) {
+export default function Select({ id, "aria-label": label, className = inputClass, children, ...rest }: SelectProps) {
   const ownId = useId();
   const fieldId = id ?? ownId;
   const listId = `${fieldId}-list`;

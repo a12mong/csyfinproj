@@ -1,3 +1,4 @@
+import type { Tone } from "@/components/ui";
 import { apiErrorFrom, API_BASE_URL } from "@/lib/api";
 import type { BikeCardApi } from "@/lib/bikeCards";
 
@@ -97,9 +98,17 @@ export const STAGE_LABELS: Record<BikeNoteStage, string> = {
   cancelled: "ยกเลิก",
 };
 
+export const STAGE_TONES: Record<BikeNoteStage, Tone> = {
+  receiving: "blue",
+  submitted: "amber",
+  approved: "green",
+  cancelled: "red",
+};
+
+/** The same as class names, until BikeReceivingModal uses Badge */
 export const STAGE_STYLES: Record<BikeNoteStage, string> = {
   receiving: "bg-blue-50 text-blue-700",
-  submitted: "bg-yellow-50 text-yellow-700",
+  submitted: "bg-amber-50 text-amber-700",
   approved: "bg-green-50 text-green-700",
   cancelled: "bg-red-50 text-red-700",
 };

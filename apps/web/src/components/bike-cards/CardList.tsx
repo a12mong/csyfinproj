@@ -6,6 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import type { BikeCardApi, CardListApi } from "@/lib/bikeCards";
 import CardForm from "./CardForm";
+import { Button, Input, Notice } from "@/components/ui";
 
 /** All item cards, and the SKUs in stock that have none yet */
 export default function CardList({ adding, onAddingDone }: { adding: boolean; onAddingDone: () => void }) {
@@ -37,7 +38,7 @@ export default function CardList({ adding, onAddingDone }: { adding: boolean; on
 
   return (
     <div className="space-y-4">
-      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <Notice tone="error">{error}</Notice>}
       {list && list.missing.length > 0 && (
         <section className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
           <h2 className="text-sm font-semibold text-amber-900">รถในสต็อก {list.missing.length} แบบยังไม่มี item card</h2>
@@ -52,15 +53,15 @@ export default function CardList({ adding, onAddingDone }: { adding: boolean; on
                 </span>
                 {m.model_version ? (
                   canEdit && (
-                    <button
-                      type="button"
+                    <Button
                       onClick={() =>
                         setEditing({ model_version: m.model_version!, brand: m.brand, model: m.model ?? "" })
                       }
-                      className="shrink-0 font-medium text-primary-600 hover:text-primary-700"
+                      variant="link"
+                      className="shrink-0"
                     >
                       ทำการ์ด
-                    </button>
+                    </Button>
                   )
                 ) : (
                   <Link href={`/inventory/${m.motorcycle_id}`} className="shrink-0 font-medium text-primary-600 hover:text-primary-700">
@@ -72,12 +73,12 @@ export default function CardList({ adding, onAddingDone }: { adding: boolean; on
           </ul>
         </section>
       )}
-      <input
+      <Input
         type="search"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="ค้นหาแบบ (SKU) หรือรุ่น"
-        className="w-full max-w-md rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+        className="max-w-md"
       />
       <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
         {!list && !error && <li className="m-4 h-10 animate-pulse rounded-lg bg-gray-100" />}

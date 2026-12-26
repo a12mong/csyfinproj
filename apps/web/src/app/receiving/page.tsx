@@ -9,9 +9,11 @@ import BikeReceivingModal from "@/components/receiving/BikeReceivingModal";
 import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
-import { STAGE_LABELS, STAGE_STYLES } from "@/lib/bikeReceiving";
+import { STAGE_LABELS, STAGE_TONES } from "@/lib/bikeReceiving";
 import { formatDate, formatPrice, TH } from "@/lib/format";
 import type { DeliveryNoteHeaderApi } from "@/lib/receiving";
+import { Segments } from "@/components/Tabs";
+import { Badge, Button, buttonClass, EmptyRow, filterClass, HeadRow, Input, LoadingRows, Notice, PageHeader, Pager, Th, type Tone } from "@/components/ui";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
 
@@ -29,7 +31,6 @@ interface ListResponse {
   data: DeliveryNoteListItem[];
   total: number;
   page: number;
-  totalPages: number;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -58,16 +59,13 @@ const STATUS_OPTIONS: Record<Goods, Array<{ value: string; label: string }>> = {
   ],
 };
 
-const STATUS_STYLES: Record<string, string> = {
-  pending: "bg-yellow-50 text-yellow-700",
-  verified: "bg-green-50 text-green-700",
-  cancelled: "bg-red-50 text-red-700",
+const STATUS_TONES: Record<string, Tone> = {
+  pending: "amber",
+  verified: "green",
+  cancelled: "red",
 };
 
 const PAGE_SIZE = 20;
-
-const NEW_BUTTON =
-  "inline-flex items-center gap-2 whitespace-nowrap px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm";
 
 // ─── Motorcycles ──────────────────────────────────────────────────────────────
 
@@ -93,9 +91,7 @@ function BikeNotes({ notes, onOpen }: { notes: DeliveryNoteListItem[]; onOpen: (
               <span className="block truncate text-xs text-gray-500">{note.supplier_name}</span>
             </span>
             <span className="justify-self-end sm:order-last sm:col-span-2">
-              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${STAGE_STYLES[stage]}`}>
-                {STAGE_LABELS[stage]}
-              </span>
+              <Badge tone={STAGE_TONES[stage]}>{STAGE_LABELS[stage]}</Badge>
             </span>
             <span className="text-xs text-gray-600 sm:col-span-3">
               <span className="block">{formatDate(note.received_date)}</span>
@@ -240,46 +236,26 @@ function Receiving() {
   // The API leaves prices out for users who may not see them
   const hasPrices = notes.some((n) => n.grand_total !== undefined);
   const columns = hasPrices ? 9 : 6;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 py-6">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">
-              รับสินค้าเข้า
-            </h1>
-            <p className="text-sm text-gray-500 mt-1">
-              ใบรับสินค้า {total} ใบ
-            </p>
-          </div>
+        <PageHeader title="รับสินค้าเข้า" note={`ใบรับสินค้า ${total} ใบ`} className="mb-5">
           {canEdit &&
             (goods === "motorcycle" ? (
-              <button type="button" onClick={receiveBikes} className={NEW_BUTTON}>
+              <Button onClick={receiveBikes} variant="primary" className="whitespace-nowrap">
                 <span>+</span> รับรถเข้า
-              </button>
+              </Button>
             ) : (
-              <Link href="/receiving/new" className={NEW_BUTTON}>
+              <Link href="/receiving/new" className={buttonClass({ variant: "primary", className: "whitespace-nowrap" })}>
                 <span>+</span> รับอะไหล่
               </Link>
             ))}
-        </div>
+        </PageHeader>
 
-        <div className="mb-5 flex w-full rounded-lg bg-gray-100 p-1 sm:w-fit">
-          {TABS.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => changeGoods(tab.value)}
-              className={`flex-1 whitespace-nowrap rounded-md px-4 py-2 text-sm font-semibold transition-colors ${
-                goods === tab.value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="mb-5 w-full sm:w-fit">
+          <Segments label="ชนิดสินค้า" options={TABS} value={goods} onChange={changeGoods} />
         </div>
 
         {/* Filters */}
@@ -291,7 +267,7 @@ function Receiving() {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            className={filterClass}
           >
             {STATUS_OPTIONS[goods].map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -300,8 +276,7 @@ function Receiving() {
             ))}
           </Select>
 
-          <input
-            type="text"
+          <Input
             placeholder={
               goods === "motorcycle" ? "ค้นหาเลขเอกสาร ผู้จำหน่าย เลขตัวถัง…" : "ค้นหาเลขเอกสาร ผู้จำหน่าย รหัสอะไหล่…"
             }
@@ -310,7 +285,7 @@ function Receiving() {
               setSearch(e.target.value);
               setPage(1);
             }}
-            className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 w-full sm:w-80"
+            className="sm:w-80"
           />
 
           <div className="flex items-center gap-2">
@@ -322,7 +297,7 @@ function Receiving() {
                 setDateFrom(day);
                 setPage(1);
               }}
-              className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+              className={filterClass}
             />
             <span className="text-sm text-gray-400">–</span>
             <DateInput
@@ -333,15 +308,13 @@ function Receiving() {
                 setDateTo(day);
                 setPage(1);
               }}
-              className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+              className={filterClass}
             />
           </div>
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
+          <Notice tone="error" className="mb-4">{error}</Notice>
         )}
 
         {/* Table */}
@@ -357,9 +330,7 @@ function Receiving() {
               <p className="px-5 py-12 text-center text-sm text-gray-400">
                 ไม่พบใบรับรถ{" "}
                 {canEdit && (
-                  <button type="button" onClick={receiveBikes} className="text-primary-600 hover:underline">
-                    รับรถเข้า?
-                  </button>
+                  <Button onClick={receiveBikes} variant="link">รับรถเข้า?</Button>
                 )}
               </p>
             ) : (
@@ -369,55 +340,28 @@ function Receiving() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-gray-100 bg-gray-50">
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      เลขที่ใบรับ
-                    </th>
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      ผู้จำหน่าย
-                    </th>
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      วันที่รับ
-                    </th>
-                    <th className="text-center px-5 py-3 font-medium text-gray-500">
-                      รายการ
-                    </th>
+                  <HeadRow>
+                    <Th>เลขที่ใบรับ</Th>
+                    <Th>ผู้จำหน่าย</Th>
+                    <Th>วันที่รับ</Th>
+                    <Th align="center">รายการ</Th>
                     {hasPrices && ["ราคาก่อน VAT", "ยอด VAT", "ราคารวม VAT"].map((label) => (
-                      <th key={label} className="text-right px-5 py-3 font-medium text-gray-500">
-                        {label}
-                      </th>
+                      <Th key={label} align="right">{label}</Th>
                     ))}
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      สถานะ
-                    </th>
-                    <th className="px-5 py-3" />
-                  </tr>
+                    <Th>สถานะ</Th>
+                    <Th />
+                  </HeadRow>
                 </thead>
                 <tbody>
                   {loading ? (
-                    Array.from({ length: 6 }).map((_, i) => (
-                      <tr key={i} className="border-b border-gray-50">
-                        {Array.from({ length: columns }).map((__, j) => (
-                          <td key={j} className="px-5 py-3">
-                            <div className="h-4 bg-gray-100 rounded animate-pulse" />
-                          </td>
-                        ))}
-                      </tr>
-                    ))
+                    <LoadingRows columns={columns} rows={6} />
                   ) : notes.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={columns}
-                        className="px-5 py-12 text-center text-sm text-gray-400"
-                      >
-                        ไม่พบใบรับสินค้า{" "}
+                    <EmptyRow columns={columns}>ไม่พบใบรับสินค้า{" "}
                         {canEdit && (
                           <Link href="/receiving/new" className="text-primary-600 hover:underline">
                             รับอะไหล่?
                           </Link>
-                        )}
-                      </td>
-                    </tr>
+                        )}</EmptyRow>
                   ) : (
                     notes.map((note) => (
                       <tr
@@ -456,14 +400,7 @@ function Receiving() {
                           </>
                         )}
                         <td className="px-5 py-3">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                              STATUS_STYLES[note.status] ??
-                              "bg-gray-100 text-gray-500"
-                            }`}
-                          >
-                            {TH.grnStatus[note.status] ?? note.status}
-                          </span>
+                          <Badge tone={STATUS_TONES[note.status] ?? "gray"}>{TH.grnStatus[note.status] ?? note.status}</Badge>
                         </td>
                         <td className="px-5 py-3 text-right">
                           <Link
@@ -482,29 +419,7 @@ function Receiving() {
           )}
 
           {/* Pagination */}
-          {!loading && totalPages > 1 && (
-            <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 bg-gray-50">
-              <span className="text-xs text-gray-500">
-                หน้า {page} จาก {totalPages}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                  className="px-3 py-1.5 text-xs rounded-md border border-gray-300 bg-white text-gray-600 disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                >
-                  ก่อนหน้า
-                </button>
-                <button
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="px-3 py-1.5 text-xs rounded-md border border-gray-300 bg-white text-gray-600 disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                >
-                  ถัดไป
-                </button>
-              </div>
-            </div>
-          )}
+          <Pager inCard page={page} pageSize={PAGE_SIZE} total={total} disabled={loading} onChange={setPage} />
         </div>
       </div>
       {opened && (

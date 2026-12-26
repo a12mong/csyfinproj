@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Calendar, { CALENDAR } from "@/components/Calendar";
+import { inputClass } from "@/components/ui";
 import { readDate, tidyDate } from "@/lib/calendar";
 import { formatDate } from "@/lib/format";
 
@@ -17,8 +18,8 @@ interface DateInputProps {
   disabled?: boolean;
   /** Only as wide as a date, for a row of filters */
   compact?: boolean;
-  /** Look of the field itself */
-  className: string;
+  /** Look of the field itself, when not that of every other box */
+  className?: string;
 }
 
 /**
@@ -26,7 +27,7 @@ interface DateInputProps {
  * input follows the device: an iPhone in Thai shows the Buddhist year. With a mouse it
  * is typed, or picked behind the button; a finger opens the calendar from anywhere on it.
  */
-export default function DateInput({ value, onChange, min, max, required, disabled, compact, className, ...rest }: DateInputProps) {
+export default function DateInput({ value, onChange, min, max, required, disabled, compact, className = inputClass, ...rest }: DateInputProps) {
   // What is being typed; null = the field shows `value`
   const [draft, setDraft] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
