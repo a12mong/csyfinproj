@@ -98,7 +98,7 @@ export function generateInvoiceHtml(
   return printPage(shop, {
     title: isReceipt ? "ใบกำกับภาษี / ใบเสร็จรับเงิน" : "ใบกำกับภาษี",
     subtitle: isReceipt ? "TAX INVOICE / RECEIPT" : "TAX INVOICE",
-    facts: [`เลขที่ ${invoice.invoiceNumber}`, `วันที่ ${dates.dateTime(invoice.issuedAt)}`],
+    facts: [`เลขที่ ${invoice.invoiceNumber}`, `วันที่ ${dates.date(invoice.issuedAt)}`],
     party: {
       role: "ลูกค้า",
       name: customer.name,

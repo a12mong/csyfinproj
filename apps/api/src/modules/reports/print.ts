@@ -191,7 +191,7 @@ function sheetHtml(sheet: Sheet, shop: Shop, printedAt: string): string {
     }
     ${isLast ? footnotes.map((note) => `<p class="note">${esc(note)}</p>`).join("") : ""}
   </div>
-  <footer style="top:${mm(places.foot)}"><span class="more">${isLast ? "" : "*** ยังมีหน้าต่อไป ***"}</span><span class="time">พิมพ์เมื่อ ${esc(printedAt)}</span></footer>
+  <footer style="top:${mm(places.foot)}"><span class="more">${isLast ? "" : "*** ยังมีหน้าต่อไป ***"}</span><span class="printed">พิมพ์เมื่อ ${esc(printedAt)}</span></footer>
 </div></section>`;
     })
     .join("");
@@ -233,7 +233,7 @@ dt { width: 60mm; }
 dd { margin: 0; width: 35mm; text-align: right; }
 .note { margin: 0; line-height: ${NOTE_LINE}mm; }
 footer { height: ${FOOT}mm; line-height: ${FOOT}mm; text-align: center; }
-footer .time { position: absolute; right: 0; font-size: 7pt; }
+footer .printed { position: absolute; right: 0; font-size: 7pt; }
 @media screen {
   body { background: #e5e7eb; }
   .sheet { background: #fff; margin: 6mm auto; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
@@ -261,7 +261,7 @@ function sheetsToPrint({ sheets }: Report): Sheet[] {
 
 /** One page to print with every report, in the given order. */
 export function reportsHtml(reports: Report[], { shop, dates, printNow, notices }: PrintOptions): string {
-  const printedAt = dates.dateTime(new Date());
+  const printedAt = dates.date(new Date());
   const remarks = [...notices, ...reports.flatMap((r) => r.checks.map((check) => `${r.title}: ${check}`))];
   return `<!DOCTYPE html>
 <html lang="th">

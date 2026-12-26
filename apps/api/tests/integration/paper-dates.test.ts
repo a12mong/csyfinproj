@@ -47,7 +47,7 @@ const yearsOn = (html: string) =>
   [...html.matchAll(/\d\d\/\d\d\/(\d{4})|(?:คม|ยน|พันธ์) (\d{4})/g)].map((m) => Number(m[1] ?? m[2]));
 
 describe("Dates on papers", () => {
-  it("have the year chosen in the settings: CE until someone picks พ.ศ.", async () => {
+  it("are days without a time, with the year chosen in the settings: CE until someone picks พ.ศ.", async () => {
     const papers = await everyPaper();
     const check = async (from: number) => {
       for (const [name, path] of Object.entries(papers)) {
@@ -57,6 +57,8 @@ describe("Dates on papers", () => {
         expect(years.length, name).toBeGreaterThan(0);
         // Installments run into next year; nothing is from the other calendar
         expect(years.filter((y) => y < from || y > from + 2), name).toEqual([]);
+        // A day, never the time with it
+        expect(html.replace(/<style[\s\S]*?<\/style>/g, "").match(/\d\d:\d\d/), name).toBeNull();
       }
     };
     const year = Number(todayIso().slice(0, 4));

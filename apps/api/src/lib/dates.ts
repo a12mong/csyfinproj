@@ -61,31 +61,24 @@ const THAI_MONTHS = [
 
 type Day = Date | string | null | undefined;
 
-/** Year, month, day, hour and minute in Thailand, as text with its zeros */
-const thaiClock = (d: Date | string) =>
-  bangkokNow(new Date(d)).toISOString().split(/\D/) as [string, string, string, string, string];
+/** Year, month and day in Thailand, as text with its zeros */
+const thaiDay = (d: Date | string) => bangkokNow(new Date(d)).toISOString().split(/\D/) as [string, string, string];
 
-/** Ways to write a date-only value or a moment, by the clock in Thailand */
+/** Ways to write the day in Thailand of a date-only value or a moment. Without a time: papers carry none. */
 function dateWriter(yearsAhead: number) {
   const yearOf = (ce: string) => Number(ce) + yearsAhead;
 
   /** 20/07/2026 */
   const date = (d: Day): string => {
     if (!d) return "-";
-    const [year, month, day] = thaiClock(d);
+    const [year, month, day] = thaiDay(d);
     return `${day}/${month}/${yearOf(year)}`;
   };
   return {
     date,
-    /** 20/07/2026 14:30 น. */
-    dateTime(d: Day): string {
-      if (!d) return "-";
-      const [, , , hour, minute] = thaiClock(d);
-      return `${date(d)} ${hour}:${minute} น.`;
-    },
     /** กรกฎาคม 2026: a month has no day to write, so it goes by its name */
     month(d: Date | string): string {
-      const [year, month] = thaiClock(d);
+      const [year, month] = thaiDay(d);
       return `${THAI_MONTHS[Number(month) - 1]} ${yearOf(year)}`;
     },
   };

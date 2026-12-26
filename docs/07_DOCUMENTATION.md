@@ -69,7 +69,7 @@ fields, messages and LINE notifications. Papers and reports have the same shape,
   or `type="month"`: those follow the device, and an iPhone in Thai shows the Buddhist year.
 - **Messages from the API:** `formatThaiDate` from `apps/api/src/lib/dates.ts`.
 - **Papers and reports:** never `formatThaiDate`. They are handed `dates`, from `getPaperDates()`, and write
-  `dates.date(…)`, `dates.dateTime(…)` or `dates.month(…)`. A report on screen reads as it does on paper.
+  `dates.date(…)` or `dates.month(…)`. No paper has a time. A report on screen reads as it does on paper.
 - A month alone goes by its name: ธันวาคม 2026.
 - Days between the web and the API, and in the database, stay `YYYY-MM-DD`.
 - Years typed in the Buddhist era, as on the shop's own papers, are still understood in date fields, in
