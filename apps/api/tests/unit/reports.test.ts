@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { asMoments, count, dayOf, longDate, money, monthOf, periodText, shortDate } from "../../src/modules/reports/format";
+import { BUDDHIST_DATES, CE_DATES } from "../../src/lib/dates";
+import { asMoments, count, dayOf, money, monthOf, periodText } from "../../src/modules/reports/format";
 import { reportsHtml, splitIntoPages } from "../../src/modules/reports/print";
 import type { Report, Row, Sheet } from "../../src/modules/reports/report";
 
@@ -21,7 +22,7 @@ const sheet = (rows: Row[], extra: Partial<Sheet> = {}): Sheet => ({
   ...extra,
 });
 const report = (sheets: Sheet[], checks: string[] = []): Report => ({ key: "sales_vat", title: "รายงานทดสอบ", sheets, checks });
-const print = (reports: Report[], printNow = false) => reportsHtml(reports, { shop, printNow, notices: [] });
+const print = (reports: Report[], printNow = false) => reportsHtml(reports, { shop, dates: CE_DATES, printNow, notices: [] });
 
 describe("Figures on a report", () => {
   it("writes a zero without a minus", () => {
@@ -40,12 +41,10 @@ describe("Days on a report", () => {
     });
   });
 
-  it("writes them as the shop does, in either calendar", () => {
-    expect(shortDate(date("2026-01-05"), true)).toBe("05/01/2569");
-    expect(shortDate(date("2026-01-05"), false)).toBe("05/01/2026");
-    expect(shortDate(null, true)).toBe("-");
-    expect(longDate(date("2026-12-25"), true)).toBe("25 ธันวาคม 2569");
-    expect(periodText({ from: date("2026-12-25"), to: date("2026-12-25") }, true)).toBe("ประจำวันที่ 25 ธันวาคม 2569");
+  it("names one day, or the first and the last", () => {
+    expect(periodText({ from: date("2026-12-25"), to: date("2026-12-25") }, CE_DATES)).toBe("ประจำวันที่ 25/12/2026");
+    expect(periodText({ from: date("2026-12-01"), to: date("2026-12-25") }, CE_DATES)).toBe("วันที่ 01/12/2026 ถึง 25/12/2026");
+    expect(periodText({ from: date("2026-12-01"), to: date("2026-12-25") }, BUDDHIST_DATES)).toBe("วันที่ 01/12/2569 ถึง 25/12/2569");
   });
 });
 
@@ -105,7 +104,14 @@ describe("reportsHtml", () => {
     expect(widths(short)).toHaveLength(2);
     expect(widths(long)).toEqual(widths(short));
     expect(short).toContain('<td class="right">1.00</td>');
-    expect(long).toMatch(/<td class="right"><span style="font-size:[\d.]+mm">112,757,900\.00<\/span><\/td>/);
+    // Without a height of its own, or its row would be taller than the page has room for
+    expect(long).toMatch(/<td class="right"><span style="font-size:[\d.]+mm;line-height:0">112,757,900\.00<\/span><\/td>/);
+  });
+
+  it("breaks a cell where it says so, and counts both lines", () => {
+    const two = Array.from({ length: 60 }, (_, i): Row => ({ kind: "line", cells: [String(i), "26/12/2026\nขายสด"] }));
+    expect(print([report([sheet(two)])])).toContain("26/12/2026<br>ขายสด");
+    expect(splitIntoPages(sheet(two)).length).toBeGreaterThan(splitIntoPages(sheet(lines(60))).length);
   });
 
   it("puts every part of a sheet in the same place on each page", () => {
