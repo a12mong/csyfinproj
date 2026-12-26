@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
+import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import LateFeeFields, {
   lateFeeSummary,
@@ -111,10 +112,6 @@ const isInstallmentCount = (s: string) => /^\d+$/.test(s.trim()) && Number(s) >=
 
 const MIN_START_DATE = "2000-01-01";
 const MAX_DAYS_AHEAD = 366;
-
-/** A year typed in the Buddhist era (2569) as the Gregorian one. */
-const gregorianDate = (iso: string) =>
-  iso.replace(/^\d+/, (year) => (Number(year) >= 2400 ? String(Number(year) - 543) : year));
 
 /** The preview the summary and the confirm button rely on. */
 interface SchedulePreview {
@@ -550,10 +547,11 @@ function StepTerms({
           <label className="block text-sm font-medium text-gray-700 mb-1">
             วันที่เริ่มสัญญา <span className="text-red-500">*</span>
           </label>
-          <input
-            type="date"
+          <DateInput
+            required
+            aria-label="วันที่เริ่มสัญญา"
             value={form.start_date}
-            onChange={(e) => set("start_date", e.target.value)}
+            onChange={(day) => set("start_date", day)}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
           />
           {errors.start_date ? (
@@ -931,7 +929,7 @@ function NewContractForm({
     if (!isInstallmentCount(terms.num_installments)) {
       errors.num_installments = "จำนวนงวดต้องเป็นจำนวนเต็ม 1 ถึง 120";
     }
-    const startDate = gregorianDate(terms.start_date);
+    const startDate = terms.start_date;
     const latest = new Date();
     latest.setDate(latest.getDate() + MAX_DAYS_AHEAD);
     if (!startDate) {
@@ -940,8 +938,6 @@ function NewContractForm({
       errors.start_date = "วันที่ย้อนหลังเกินกำหนด กรุณาตรวจปี";
     } else if (startDate > todayLocalISO(latest)) {
       errors.start_date = `วันที่ล่วงหน้าได้ไม่เกิน ${MAX_DAYS_AHEAD} วัน กรุณาตรวจปี`;
-    } else if (startDate !== terms.start_date) {
-      setTerms({ ...terms, start_date: startDate });
     }
     setTermsErrors(errors);
     return Object.keys(errors).length === 0 && !lateFeeProblem;

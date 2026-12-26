@@ -1,4 +1,5 @@
 /** Turning what people type into Excel cells into dates, money and text. */
+import { formatThaiDate } from "../../lib/dates.js";
 import { MAX_RATE } from "../contracts/installment-schedule.js";
 
 export type Parsed<T> = { ok: true; value: T | null } | { ok: false; message: string };
@@ -12,7 +13,7 @@ const THAI_DIGITS = "๐๑๒๓๔๕๖๗๘๙";
 export function cellText(value: unknown): string {
   const v = unwrap(value);
   if (v == null) return "";
-  if (v instanceof Date) return formatIso(v);
+  if (v instanceof Date) return formatThaiDate(v);
   return String(v)
     .replace(/[๐-๙]/g, (d) => String(THAI_DIGITS.indexOf(d)))
     .replace(/[\u200b-\u200d\ufeff]/g, "")
@@ -104,7 +105,7 @@ export function parseDate(value: unknown): Parsed<Date> {
     // Excel turns a typed "5/3/68" into 1968 and "5/3/2568" into the year 2568
     if (y >= 2400) y -= 543;
     else if (y >= 1940 && y < MIN_YEAR) y = 2500 + (y - 1900) - 543;
-    return build(y, raw.getUTCMonth() + 1, raw.getUTCDate(), formatIso(raw));
+    return build(y, raw.getUTCMonth() + 1, raw.getUTCDate(), formatThaiDate(raw));
   }
 
   const text = cellText(raw);
@@ -119,7 +120,7 @@ export function parseDate(value: unknown): Parsed<Date> {
     const month = THAI_MONTHS[m[2]!.replace(/\./g, "")];
     if (month) return build(toCommonEraYear(Number(m[3]), m[3]!.length), month, Number(m[1]), text);
   }
-  return bad(`อ่านวันที่ "${text}" ไม่ได้ ให้พิมพ์แบบ 5/3/2568`);
+  return bad(`อ่านวันที่ "${text}" ไม่ได้ ให้พิมพ์แบบ 5/3/2025`);
 }
 
 function build(y: number, m: number, d: number, shown: string): Parsed<Date> {
@@ -133,11 +134,6 @@ function build(y: number, m: number, d: number, shown: string): Parsed<Date> {
 
 export function formatIso(d: Date): string {
   return d.toISOString().slice(0, 10);
-}
-
-/** 5/3/2568 — how dates are written back to people in messages and notes. */
-export function formatThaiDate(d: Date): string {
-  return `${d.getUTCDate()}/${d.getUTCMonth() + 1}/${d.getUTCFullYear() + 543}`;
 }
 
 export function formatSatang(satang: number): string {

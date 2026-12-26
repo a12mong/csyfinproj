@@ -3,9 +3,11 @@
 import { Fragment, useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
+import DateInput from "@/components/DateInput";
 import PermissionGuard from "@/components/PermissionGuard";
 import Select from "@/components/Select";
 import { apiFetch } from "@/lib/api";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 interface AuditLog {
   id: string;
@@ -55,6 +57,14 @@ const RECORD_PAGES: Record<string, string> = {
   "bike-receivings": "/receiving?open=",
   "purchase-invoices": "/purchase-invoices?open=",
 };
+
+/** The record keeps days as YYYY-MM-DD and times in UTC; people read them as everywhere else. */
+function readable(_key: string, value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  if (/^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(value)) return formatDate(value);
+  if (/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(value)) return formatDateTime(value, { seconds: true });
+  return value;
+}
 
 export default function AuditLogsPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -150,11 +160,12 @@ export default function AuditLogsPage() {
             </div>
             <div>
               <label className="block text-xs text-gray-500 mb-1">ตั้งแต่วันที่</label>
-              <input
-                type="date"
+              <DateInput
+                compact
+                aria-label="ตั้งแต่วันที่"
                 value={dateFrom}
-                onChange={(e) => {
-                  setDateFrom(e.target.value);
+                onChange={(day) => {
+                  setDateFrom(day);
                   setPage(1);
                 }}
                 className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
@@ -162,11 +173,12 @@ export default function AuditLogsPage() {
             </div>
             <div>
               <label className="block text-xs text-gray-500 mb-1">ถึงวันที่</label>
-              <input
-                type="date"
+              <DateInput
+                compact
+                aria-label="ถึงวันที่"
                 value={dateTo}
-                onChange={(e) => {
-                  setDateTo(e.target.value);
+                onChange={(day) => {
+                  setDateTo(day);
                   setPage(1);
                 }}
                 className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
@@ -206,11 +218,7 @@ export default function AuditLogsPage() {
                       <Fragment key={log.id}>
                         <tr className="hover:bg-gray-50/50">
                           <td className="px-4 py-2.5 text-gray-600 whitespace-nowrap">
-                            {new Date(log.createdAt).toLocaleString("th-TH", {
-                              dateStyle: "short",
-                              timeStyle: "medium",
-                              timeZone: "Asia/Bangkok",
-                            })}
+                            {formatDateTime(log.createdAt, { seconds: true })}
                           </td>
                           <td className="px-4 py-2.5 text-gray-700">
                             {log.userName ?? <span className="text-gray-400">ระบบ</span>}
@@ -260,7 +268,7 @@ export default function AuditLogsPage() {
                               )}
                               {log.changes != null && (
                                 <pre className="text-[11px] text-gray-600 whitespace-pre-wrap break-all max-h-48 overflow-y-auto">
-                                  {JSON.stringify(log.changes, null, 2)}
+                                  {JSON.stringify(log.changes, readable, 2)}
                                 </pre>
                               )}
                               {log.ipAddress && (

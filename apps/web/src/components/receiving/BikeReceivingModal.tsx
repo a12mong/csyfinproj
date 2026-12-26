@@ -2,6 +2,7 @@
 
 import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
@@ -547,8 +548,8 @@ function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void;
           />
           <SupplierNames names={names} />
         </Label>
-        <Label text="วันที่รับรถ" hint={formatDate(date)}>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${INPUT} ${PLAIN}`} />
+        <Label text="วันที่รับรถ">
+          <DateInput required value={date} onChange={setDate} className={`${INPUT} ${PLAIN}`} />
         </Label>
       </div>
       <PhotoButton

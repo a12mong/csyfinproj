@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, round2, sumMoney } from "@/lib/format";
@@ -182,16 +183,16 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
                 <Label required htmlFor="count-date">
                   นับของวันที่
                 </Label>
-                <input
+                <DateInput
                   id="count-date"
-                  type="date"
+                  required
                   value={date}
                   min={lastDate}
                   max={drawer.today}
-                  onChange={(e) => {
-                    setDate(e.target.value);
+                  onChange={(day) => {
+                    setDate(day);
                     setError(null);
-                    if (e.target.value) load(e.target.value);
+                    if (day) load(day);
                   }}
                   className={inputClass}
                 />

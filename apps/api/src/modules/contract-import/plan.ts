@@ -17,7 +17,6 @@ import type { ParsedWorkbook, RawRow } from "./parse.js";
 import {
   cellText,
   formatSatang,
-  formatThaiDate,
   idCardChecksumOk,
   nameKey,
   normalizePhone,
@@ -27,6 +26,7 @@ import {
   parsePercent,
   type Parsed,
 } from "./values.js";
+import { formatThaiDate } from "../../lib/dates.js";
 import { dueDateFor } from "../contracts/installment-schedule.js";
 
 export interface Issue {

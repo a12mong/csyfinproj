@@ -4,6 +4,7 @@ import { parsePaging, sendError } from "../../lib/http-error.js";
 import { copiesOf } from "../../lib/print-page.js";
 import { getShop } from "../../lib/shop.js";
 import { requireAnyPermission, requireAuth, requirePermission } from "../../middleware/auth.js";
+import { getPaperDates } from "../settings/settings.service.js";
 import { printBill } from "./wholesale-print.js";
 import { cancelBillSchema, createBillSchema, listBillsSchema, updateBillSchema } from "./wholesale.schemas.js";
 import {
@@ -58,7 +59,8 @@ wholesaleRouter.get("/:id", canView, async (req, res) => {
 // GET /api/v1/wholesale-bills/:id/print
 wholesaleRouter.get("/:id/print", canView, async (req, res) => {
   try {
-    res.type("html").send(printBill(await loadBill(req.params["id"] as string), await getShop(), copiesOf(req.query)));
+    const bill = await loadBill(req.params["id"] as string);
+    res.type("html").send(printBill(bill, await getShop(), await getPaperDates(), copiesOf(req.query)));
   } catch (err) {
     const status = (err as { statusCode?: number }).statusCode;
     if (status !== 404) console.error("[wholesale] print:", err);

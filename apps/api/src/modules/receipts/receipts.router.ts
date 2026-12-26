@@ -5,6 +5,7 @@ import { invalid, shortText } from "../../lib/form.js";
 import { parsePaging, sendError } from "../../lib/http-error.js";
 import { getShop } from "../../lib/shop.js";
 import { requireAnyPermission, requireAuth, requirePermission } from "../../middleware/auth.js";
+import { getPaperDates } from "../settings/settings.service.js";
 import { printReceipt } from "./receipts-print.js";
 import { getReceipt, issueReceipt, listReceipts, loadReceipt, voidReceipt } from "./receipts.service.js";
 
@@ -66,7 +67,7 @@ receiptsRouter.get("/:id", canView, async (req, res) => {
 receiptsRouter.get("/:id/print", canView, async (req, res) => {
   try {
     const receipt = await loadReceipt(req.params["id"] as string);
-    res.type("html").send(printReceipt(receipt, await getShop()));
+    res.type("html").send(printReceipt(receipt, await getShop(), await getPaperDates()));
   } catch (err) {
     const status = (err as { statusCode?: number }).statusCode;
     if (status !== 404) console.error("[receipts] print:", err);

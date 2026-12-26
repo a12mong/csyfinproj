@@ -6,8 +6,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Select from "@/components/Select";
 import { apiErrorFrom, apiFetch, API_BASE_URL } from "@/lib/api";
+import DateInput from "@/components/DateInput";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
-import { formatDate, formatPrice, toNum, todayLocalISO } from "@/lib/format";
+import { formatPrice, toNum, todayLocalISO } from "@/lib/format";
 import {
   BikeRow,
   DeliveryNoteDetailApi,
@@ -30,7 +31,7 @@ import {
   retailPrice,
   splitFrameEngine,
 } from "@/lib/receiving";
-import { gregorianDate, priceDocument, sameMoney, toBaht, toSatang } from "@/lib/document-math";
+import { priceDocument, sameMoney, toBaht, toSatang } from "@/lib/document-math";
 
 // ─── Small inputs ─────────────────────────────────────────────────────────────
 
@@ -776,16 +777,14 @@ export default function DeliveryNoteForm({ note }: Props) {
       className={`${INPUT} ${headerCheck.includes(key) ? MARKED : PLAIN}`}
     />
   );
-  const dateInput = (key: HeaderKey, required = false) =>
-    headerInput(key, {
-      type: "date",
-      required,
-      onBlur: (e) => {
-        const fixed = gregorianDate(e.target.value);
-        if (fixed !== e.target.value) setField(key, fixed);
-      },
-    });
-  const thaiDate = (iso: string) => (iso ? formatDate(iso) : undefined);
+  const dateInput = (key: HeaderKey, required = false) => (
+    <DateInput
+      value={header[key]}
+      onChange={(day) => setField(key, day)}
+      required={required}
+      className={`${INPUT} ${headerCheck.includes(key) ? MARKED : PLAIN}`}
+    />
+  );
 
   return (
     <form
@@ -928,14 +927,13 @@ export default function DeliveryNoteForm({ note }: Props) {
           <Field label={mode === "parts" ? "เลขที่ใบสั่ง (No.)" : "เลขที่ใบสั่งซื้อ"}>
             {headerInput("order_number")}
           </Field>
-          <Field label="วันที่เอกสาร" hint={thaiDate(header.document_date)}>
+          <Field label="วันที่เอกสาร">
             {dateInput("document_date")}
           </Field>
           <Field
             label="วันครบกำหนดชำระ"
             hint={
-              thaiDate(header.due_date) ??
-              (header.document_date ? (
+              !header.due_date && header.document_date ? (
                 <>
                   {(
                     [
@@ -953,12 +951,12 @@ export default function DeliveryNoteForm({ note }: Props) {
                     </button>
                   ))}
                 </>
-              ) : undefined)
+              ) : undefined
             }
           >
             {dateInput("due_date")}
           </Field>
-          <Field label="วันที่รับของ" required hint={thaiDate(header.received_date)}>
+          <Field label="วันที่รับของ" required>
             {dateInput("received_date", true)}
           </Field>
         </div>
@@ -972,7 +970,7 @@ export default function DeliveryNoteForm({ note }: Props) {
             <Field label="สาขาของผู้จำหน่าย">{headerInput("supplier_branch")}</Field>
             <Field label="รหัสร้านกับผู้จำหน่าย">{headerInput("supplier_account_code")}</Field>
             <Field label="เงื่อนไขชำระเงิน">{headerInput("payment_terms", { placeholder: "NET30" })}</Field>
-            <Field label="วันที่สั่ง" hint={thaiDate(header.order_date)}>
+            <Field label="วันที่สั่ง">
               {dateInput("order_date")}
             </Field>
             {mode === "parts" && (

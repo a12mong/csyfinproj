@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import Select from "@/components/Select";
 import { apiFetch } from "@/lib/api";
@@ -166,13 +167,13 @@ export function EntryForm({
           <Label required htmlFor="cash-entry-date">
             วันที่
           </Label>
-          <input
+          <DateInput
             id="cash-entry-date"
-            type="date"
+            required
             value={date}
             max={drawer.today}
             disabled={mode.kind === "edit"}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={setDate}
             className={`${inputClass} disabled:bg-gray-100`}
           />
         </div>
