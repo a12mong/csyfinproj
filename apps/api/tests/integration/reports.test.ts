@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { factories } from "../factories";
-import { TEST_API_URL, generateToken, makeRequest, parallel, todayIso } from "../helpers";
+import { formatThaiMonth } from "../../src/lib/dates";
+import { TEST_API_URL, asRead, generateToken, makeRequest, parallel, todayIso } from "../helpers";
 import { testPrisma as prisma } from "../setup";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -498,6 +499,9 @@ describe("Report sets", () => {
     expect(titles[1]).toContain("รายงานสต็อกคงเหลือ");
     expect(titles.at(-1)).toBe("รายงานเงินสดรายวัน");
     expect(html).toContain("data-print-now");
+    // Day/month/year with the CE year; a month alone goes by its name
+    expect(html).toContain(`ณ วันที่ ${asRead(today)}`);
+    expect(html).toContain(`เดือนภาษี ${formatThaiMonth(today)}`);
   });
 
   it("leaves out reports the user may not read, and says which", async () => {
