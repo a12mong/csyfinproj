@@ -85,6 +85,161 @@ describe("Receiving motorcycles by scanning", () => {
     expect((await scan(call, id, frame(234567, "TS123"))).body.data.scan.result).toBe("already");
   });
 
+  /** A note whose list came from a photo: frame and engine numbers nobody has confirmed */
+  async function photoNote(call: Call, rows: Array<[chassis: string, engine: string | null]>) {
+    const id = await openNote(call, rows.map(([chassis]) => chassis));
+    const { bikes } = (await call("GET", `/bike-receivings/${id}`)).body.data;
+    for (const [i, [, engine]] of rows.entries()) {
+      await testPrisma.deliveryNoteBike.update({
+        where: { id: bikes[i].id },
+        data: { engineNumber: engine, sellingPrice: 50000, unsure: engine ? ["chassis_number", "engine_number"] : ["chassis_number"] },
+      });
+    }
+    return { id, bikes: bikes.map((b: any) => b.id) as string[] };
+  }
+  const E1 = "35E3X4E0200001-"; // engine number E3X4E-0200001
+  const E3 = "35E3X4E0200003"; // E3X4E-0200003; its check is a space, which scanners drop
+  const stateOf = (note: any) => note.bikes.map((b: any) => [b.chassis_number, b.engine_number, !!b.received_at, b.unsure]);
+
+  it("finds a bike by its engine number, and keeps it out of stock until its frame number is compared", async () => {
+    const call = await callerFor();
+    const { id, bikes } = await photoNote(call, [[frame(1), "E3X4E-0200001"], [frame(2), "E3X4E-0200003"]]);
+    expect((await scan(call, id, E1)).body.data.scan).toEqual({ result: "received", bike_id: bikes[0] });
+    expect((await scan(call, id, E1)).body.data.scan.result).toBe("already");
+    // The frame number's own barcode confirms it, also after the engine's
+    expect((await scan(call, id, E3)).body.data.scan.result).toBe("received");
+    const both = await scan(call, id, frame(2));
+    expect(both.body.data.scan).toEqual({ result: "already", bike_id: bikes[1] });
+    expect(stateOf(both.body.data.note)).toEqual([
+      [frame(1), "E3X4E-0200001", true, ["chassis_number"]],
+      [frame(2), "E3X4E-0200003", true, []],
+    ]);
+
+    const sent = (await call("POST", `/bike-receivings/${id}/submit`, {})).body.data;
+    const approve = (body: object) => call("POST", `/bike-receivings/${id}/approve`, body);
+    const refused = await approve({ expected_updated_at: sent.updated_at });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain("เลขตัวถังของรถ 1 คัน");
+    // The manager sees on the paper that the photo was read wrongly. A confirmed number stays as it is.
+    const change = (chassis_number: string, bike: string) =>
+      call("PATCH", `/bike-receivings/${id}/bikes`, { bikes: [{ id: bike, chassis_number }] });
+    expect((await change(frame(8), bikes[1]!)).status).toBe(409);
+    const fixed = (await change(frame(7), bikes[0]!)).body.data;
+    expect((await approve({ expected_updated_at: fixed.updated_at })).status).toBe(200);
+    const stock = await testPrisma.motorcycle.findMany({ orderBy: { chassisNumber: "asc" } });
+    expect(stock.map((m) => [m.chassisNumber, m.engineNumber])).toEqual([
+      [frame(2), "E3X4E-0200003"],
+      [frame(7), "E3X4E-0200001"],
+    ]);
+  });
+
+  it("asks which bike it is when an engine number was read wrongly, and corrects it", async () => {
+    const call = await callerFor();
+    // A tick behind the number was read as a 7; the second bike's could not be read; the third is another one
+    const { id, bikes } = await photoNote(call, [[frame(1), "E3X4F-02000017"], [frame(2), null], [frame(3), "E3X4E-0777777"]]);
+    const asked = await scan(call, id, E1);
+    expect(asked.body.data.scan).toEqual({
+      result: "choose",
+      field: "engine_number",
+      number: "E3X4E-0200001",
+      exact: false,
+      likely: [bikes[0], bikes[1]],
+      chassis_number: null,
+    });
+    expect(received(asked.body.data.note)).toEqual([]);
+    const chosen = await scan(call, id, E1, { bike_id: bikes[0] });
+    expect(chosen.body.data.scan).toEqual({ result: "received", bike_id: bikes[0] });
+    expect(stateOf(chosen.body.data.note)[0]).toEqual([frame(1), "E3X4E-0200001", true, ["chassis_number"]]);
+    expect((await scan(call, id, E1, { bike_id: "nothing" })).status).toBe(404);
+  });
+
+  it("never picks between bikes that share a short number", async () => {
+    const call = await callerFor();
+    // Same model and last six digits, from two factories
+    const twins = [frame(234567, "TS123"), "RLCTS123111234567"];
+    const { id, bikes } = await photoNote(call, [[twins[0]!, null], [twins[1]!, null]]);
+    const label = "26TS1230234567C";
+    const asked = (await scan(call, id, label)).body.data;
+    expect(asked.scan).toMatchObject({ result: "choose", exact: true, likely: bikes });
+    expect(received(asked.note)).toEqual([]);
+    expect((await scan(call, id, label, { bike_id: bikes[1] })).body.data.scan.result).toBe("received");
+    // One is left, but the label could be the first one's again
+    expect((await scan(call, id, label)).body.data.scan).toMatchObject({ result: "choose", likely: [bikes[0]] });
+    await scan(call, id, twins[0]!);
+    expect((await scan(call, id, label)).body.data.scan.result).toBe("already");
+  });
+
+  it("finds a bike with a short label again once the wrongly read number is corrected", async () => {
+    const call = await callerFor();
+    const label = "26TS1230234567C";
+    // 234567 read as 239567; the other bike shows how frame numbers of the model start
+    const { id, bikes } = await photoNote(call, [[frame(239567, "TS123"), null], [frame(111111, "TS123"), null]]);
+    const right = frame(234567, "TS123");
+    expect((await scan(call, id, label)).body.data.scan).toMatchObject({ result: "choose", exact: false, likely: [bikes[0]], chassis_number: right });
+    // Back to the list of the paper: what was scanned stays
+    await scan(call, id, frame(111111, "TS123"));
+    const fixed = await call("PATCH", `/bike-receivings/${id}/bikes`, { bikes: [{ id: bikes[0], chassis_number: right }] });
+    expect(received(fixed.body.data)).toEqual([frame(111111, "TS123")]);
+    const found = await scan(call, id, label);
+    expect(found.body.data.scan).toEqual({ result: "received", bike_id: bikes[0] });
+    expect(found.body.data.note.bikes[0].unsure).toEqual([]);
+  });
+
+  it("corrects a frame number from the short label of the bike staff chose", async () => {
+    const call = await callerFor();
+    const { id, bikes } = await photoNote(call, [[frame(239567, "TS123"), null]]);
+    const label = "26TS1230234567C";
+    const chosen = (await scan(call, id, label, { bike_id: bikes[0] })).body.data.note;
+    // The label doesn't have the first three characters, and no other bike confirms them
+    expect(stateOf(chosen)).toEqual([[frame(234567, "TS123"), null, true, ["chassis_number"]]]);
+    await factories.createMotorcycle({ chassisNumber: frame(5, "TS123") });
+    expect((await scan(call, id, label)).body.data.scan.result).toBe("already");
+    expect((await call("GET", `/bike-receivings/${id}`)).body.data.bikes[0].unsure).toEqual([]);
+  });
+
+  it("adds a bike the photo left out from a label without a frame number", async () => {
+    const call = await callerFor();
+    await factories.createMotorcycle({ chassisNumber: frame(5, "TS123") });
+    const { id } = await photoNote(call, [[frame(900), "E3X4E-0777777"]]);
+    // Its frame number is suggested from the bike in stock, and has to belong to the label
+    const label = "26TS1230234567C";
+    const right = frame(234567, "TS123");
+    expect((await scan(call, id, label)).body.data.scan).toMatchObject({ result: "choose", likely: [], chassis_number: right });
+    expect((await scan(call, id, label, { chassis_number: frame(234568, "TS123") })).status).toBe(422);
+    const added = (await scan(call, id, label, { chassis_number: right })).body.data;
+    expect(added.scan.result).toBe("added");
+    // By the engine number too, which then is known
+    const engine = (await scan(call, id, E1, { chassis_number: frame(33) })).body.data;
+    expect(engine.scan.result).toBe("added");
+    expect(stateOf(engine.note)).toEqual([
+      [frame(900), "E3X4E-0777777", false, ["chassis_number", "engine_number"]],
+      [right, null, true, []],
+      [frame(33), "E3X4E-0200001", true, []],
+    ]);
+  });
+
+  it("asks before a frame number is a new bike when one received by its engine number looks like it", async () => {
+    const call = await callerFor();
+    const { id, bikes } = await photoNote(call, [[frame(17), "E3X4E-0200001"]]);
+    await scan(call, id, E1);
+    const asked = (await scan(call, id, frame(11))).body.data;
+    expect(asked.scan).toMatchObject({ result: "choose", field: "chassis_number", number: frame(11), exact: false, likely: bikes });
+    const same = (await scan(call, id, frame(11), { bike_id: bikes[0] })).body.data;
+    expect(stateOf(same.note)).toEqual([[frame(11), "E3X4E-0200001", true, []]]);
+    // A new bike after all
+    const other = (await scan(call, id, frame(12), { chassis_number: frame(12) })).body.data;
+    expect(other.scan.result).toBe("added");
+  });
+
+  it("takes codes with characters added to them, and confirms a frame number compared by hand", async () => {
+    const call = await callerFor();
+    const { id, bikes } = await photoNote(call, [[frame(1), null], [frame(2), "E3X4E-0200003"], [frame(3), null]]);
+    expect((await scan(call, id, `TH${frame(1)}-7`)).body.data.scan).toEqual({ result: "received", bike_id: bikes[0] });
+    expect((await scan(call, id, `LOT9 ${E3}/K7`)).body.data.scan).toEqual({ result: "received", bike_id: bikes[1] });
+    const byHand = await call("PUT", `/bike-receivings/${id}/bikes/${bikes[2]}/received`, { received: true });
+    expect(byHand.body.data.bikes.map((b: any) => b.unsure)).toEqual([[], ["chassis_number"], []]);
+  });
+
   it("receives every bike at once, and pairs numbers the photo got wrong by itself", async () => {
     const call = await callerFor();
     // On the paper these are 1, 500 and 800. The photo said 3, 500 and 700.
@@ -104,7 +259,14 @@ describe("Receiving motorcycles by scanning", () => {
     const last = (await scan(call, id, frame(123456))).body.data.note;
     expect(last.counts).toEqual({ received: 4, on_paper: 3, missing: 0, extra: 1 });
     // The upper barcode alone can't add a bike
-    expect((await scan(call, id, "26TS1230234567C")).body.data.scan.result).toBe("need_frame");
+    expect((await scan(call, id, "26TS1230234567C")).body.data.scan).toEqual({
+      result: "choose",
+      field: "chassis_number",
+      number: "TS123…234567",
+      exact: false,
+      likely: [],
+      chassis_number: null,
+    });
 
     // Nothing is taken for granted: staff say so when they submit
     expect((await call("POST", `/bike-receivings/${id}/submit`, {})).body.error).toContain("2 คัน");

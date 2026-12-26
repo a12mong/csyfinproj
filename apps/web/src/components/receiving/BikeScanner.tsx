@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { parseBikeCode } from "@/lib/bike-code";
+import { codeFits, parseBikeCode, type BikeNumbers } from "@/lib/bike-code";
 
 /**
  * Reads the barcode on a motorcycle's label with the phone's camera. Decoding
@@ -28,15 +28,25 @@ function loadReader(): Promise<ReadBarcodes> {
   return reader;
 }
 
-/** Bike codes in a picture, the frame number before the upper barcode. */
-async function findCodes(picture: ImageData | Blob): Promise<string[]> {
+/**
+ * The barcode in a picture that says most about the bike: a frame number first,
+ * then one that belongs to a bike on the list, then other short numbers. `other`:
+ * a barcode of something else, when there is nothing better.
+ */
+async function findCode(picture: ImageData | Blob, bikes: BikeNumbers[]): Promise<{ text: string; other: boolean } | null> {
   const read = await loadReader();
   const found = await read(picture, { formats: ["Code39", "Code128", "QRCode", "DataMatrix"], tryHarder: true, maxNumberOfSymbols: 4 });
-  return found
-    .map((f) => ({ text: f.text, code: parseBikeCode(f.text) }))
-    .filter((f) => f.code !== null)
-    .sort((a, b) => Number(b.code!.kind === "frame") - Number(a.code!.kind === "frame"))
-    .map((f) => f.text);
+  const worth = (text: string) => {
+    const code = parseBikeCode(text);
+    if (code?.kind === "frame") return 3;
+    if (bikes.some((bike) => codeFits(text, bike))) return 2;
+    return code ? 1 : 0;
+  };
+  const [best] = found
+    .filter((f) => f.text.trim())
+    .map((f) => ({ text: f.text, worth: worth(f.text) }))
+    .sort((a, b) => b.worth - a.worth);
+  return best ? { text: best.text, other: best.worth === 0 } : null;
 }
 
 // ─── Sound ────────────────────────────────────────────────────────────────────
@@ -75,6 +85,8 @@ export function signal(kind: keyof typeof TONES) {
 // ─── Camera ───────────────────────────────────────────────────────────────────
 
 const READ_EVERY_MS = 120;
+/** Someone holding the camera on a barcode for this long means that one */
+const MEANT_MS = 2500;
 
 function cameraProblem(err: unknown): string {
   const name = err instanceof Error ? err.name : "";
@@ -85,11 +97,15 @@ function cameraProblem(err: unknown): string {
 }
 
 interface Props {
+  /** Bikes on the note, whose barcodes are looked for */
+  bikes: BikeNumbers[];
   /** Called once per code that was read. The next one is read after it resolves. */
   onCode: (text: string) => Promise<void>;
+  /** A barcode that says nothing about any bike */
+  onOther: (text: string) => void;
 }
 
-export default function BikeScanner({ onCode }: Props) {
+export default function BikeScanner({ bikes, onCode, onOther }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const [state, setState] = useState<"off" | "starting" | "on">("off");
@@ -98,8 +114,8 @@ export default function BikeScanner({ onCode }: Props) {
   const [readingPhoto, setReadingPhoto] = useState(false);
 
   // The reading loop always uses the newest one without starting over
-  const latest = useRef(onCode);
-  latest.current = onCode;
+  const latest = useRef({ bikes, onCode, onOther });
+  latest.current = { bikes, onCode, onOther };
 
   const stop = useCallback(() => {
     stream.current?.getTracks().forEach((track) => track.stop());
@@ -157,6 +173,8 @@ export default function BikeScanner({ onCode }: Props) {
     const context = canvas.getContext("2d", { willReadFrequently: true });
     let ended = false;
     let before = "";
+    /** A barcode of something else that stays in view; told once */
+    let other = { text: "", since: 0, told: false };
     let timer: ReturnType<typeof setTimeout>;
 
     async function readOnce() {
@@ -176,13 +194,21 @@ export default function BikeScanner({ onCode }: Props) {
           (videoWidth - width) / 2, (videoHeight - height) / 2, width, height,
           0, 0, canvas.width, canvas.height
         );
-        const [text] = await findCodes(context.getImageData(0, 0, canvas.width, canvas.height)).catch(() => []);
+        const picture = context.getImageData(0, 0, canvas.width, canvas.height);
+        const found = await findCode(picture, latest.current.bikes).catch(() => null);
+        const text = found && !found.other ? found.text : "";
         // Code 39 has no check of its own: a code counts when two pictures agree on it
         if (text && text === before && !ended) {
           before = "";
-          await latest.current(text);
+          await latest.current.onCode(text);
         } else {
-          before = text ?? "";
+          before = text;
+        }
+        if (text) other = { text: "", since: 0, told: false };
+        else if (found && found.text !== other.text) other = { text: found.text, since: Date.now(), told: false };
+        else if (found && !other.told && Date.now() - other.since > MEANT_MS && !ended) {
+          other.told = true;
+          latest.current.onOther(found.text);
         }
       }
       if (!ended) timer = setTimeout(readOnce, READ_EVERY_MS);
@@ -199,11 +225,12 @@ export default function BikeScanner({ onCode }: Props) {
     setProblem(null);
     setReadingPhoto(true);
     try {
-      const [text] = await findCodes(file);
-      if (text) await latest.current(text);
+      const found = await findCode(file, latest.current.bikes);
+      if (found?.other) latest.current.onOther(found.text);
+      else if (found) await latest.current.onCode(found.text);
       else {
         signal("error");
-        setProblem("ไม่พบบาร์โค้ดเลขตัวถังในรูป ถ่ายป้ายให้ชัดและเต็มกรอบ แล้วลองใหม่");
+        setProblem("ไม่พบบาร์โค้ดในรูป ถ่ายป้ายให้ชัดและเต็มกรอบ แล้วลองใหม่");
       }
     } catch {
       setProblem("อ่านรูปไม่สำเร็จ ลองใหม่อีกครั้ง");
@@ -219,7 +246,7 @@ export default function BikeScanner({ onCode }: Props) {
           <video ref={video} muted playsInline autoPlay className="block h-56 w-full object-cover sm:h-64" />
           <div className="pointer-events-none absolute inset-x-6 inset-y-10 rounded-lg border-2 border-white/80" />
           <p className="absolute inset-x-0 bottom-2 text-center text-xs font-medium text-white">
-            เล็งบาร์โค้ดเลขตัวถังให้อยู่ในกรอบ (ป้ายยามาฮ่าอยู่แถบล่าง)
+            เล็งบาร์โค้ดบนป้ายรถให้อยู่ในกรอบ เลขตัวถังหรือเลขเครื่องก็ได้
           </p>
           <div className="absolute right-2 top-2 flex gap-2">
             {torch !== null && (

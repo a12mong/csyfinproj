@@ -1,12 +1,13 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import { brandOf, codeFits, frameModel, parseBikeCode } from "../../src/modules/bike-receiving/bike-code";
-import { differingCharacters, matchMisread, readAgain } from "../../src/modules/bike-receiving/misread";
+import { differingCharacters, editDistance, matchMisread, nearlySame, readAgain } from "../../src/modules/bike-receiving/misread";
 import { parseDocumentText, settleModels } from "../../src/modules/grn/document-parser";
 
 // Laid out like the label of a real motorcycle; the numbers are made up
 const FRAME = "MLETS123111234567";
 const LABEL = "26TS1230234567C";
+const bike = (chassis_number: string, engine_number: string | null = null) => ({ chassis_number, engine_number });
 
 describe("Barcodes on a motorcycle's label", () => {
   it("reads the lower barcode as the frame number", () => {
@@ -16,20 +17,50 @@ describe("Barcodes on a motorcycle's label", () => {
   });
 
   it("reads the upper barcode, and finds the same bike with it", () => {
-    const code = parseBikeCode(LABEL)!;
-    expect(code).toEqual({ kind: "label", model: "TS123", serial: "0234567" });
-    expect(codeFits(code, FRAME)).toBe(true);
-    expect(codeFits(code, "MLETS123111234568")).toBe(false);
-    expect(codeFits(code, "MLEAB456111234567")).toBe(false);
+    expect(parseBikeCode(LABEL)).toEqual({ kind: "short", prefix: "TS123", serial: "0234567" });
+    expect(codeFits(LABEL, bike(FRAME))).toBe("label");
+    expect(codeFits(LABEL, bike("MLETS123111234568"))).toBeNull();
+    expect(codeFits(LABEL, bike("MLEAB456111234567"))).toBeNull();
   });
 
-  it("refuses an upper barcode whose check character is wrong", () => {
-    expect(parseBikeCode("26TS1230234577C")).toBeNull();
-    expect(parseBikeCode("26TS1230234567A")).toBeNull();
+  it("refuses an upper barcode whose check character is wrong, also for a bike on the list", () => {
+    for (const wrong of ["26TS1230234577C", "26TS1230234567A"]) expect(parseBikeCode(wrong)).toBeNull();
+    expect(codeFits("26TS1230234577C", bike("MLETS123111234577"))).toBeNull();
+  });
+
+  it("finds a bike by its engine number, whatever the check character is", () => {
+    // The check can be any character of Code 39: a digit, a letter, a dash, even a space, which gets lost
+    for (const label of ["35E3X4E0123456B", "*35E3X4E0200001-*", "35E3X4E02000697", "35E3X4E0200003"]) {
+      const serial = label.replace("*", "").slice(7, 14);
+      expect(parseBikeCode(label)).toEqual({ kind: "short", prefix: "E3X4E", serial });
+      expect(codeFits(label, bike(FRAME, `E3X4E-${serial}`))).toBe("engine");
+      expect(codeFits(label, bike(FRAME, `E3X4E-${serial.slice(1)}`))).toBe("engine"); // papers leave out the first 0
+      expect(codeFits(label, bike(FRAME, "E3X4E-0123999"))).toBeNull();
+      expect(codeFits(label, bike(FRAME))).toBeNull();
+    }
+    // Printed as on the paper
+    for (const plain of ["E3X4E-0123456", "E3X4E0123456", "E3X4E-123456"]) {
+      expect(codeFits(plain, bike(FRAME, "E3X4E-0123456"))).toBe("engine");
+    }
+  });
+
+  it("finds a bike when the maker or distributor added characters", () => {
+    const listed = bike(FRAME, "E3X4E-0123456");
+    for (const code of [`${FRAME}7`, `26${FRAME}K`, `VIN:${FRAME}/TH`, `(21)${FRAME}`]) {
+      expect(parseBikeCode(code)).toEqual({ kind: "frame", chassis: FRAME });
+      expect(codeFits(code, listed)).toBe("frame");
+    }
+    expect(codeFits("XX26TS1230234567CYY9", listed)).toBe("label");
+    expect(codeFits("TH-35E3X4E0123456-0007", listed)).toBe("engine");
+    // Any maker's, when the list has it
+    expect(codeFits("AAZZZAB12C111000001B7", bike("ZZZAB12C111000001"))).toBe("frame");
+    expect(codeFits("TL20000001", listed)).toBeNull();
+    expect(codeFits("00900001/J20001", listed)).toBeNull();
   });
 
   it("refuses other barcodes", () => {
-    for (const other of ["8850999320014", "XYZ1", "ABCD-010C", "", "MLETS12311123456", "MLETS123I11234567"]) {
+    // The last ones as on a delivery note: product code, trip, sales order
+    for (const other of ["8850999320014", "XYZ1", "ABCD-010C", "", "ABC100010A", "TL20000001", "20000001-0002", "MLETS12311123456", "MLETS123I11234567"]) {
       expect(parseBikeCode(other)).toBeNull();
     }
   });
@@ -80,6 +111,15 @@ describe("Numbers read wrongly from a photo", () => {
       [f("234577")]: f("234567"),
       [f("234598")]: f("234568"),
     });
+  });
+});
+
+describe("Numbers that staff may mean", () => {
+  it("counts characters read wrongly, left out and added", () => {
+    expect(editDistance("E3X4E0123456", "E3X4E0123456")).toBe(0);
+    expect(editDistance("E3X4E0123456", "E3X4F01234567")).toBe(2); // a tick read as a 7
+    expect(nearlySame("E3X4E0123456", "E3X4F01234567")).toBe(true);
+    expect(nearlySame("E3X4E0123456", "E3X4E0123999")).toBe(false);
   });
 });
 

@@ -66,6 +66,10 @@ export const scanSchema = z.object({
   /** What the barcode says */
   code: z.string().trim().min(1).max(300),
   method: z.enum(["camera", "scanner", "manual"]),
+  /** After the answer `choose`: the row of the note that this bike is */
+  bike_id: z.string().max(36).optional(),
+  /** After the answer `choose`: its frame number, for a bike that is not on the list */
+  chassis_number: chassis.optional(),
 });
 
 export const receiveSchema = z.object({ received: z.boolean() });

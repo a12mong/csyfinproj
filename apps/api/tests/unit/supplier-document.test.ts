@@ -306,6 +306,11 @@ describe("Supplier document parser", () => {
       { description: "", model_version: "TS1200", model_code: "010D", color: "น้ำตาล", chassis_number: "MLETS123111234568", engine_number: "T35NE-012346" },
     ]);
     expect(parseDocumentText(bikeText).delivery_note).toBeNull();
+
+    // On a photo the company's name is often illegible, but the form is known by its job number
+    const worn = parseDocumentText("Trip No TL99120001\n(Product Code) (Frame No)\n1 99122337-0002 TS1200010C MLETS123111234567 T35NE-012345");
+    expect(worn.supplier_name).toBe(note.supplier_name);
+    expect(note.supplier_name).toBe("บริษัท ไทยยามาฮ่ามอเตอร์ จำกัด");
   });
 
   it("knows the names of colours, however badly they were read", () => {

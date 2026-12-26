@@ -1057,11 +1057,11 @@ export default function DeliveryNoteForm({ note }: Props) {
                   <Field label="รหัส (Code)">
                     {cell("model_code", { onBlur: () => completeColor(bike) })}
                   </Field>
+                  <Field label="ปี">{cell("year", { type: "number", min: 1900, max: 2100 })}</Field>
                   <Field label="รุ่น (Model)" required className="col-span-2">
                     {cell("description")}
                   </Field>
                   <Field label="สี">{cell("color")}</Field>
-                  <Field label="ปี">{cell("year", { type: "number", min: 1900, max: 2100 })}</Field>
                   <Field label="เลขตัวถัง" required className="col-span-2 lg:col-span-3">
                     {cell("chassis_number", {
                       className: "font-mono uppercase",

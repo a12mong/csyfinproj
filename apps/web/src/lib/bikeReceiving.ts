@@ -63,13 +63,27 @@ export interface BikeNoteApi {
 
 export type ScanOutcome =
   | { result: "received" | "added" | "already"; bike_id: string }
-  | { result: "need_frame" };
+  | ({ result: "choose" } & ScanQuestion);
+
+/** The label doesn't settle which bike it is: staff say so, with the same scan and `bike_id` or `chassis_number` */
+export interface ScanQuestion {
+  /** The number on the label, and whose it is */
+  field: "chassis_number" | "engine_number";
+  number: string;
+  /** Whether the bikes in `likely` have this very number */
+  exact: boolean;
+  likely: string[];
+  /** What its frame number probably is */
+  chassis_number: string | null;
+}
 
 export interface DocumentReadApi {
   added: number;
   skipped: Array<{ chassis_number: string; reason: string }>;
   problem: string | null;
   supplier_doc_number: string | null;
+  /** The supplier printed on the paper, when it could be read */
+  supplier_name: string | null;
 }
 
 export const STAGE_LABELS: Record<BikeNoteStage, string> = {
@@ -98,6 +112,9 @@ export async function uploadFile<T>(path: string, file: File): Promise<T> {
 }
 
 export const DOCUMENT_TYPES = "image/jpeg,image/png,application/pdf";
+
+/** Its frame number was read from a photo, and neither a barcode nor a person has confirmed it */
+export const frameUnsure = (bike: BikeApi) => bike.unsure.includes("chassis_number");
 
 export const messageOf = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback;
@@ -134,8 +151,8 @@ export function countColors(colors: Array<string | null>): string {
 // Keys of the Thai (Kedmanee) layout in the order of the Latin ones below. A
 // barcode scanner types like a keyboard, so on a computer set to Thai its codes
 // arrive in Thai letters.
-const LATIN_KEYS = "1234567890-qwertyuiopasdfghjklzxcvbnmQWERTYUIOPASDFGHJKLZXCVBNM";
-const THAI_KEYS = "ๅ/-ภถุึคตจขๆไำพะัีรนยฟหกดเ้่าสผปแอิืท๐\"ฎฑธํ๊ณฯญฤฆฏโฌ็๋ษศ()ฉฮฺ์?";
+const LATIN_KEYS = "1234567890-qwertyuiopasdfghjklzxcvbnmQWERTYUIOPASDFGHJKLZXCVBNM./$%+";
+const THAI_KEYS = "ๅ/-ภถุึคตจขๆไำพะัีรนยฟหกดเ้่าสผปแอิืท๐\"ฎฑธํ๊ณฯญฤฆฏโฌ็๋ษศ()ฉฮฺ์?ใฝ๓๔๙";
 
 /** What was typed, as if the keyboard had been set to English. Text without Thai letters stays as it is. */
 export function fromThaiKeys(text: string): string {

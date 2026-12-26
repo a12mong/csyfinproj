@@ -12,8 +12,8 @@ import {
   TX_OPTIONS,
 } from "../grn/delivery-notes.service.js";
 import { readDocumentFile } from "../grn/document-reader.js";
-import { brandOf, codeFits, frameModel, parseBikeCode } from "./bike-code.js";
-import { matchMisread, readAgain } from "./misread.js";
+import { brandOf, codeFits, engineParts, frameModel, modelOf, parseBikeCode, type BikeCode } from "./bike-code.js";
+import { matchMisread, nearlySame, readAgain } from "./misread.js";
 import type {
   AddBikeInput,
   ApproveInput,
@@ -32,7 +32,9 @@ import type {
  *   2. scan the barcode of every bike; each scan ticks one off the list. The
  *      scanned number is the right one: a bike that isn't on the list, usually
  *      because the photo was read wrongly, is received all the same and compared
- *      with the paper once, at the end
+ *      with the paper once, at the end. Some labels have no frame number in a
+ *      barcode, only a short number or the engine number: those find a bike on
+ *      the list, and staff choose when they fit none or more than one
  *   3. submit; a manager checks it, sets selling prices and approves, and only
  *      then do the bikes enter stock
  *
@@ -397,9 +399,9 @@ export async function addDocument(id: string, file: Express.Multer.File, userId:
           modelCode: b.model_code,
           color: b.color?.slice(0, 50) ?? null,
           onDocument: true,
-          // The frame number needs no check here: scanning the bike is the check
+          // Scanning the frame number confirms it; a label without one leaves it to staff
           unsure: b.check
-            .filter((c) => c !== "unit_cost" && c !== "chassis_number" && b[c as keyof typeof b])
+            .filter((c) => c !== "unit_cost" && b[c as keyof typeof b])
             .map((c) => FIELD_OF[c] ?? c),
         });
       }
@@ -416,7 +418,10 @@ export async function addDocument(id: string, file: Express.Multer.File, userId:
       }
     });
   }
-  return { note: await getBikeNote(id), read: { added, skipped, problem, supplier_doc_number: docNumber } };
+  return {
+    note: await getBikeNote(id),
+    read: { added, skipped, problem, supplier_doc_number: docNumber, supplier_name: doc?.supplier_name ?? null },
+  };
 }
 
 export async function addBike(id: string, input: AddBikeInput) {
@@ -471,9 +476,11 @@ async function applyUpdates(tx: Tx, note: { id: string; bikes: BikeRow[] }, upda
 
     const chassis = changes.chassis_number;
     if (chassis && chassis !== bike.chassisNumber) {
-      if (bike.receivedAt) throw httpError(409, "รถคันนี้สแกนแล้ว แก้เลขตัวถังไม่ได้ ให้ยกเลิกการรับคันนี้ก่อน");
+      if (bike.receivedAt && !unsureOf(bike).includes("chassis_number")) {
+        throw httpError(409, "เลขตัวถังของรถคันนี้ยืนยันแล้ว แก้ไม่ได้ ให้ยกเลิกการรับคันนี้ก่อน");
+      }
       const twin = note.bikes.find((b) => b.chassisNumber === chassis);
-      if (twin && !twin.onDocument && bike.onDocument) {
+      if (twin && !twin.onDocument && bike.onDocument && !bike.receivedAt) {
         // The number was read wrongly, and the bike with the right one was scanned already
         [bike] = await settlePaper(tx, [twin, bike], [{ id: twin.id, paper_id: bike.id }]);
       } else if (twin) {
@@ -518,31 +525,176 @@ export type ScanResult =
   | { result: "added"; bike_id: string }
   /** Ticked off before */
   | { result: "already"; bike_id: string }
-  /** The upper barcode of a bike that is not on the list; it has no full frame number */
-  | { result: "need_frame" };
+  /**
+   * Staff have to say which bike it is: the number on the label fits several
+   * bikes, or none and it isn't a frame number to add a bike with. They answer
+   * with the same scan and `bike_id` or `chassis_number`.
+   */
+  | {
+      result: "choose";
+      /** The number on the label, and whose it is */
+      field: "chassis_number" | "engine_number";
+      number: string;
+      /** Whether the bikes in `likely` have this very number */
+      exact: boolean;
+      /** Bikes it could be, the numbers read wrongly from the photo included */
+      likely: string[];
+      /** What the frame number probably is, going by other bikes of the model */
+      chassis_number: string | null;
+    };
+
+/** Whether a text can be told apart from any other barcode on the box */
+const UNKNOWN_BARCODE = "บาร์โค้ดนี้ไม่ใช่เลขตัวถังหรือเลขเครื่องของรถคันไหนในใบ ลองบาร์โค้ดอื่นบนป้าย หรือเลือกคันจากรายการ";
+
+const numbersOf = (bike: BikeRow) => ({ chassis_number: bike.chassisNumber, engine_number: bike.engineNumber });
+
+type ShortCode = Extract<BikeCode, { kind: "short" }>;
+const isEngine = (code: ShortCode) => code.prefix.endsWith("E");
+
+/** The frame number of a bike with this short label, if the rest is as on another one of its model. */
+const frameLike = (code: ShortCode, other: string) =>
+  other.slice(0, 3) + code.prefix + other.slice(8, 11) + code.serial.slice(-6);
+
+/** An engine number as papers print it; the label always has seven digits, papers sometimes six. */
+function engineNumber(code: ShortCode, before?: string | null): string {
+  const digits = before && /\d+$/.exec(before)?.[0].length;
+  return `${code.prefix}-${digits === 6 && code.serial.startsWith("0") ? code.serial.slice(1) : code.serial}`;
+}
+
+/** The likely frame number of a bike that is not on the list, from others of its model. */
+async function guessFrame(tx: Tx, bikes: BikeRow[], code: ShortCode): Promise<string | null> {
+  if (isEngine(code)) return null;
+  const listed = bikes.find((b) => modelOf(b.chassisNumber) === code.prefix);
+  if (listed) return frameLike(code, listed.chassisNumber);
+  const inStock = await tx.motorcycle.findMany({
+    where: { chassisNumber: { contains: code.prefix } },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    select: { chassisNumber: true },
+  });
+  const same = inStock.find((m) => modelOf(m.chassisNumber) === code.prefix);
+  return same ? frameLike(code, same.chassisNumber) : null;
+}
+
+/** The question to staff when a scan doesn't settle which bike it is. `fits`: the bikes with the number on it. */
+async function askWhich(tx: Tx, bikes: BikeRow[], code: BikeCode | null, fits: BikeRow[]): Promise<ScanResult> {
+  const asked = { result: "choose" as const, exact: fits.length > 0, likely: fits.map((b) => b.id) };
+  if (code?.kind !== "short") {
+    return { ...asked, field: "chassis_number", number: code?.chassis ?? "", chassis_number: code?.chassis ?? null };
+  }
+  const engine = isEngine(code);
+  const near = bikes.filter((b) => {
+    if (b.receivedAt) return false;
+    if (!engine) return nearlySame(modelOf(b.chassisNumber) + b.chassisNumber.slice(-6), code.prefix + code.serial.slice(-6));
+    const read = engineParts(b.engineNumber);
+    // An engine number that couldn't be read could be any
+    return !read || nearlySame(read.prefix + read.serial, code.prefix + code.serial);
+  });
+  return {
+    ...asked,
+    field: engine ? "engine_number" : "chassis_number",
+    number: engine ? engineNumber(code) : `${code.prefix}…${code.serial.slice(-6)}`,
+    likely: fits.length > 0 ? asked.likely : near.map((b) => b.id),
+    chassis_number: await guessFrame(tx, bikes, code),
+  };
+}
+
+/**
+ * What a scanned label says about the bike it is on. The label is right, so its
+ * number replaces one that was read from the photo, and is no longer unsure.
+ */
+async function learnFrom(tx: Tx, bikes: BikeRow[], bike: BikeRow, code: BikeCode | null, by: ReturnType<typeof codeFits>) {
+  const sure = new Set<string>();
+  const data: { chassisNumber?: string; engineNumber?: string } = {};
+  const short = code?.kind === "short" ? code : null;
+  const kind = by ?? (code?.kind === "frame" ? "frame" : short && isEngine(short) ? "engine" : "label");
+  if (kind === "frame") {
+    if (code?.kind === "frame") data.chassisNumber = code.chassis;
+    sure.add("chassis_number");
+  } else if (kind === "engine") {
+    if (short && !by) data.engineNumber = engineNumber(short, bike.engineNumber);
+    sure.add("engine_number");
+  } else {
+    if (short && !by) data.chassisNumber = frameLike(short, bike.chassisNumber);
+    // The other characters are the same on every bike of a model: right when another bike has them too
+    const start = (data.chassisNumber ?? bike.chassisNumber).slice(0, 11);
+    const known =
+      bikes.some((b) => b.id !== bike.id && b.chassisNumber.startsWith(start) && !unsureOf(b).includes("chassis_number")) ||
+      (await tx.motorcycle.count({ where: { chassisNumber: { startsWith: start } } })) > 0;
+    if (known) sure.add("chassis_number");
+  }
+  return { ...data, unsure: unsureOf(bike).filter((f) => !sure.has(f)) };
+}
 
 export async function scanBike(id: string, input: ScanInput, userId: string) {
   const code = parseBikeCode(input.code);
-  if (!code) throw httpError(422, "บาร์โค้ดนี้ไม่ใช่เลขตัวถังรถ ให้สแกนบาร์โค้ดเลขตัวถัง 17 หลัก (ป้ายยามาฮ่าอยู่แถบล่าง)");
+  const typed = input.chassis_number;
+  if (typed && code?.kind === "short" && !isEngine(code) && !codeFits(input.code, { chassis_number: typed, engine_number: null })) {
+    throw httpError(422, `เลขตัวถังนี้ไม่ตรงกับบาร์โค้ด ต้องลงท้ายด้วย ${code.serial.slice(-6)}`);
+  }
 
   const outcome = await changeNote(id, ["receiving"], async (tx, note): Promise<ScanResult> => {
     const receive = { receivedAt: new Date(), receivedByUserId: userId, scanMethod: input.method };
-    // Two bikes can share the short code on the upper barcode only if their last six digits do
-    const fits = note.bikes.filter((b) => codeFits(code, b.chassisNumber));
-    const open = fits.find((b) => !b.receivedAt);
-    if (open) {
-      await tx.deliveryNoteBike.update({ where: { id: open.id }, data: receive });
-      return { result: "received", bike_id: open.id };
-    }
-    if (fits[0]) return { result: "already", bike_id: fits[0].id };
-    if (code.kind === "label") return { result: "need_frame" };
+    const tick = async (bike: BikeRow): Promise<ScanResult> => {
+      const { unsure, ...learned } = await learnFrom(tx, note.bikes, bike, code, codeFits(input.code, numbersOf(bike)));
+      const chassis = learned.chassisNumber;
+      if (chassis && chassis !== bike.chassisNumber) {
+        if (note.bikes.some((b) => b.chassisNumber === chassis)) throw httpError(409, `เลขตัวถัง ${chassis} อยู่ในรายการแล้ว`);
+        const reason = await whereIs(tx, chassis, id);
+        if (reason) throw httpError(409, `${reason} (${chassis})`);
+      }
+      await tx.deliveryNoteBike.update({
+        where: { id: bike.id },
+        data: {
+          ...learned,
+          ...(!bike.receivedAt && receive),
+          // Someone at the bike read out its frame number
+          unsure: unsure.filter((f) => !(typed && f === "chassis_number")),
+        },
+      });
+      return { result: "received", bike_id: bike.id };
+    };
 
-    const { chassis } = code;
+    if (input.bike_id) {
+      const chosen = note.bikes.find((b) => b.id === input.bike_id);
+      if (!chosen) throw httpError(404, "ไม่พบรถคันนี้ในใบรับ");
+      return tick(chosen);
+    }
+
+    if (!typed) {
+      const fits = note.bikes.filter((b) => codeFits(input.code, numbersOf(b)));
+      const open = fits.filter((b) => !b.receivedAt);
+      if (fits.length > 1 && open.length > 0) return askWhich(tx, note.bikes, code, open);
+      if (open[0]) return tick(open[0]);
+      if (fits[0]) {
+        // The other barcode of a bike that was received can still confirm its numbers
+        if (fits.length === 1) await tick(fits[0]);
+        return { result: "already", bike_id: fits[0].id };
+      }
+      if (code?.kind === "frame") {
+        // A bike received by its engine number, whose frame number was read wrongly from the photo?
+        const same = note.bikes.filter(
+          (b) => b.receivedAt && unsureOf(b).includes("chassis_number") && nearlySame(b.chassisNumber, code.chassis)
+        );
+        if (same.length > 0) return { ...(await askWhich(tx, note.bikes, code, same)), exact: false } as ScanResult;
+      }
+    }
+
+    if (!code) throw httpError(422, UNKNOWN_BARCODE);
+    const chassis = typed ?? (code.kind === "frame" ? code.chassis : null);
+    if (!chassis) return askWhich(tx, note.bikes, code, []);
+
+    const listed = note.bikes.find((b) => b.chassisNumber === chassis);
+    if (listed?.receivedAt) return { result: "already", bike_id: listed.id };
+    if (listed) return tick(listed);
     const reason = await whereIs(tx, chassis, id);
     if (reason) throw httpError(409, `${reason} (${chassis})`);
 
     const bikeId = randomUUID();
-    await addRows(tx, note, [{ ...receive, id: bikeId, chassisNumber: chassis, onDocument: false, unsure: [] }]);
+    const engine = code.kind === "short" && isEngine(code) ? engineNumber(code) : null;
+    await addRows(tx, note, [
+      { ...receive, id: bikeId, chassisNumber: chassis, engineNumber: engine, onDocument: false, unsure: [] },
+    ]);
     return { result: "added", bike_id: bikeId };
   });
   return { scan: outcome, note: await getBikeNote(id) };
@@ -564,7 +716,13 @@ export async function setReceived(id: string, bikeId: string, received: boolean,
     await tx.deliveryNoteBike.update({
       where: { id: bikeId },
       data: received
-        ? { receivedAt: new Date(), receivedByUserId: userId, scanMethod: "manual" }
+        ? {
+            receivedAt: new Date(),
+            receivedByUserId: userId,
+            scanMethod: "manual",
+            // They were asked to compare the frame number with the bike
+            unsure: unsureOf(bike).filter((f) => f !== "chassis_number"),
+          }
         : { receivedAt: null, receivedByUserId: null, scanMethod: null },
     });
   });
@@ -674,6 +832,10 @@ export async function approveNote(id: string, input: ApproveInput, userId: strin
         orderBy: { sortOrder: "asc" },
       });
 
+      const unread = bikes.filter((b) => unsureOf(b).includes("chassis_number"));
+      if (unread.length > 0) {
+        throw httpError(409, `เลขตัวถังของรถ ${unread.length} คันอ่านจากรูป ยังไม่มีใครเทียบกับป้ายหรือใบส่งของ`);
+      }
       const nameless = bikes.filter((b) => !b.model);
       if (nameless.length > 0) throw httpError(409, `ยังไม่ได้ใส่รุ่นของรถ ${nameless.length} คัน`);
       const unpriced = bikes.filter((b) => !b.sellingPrice);
