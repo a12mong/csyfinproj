@@ -4,24 +4,6 @@ import { createContext, useContext, useState, useEffect, ReactNode } from "react
 import type { User } from "@csyfinproj/shared";
 import { getUser, setUser, removeUser } from "@/lib/auth";
 import { apiFetch } from "@/lib/api";
-import { setFormatConfig } from "@/lib/format";
-
-// Load display-format settings (พ.ศ./ค.ศ., ทศนิยม) once per session
-function loadFormatSettings() {
-  apiFetch<{ data: Array<{ key: string; value: string }> }>("/settings")
-    .then((res) => {
-      const get = (k: string) => res.data.find((s) => s.key === k)?.value;
-      const dateFormat = get("date_format");
-      const decimals = parseInt(get("decimal_places") ?? "");
-      setFormatConfig({
-        ...(dateFormat === "gregorian" || dateFormat === "buddhist"
-          ? { dateFormat }
-          : {}),
-        ...(Number.isFinite(decimals) ? { decimalPlaces: decimals } : {}),
-      });
-    })
-    .catch(() => {});
-}
 
 // ─── Permission types ──────────────────────────────────────────────────────────
 
@@ -132,7 +114,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const user = getUser();
     if (user) {
-      loadFormatSettings();
       loadPermissions().then((result) => {
         if (result !== null) {
           const { role, permissions, actions } = result;
@@ -151,7 +132,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   function login(user: User) {
     clearPageCaches();
     setUser(user);
-    loadFormatSettings();
     // Keep isLoading true while fetching permissions to avoid permission flash
     setState({ user, isLoading: true, permissions: null, actions: null });
     loadPermissions().then((result) => {

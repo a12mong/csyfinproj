@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import DateInput from "@/components/DateInput";
 import { CASH, MoneyChannel, slipMissing, slipOf, type Channel, type MoneyHow } from "@/components/MoneyChannel";
 import { formatPrice, toNum, todayLocalISO } from "@/lib/format";
 
@@ -96,7 +97,7 @@ export function MoneyForm({
         </label>
         <label>
           <span className={LABEL}>วันที่</span>
-          <input type="date" max={todayLocalISO()} value={date} onChange={(e) => setDate(e.target.value)} className={INPUT} />
+          <DateInput required max={todayLocalISO()} value={date} onChange={setDate} className={INPUT} />
         </label>
       </div>
       {channelLabel && <MoneyChannel label={channelLabel} value={how} onChange={setHow} />}

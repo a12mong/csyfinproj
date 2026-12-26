@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ContractLateFees } from "@csyfinproj/shared";
+import DateInput from "@/components/DateInput";
 import { API_BASE_URL, apiErrorFrom } from "@/lib/api";
 import { formatPrice, round2, sumMoney, toNum, todayLocalISO } from "@/lib/format";
 import { receiptFor } from "@/lib/receive";
@@ -297,13 +298,13 @@ export function ReceiveForm({
         <Label required htmlFor="payment-date">
           วันที่ชำระ
         </Label>
-        <input
+        <DateInput
           id="payment-date"
-          type="date"
+          required
           min={daysAgo(365)}
           max={todayLocalISO()}
           value={paymentDate}
-          onChange={(e) => setPaymentDate(e.target.value)}
+          onChange={setPaymentDate}
           className={inputClass}
         />
       </div>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { SavedLateFeeTerms } from "@csyfinproj/shared";
 import DashboardLayout from "@/components/DashboardLayout";
+import DateInput from "@/components/DateInput";
 import LateFeeFields, { fromLateFeeForm, lateFeeError, toLateFeeForm } from "@/components/LateFeeFields";
 import PermissionGuard from "@/components/PermissionGuard";
 import { useAuth } from "@/contexts/AuthContext";
@@ -121,11 +122,12 @@ export default function LateFeeSettingsPage() {
                     <label htmlFor="late-fee-from" className="block text-sm text-gray-700 mb-1">
                       คิดกับงวดที่ครบกำหนดตั้งแต่
                     </label>
-                    <input
+                    <DateInput
                       id="late-fee-from"
-                      type="date"
+                      required
+                      compact
                       value={from}
-                      onChange={(e) => setFrom(e.target.value)}
+                      onChange={setFrom}
                       className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
                     />
                   </div>

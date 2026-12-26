@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import type { ContractDetail, ScheduleEditPreview } from "@csyfinproj/shared";
+import DateInput from "@/components/DateInput";
 import { apiFetch } from "@/lib/api";
 import { usePreview } from "@/lib/usePreview";
 import { formatDate, formatPrice, interestRateLabel } from "@/lib/format";
@@ -105,13 +106,13 @@ export default function EditScheduleForm({
           <label htmlFor="edit-first-due" className="block text-sm font-medium text-gray-700 mb-1">
             วันครบกำหนดงวดแรก
           </label>
-          <input
+          <DateInput
             id="edit-first-due"
-            type="date"
+            required
             min={limits?.minFirstDueDate.slice(0, 10)}
             max={limits?.maxFirstDueDate.slice(0, 10)}
             value={firstDue}
-            onChange={(e) => setFirstDue(e.target.value)}
+            onChange={setFirstDue}
             className={INPUT}
           />
         </div>

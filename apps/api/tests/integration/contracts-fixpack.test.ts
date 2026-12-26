@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Customer } from "@prisma/client";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
-import { generateToken, makeRequest, parallel, postPayment, todayIso } from "../helpers";
+import { asRead, generateToken, makeRequest, parallel, postPayment, todayIso } from "../helpers";
 import { DEFAULT_SHOP } from "../../src/lib/shop";
 
 const API = "/api/v1/contracts";
@@ -353,6 +353,7 @@ describe("printed contracts", () => {
       expect(text).toContain("15,000.00 บาท");
       expect(text).toContain("103,500.00 บาท");
       expect(text).toContain("130,920.00 บาท");
+      expect(text).toContain(asRead(todayIso()));
       expect(text).toContain("data-print");
       expect(text).toContain('src="/api/v1/static/print.js"');
       expect(text).not.toContain("onclick");

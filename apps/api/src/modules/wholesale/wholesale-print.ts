@@ -1,5 +1,5 @@
 import { bahtText } from "../../lib/baht-text.js";
-import { formatThaiDate } from "../../lib/dates.js";
+import type { DateWriter } from "../../lib/dates.js";
 import { baht, printPage, type Cell, type Column, type PaperParts } from "../../lib/print-page.js";
 import type { Shop } from "../../lib/shop.js";
 import { satang } from "../finance/money.js";
@@ -25,7 +25,7 @@ export const bikeRows = (sales: Array<Pick<FullBill["sales"][number], "motorcycl
   ]);
 
 /** Delivery note and bill in one: what was handed over, what it costs and when it is due. */
-export function printBill(bill: FullBill, shop: Shop, copies: PaperParts["copies"] = "together"): string {
+export function printBill(bill: FullBill, shop: Shop, dates: DateWriter, copies: PaperParts["copies"] = "together"): string {
   const cancelled = bill.status === "cancelled";
   // A bill cancelled as a whole still shows what was on it
   const sales = cancelled ? bill.sales : bill.sales.filter((s) => s.status !== "cancelled");
@@ -35,12 +35,12 @@ export function printBill(bill: FullBill, shop: Shop, copies: PaperParts["copies
 
   return printPage(shop, {
     title: "ใบส่งของ / บิลขายส่ง",
-    facts: [`เลขที่ ${bill.billNumber}`, `วันที่ ${formatThaiDate(bill.billDate)}`],
+    facts: [`เลขที่ ${bill.billNumber}`, `วันที่ ${dates.date(bill.billDate)}`],
     party: {
       role: "ผู้ซื้อ",
       name: customer.name,
       address: customer.address ?? "",
-      facts: [`โทร. ${customer.phone}`, `เครดิต ${bill.creditDays} วัน`, `ครบกำหนด ${formatThaiDate(bill.dueDate)}`],
+      facts: [`โทร. ${customer.phone}`, `เครดิต ${bill.creditDays} วัน`, `ครบกำหนด ${dates.date(bill.dueDate)}`],
     },
     columns: BIKE_COLUMNS,
     rows: bikeRows(sales),

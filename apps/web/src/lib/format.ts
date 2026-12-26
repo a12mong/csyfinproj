@@ -1,25 +1,7 @@
-// Central Thai formatting for the whole app.
-// Config is loaded from system settings (ตั้งค่า → ระบบ) after login.
-
-interface FormatConfig {
-  dateFormat: "buddhist" | "gregorian";
-  decimalPlaces: number;
-}
-
-let config: FormatConfig = { dateFormat: "buddhist", decimalPlaces: 2 };
-
-export function setFormatConfig(partial: Partial<FormatConfig>) {
-  config = { ...config, ...partial };
-}
-
-export function getFormatConfig(): FormatConfig {
-  return config;
-}
-
-function locale(): string {
-  // th-TH defaults to the Buddhist calendar; force Gregorian when configured
-  return config.dateFormat === "gregorian" ? "th-TH-u-ca-gregory" : "th-TH";
-}
+// Central formatting for the whole app. Every date people see is day/month/year with
+// the CE year (ค.ศ.), like 26/12/2026; the API does the same in lib/dates.ts. Dates
+// people type go through components/DateInput, never through a native date input,
+// which follows the device: an iPhone in Thai shows the Buddhist year.
 
 /** ฿1,234 or ฿1,234.50 — satang always show when there are any, whatever the system setting */
 export function formatPrice(n: number | string | null | undefined): string {
@@ -36,46 +18,48 @@ export function formatPrice(n: number | string | null | undefined): string {
 /** The shop's time zone: a device set to another one must still show Thai days and times. */
 const TIME_ZONE = "Asia/Bangkok";
 
-/** 20 ก.ค. 2569 (แบบย่อ) */
+/** 20/07/2026: the day in Thailand */
 export function formatDate(d: string | Date | null | undefined): string {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString(locale(), {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: TIME_ZONE,
-  });
+  return todayLocalISO(new Date(d)).split("-").reverse().join("/");
 }
 
-/** 20 กรกฎาคม 2569 (แบบเต็ม — ใช้ในเอกสาร) */
-export function formatDateFull(d: string | Date | null | undefined): string {
+/** 20/07/2026 14:30 */
+export function formatDateTime(d: string | Date | null | undefined, options?: { seconds: boolean }): string {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString(locale(), {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: TIME_ZONE,
-  });
+  return `${formatDate(d)} ${formatTime(d, options)}`;
 }
 
-/** 20 ก.ค. 2569 14:30 */
-export function formatDateTime(d: string | Date | null | undefined): string {
-  if (!d) return "—";
-  return new Date(d).toLocaleString(locale(), {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: TIME_ZONE,
-  });
-}
-
-/** 14:30 */
-export function formatTime(d: string | Date): string {
+/** 14:30, or 14:30:05 */
+export function formatTime(d: string | Date, { seconds } = { seconds: false }): string {
   return new Date(d).toLocaleTimeString("th-TH", {
     hour: "2-digit",
     minute: "2-digit",
+    ...(seconds && { second: "2-digit" }),
     hourCycle: "h23",
     timeZone: TIME_ZONE,
   });
+}
+
+export const MONTHS = [
+  "มกราคม",
+  "กุมภาพันธ์",
+  "มีนาคม",
+  "เมษายน",
+  "พฤษภาคม",
+  "มิถุนายน",
+  "กรกฎาคม",
+  "สิงหาคม",
+  "กันยายน",
+  "ตุลาคม",
+  "พฤศจิกายน",
+  "ธันวาคม",
+] as const;
+
+/** กรกฎาคม 2026, from a month (YYYY-MM): it has no day to write, so it goes by its name */
+export function formatMonth(month: string): string {
+  const [year, number] = month.split("-");
+  return `${MONTHS[Number(number) - 1]} ${year}`;
 }
 
 /** Calendar day of a date-only API value (or of a Date), YYYY-MM-DD */
