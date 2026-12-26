@@ -181,6 +181,7 @@ export async function createSale(
         financeCompanyName: input.finance_company_name ?? null,
         financeReferenceNumber: input.finance_reference_number ?? null,
         commissionAmount: input.commission_amount ?? null,
+        commissionAwaited: input.payment_method === "finance_company" && input.commission_awaited,
         financialInstitutionId: input.financial_institution_id ?? null,
         soldByUserId: userId,
         notes: input.notes,
@@ -619,7 +620,8 @@ export async function updateSale(id: string, input: UpdateSaleInput, user: { id:
       data: {
         notes,
         ...(nextStatus && { status: nextStatus }),
-        ...(nextStatus === "cancelled" && { cancelledAt: new Date() }),
+        // Nothing more comes for a sale that is off
+        ...(nextStatus === "cancelled" && { cancelledAt: new Date(), commissionAwaited: false }),
       },
       include: {
         ...SALE_PARTIES,

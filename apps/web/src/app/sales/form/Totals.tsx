@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { formatPrice } from "@/lib/format";
 
-/** One line of a sum; what comes off is shown in green with a minus */
-export function Line({ label, amount, minus = false }: { label: ReactNode; amount: number; minus?: boolean }) {
+/** One line of a sum; what comes off is shown in green with a minus. Words stand where there is no amount yet */
+export function Line({ label, amount, minus = false }: { label: ReactNode; amount: number | string; minus?: boolean }) {
   return (
     <div className="flex justify-between gap-4 py-1 text-sm text-gray-600">
       <span className="min-w-0">{label}</span>
       <span className={`shrink-0 font-medium tabular-nums ${minus ? "text-green-700" : "text-gray-900"}`}>
         {minus && "- "}
-        {formatPrice(amount)}
+        {typeof amount === "string" ? amount : formatPrice(amount)}
       </span>
     </div>
   );

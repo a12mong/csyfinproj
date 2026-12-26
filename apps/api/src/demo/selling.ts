@@ -1,6 +1,6 @@
 import type { Json } from "./api.js";
 import { SERVICES } from "./catalog.js";
-import { addDays, isSaturday } from "./clock.js";
+import { addDays, addMonths, isSaturday } from "./clock.js";
 import { planHeldFee } from "./deposits.js";
 import { loadContract, planVisits } from "./installments.js";
 import { idCard } from "./images.js";
@@ -26,6 +26,13 @@ export async function newCustomer(shop: Shop, who = shop.counter("customers.edit
 }
 
 export type Kind = "cash" | "installment" | "finance_company";
+/** What the finance company says of its commission when the bike is sold */
+type Terms = "awaited" | "known" | "none";
+const TERMS: Array<{ terms: Terms; weight: number }> = [
+  { terms: "awaited", weight: 65 },
+  { terms: "known", weight: 25 },
+  { terms: "none", weight: 10 },
+];
 
 export interface Deal {
   kind: Kind;
@@ -38,6 +45,8 @@ export interface Deal {
   /** Comes back in the afternoon to call it off */
   regrets?: boolean;
   habit?: Habit;
+  /** Through a finance company; left out = any of them */
+  terms?: Terms;
 }
 
 const finance = new Map<string, string>();
@@ -98,7 +107,8 @@ export async function sell(shop: Shop, deal: Deal): Promise<void> {
   const now = round2(down - (deal.depositTotal ?? 0) + separately + (transferFee ?? 0));
   const byTransfer = now > 0 && random.chance(kind === "cash" ? 0.62 : 0.4);
   const company = random.pick(FINANCE_COMPANIES);
-  const commission = random.baht(1500, 3500, 100);
+  const terms = kind === "finance_company" ? (deal.terms ?? random.weighted(TERMS, (t) => t.weight).terms) : "none";
+  const commission = terms === "known" ? commissionFor(shop) : 0;
 
   const sale = await api.post(
     who,
@@ -114,7 +124,8 @@ export async function sell(shop: Shop, deal: Deal): Promise<void> {
       ...(kind === "finance_company" && {
         finance_company_name: company.name,
         finance_reference_number: `${company.letters}${random.int(100_000, 999_999)}`,
-        commission_amount: commission,
+        ...(commission > 0 && { commission_amount: commission }),
+        commission_awaited: terms === "awaited",
       }),
       addons: addons.map(({ id, billing_option }) => ({ id, billing_option })),
       payment_channel: byTransfer ? "bank_transfer" : "cash",
@@ -148,6 +159,9 @@ export async function sell(shop: Shop, deal: Deal): Promise<void> {
 
 // ─── Money from the finance company ───────────────────────────────────────────
 
+const commissionFor = (shop: Shop): number => shop.random.baht(1500, 3500, 100);
+
+/** The price, and a commission that was agreed on when the bike was sold. The others come in planCommissions. */
 function planFinanceMoney(shop: Shop, saleId: string, payout: number, commission: number): void {
   const { random } = shop;
   // The company keeps back 3 % tax on the commission
@@ -159,12 +173,50 @@ function planFinanceMoney(shop: Shop, saleId: string, payout: number, commission
   };
   const both = { commission: round2(commission - tax), withheld_tax: tax };
   const day = addDays(shop.today, random.int(3, 9));
+  if (commission === 0) {
+    shop.plan(day, shop.hour(10, 15), () => receive({ payout }));
+    return;
+  }
   if (random.chance(0.6)) {
     shop.plan(day, shop.hour(10, 15), () => receive({ payout, ...both }));
     return;
   }
   shop.plan(day, shop.hour(10, 15), () => receive({ payout }));
   shop.plan(addDays(day, random.int(5, 14)), shop.hour(10, 15), () => receive(both));
+}
+
+/** Twice a month each company pays the commissions of all bikes it has settled, in one transfer. */
+function planCommissions(shop: Shop): void {
+  const { start, end } = shop.span;
+  for (let month = start; month <= end; month = addMonths(month, 1)) {
+    for (const day of [addDays(month, 7), addDays(month, 21)]) {
+      for (const [i, company] of FINANCE_COMPANIES.entries()) {
+        shop.plan(day, 13 * 60 + i * 20, () => receiveCommissions(shop, company.name));
+      }
+    }
+  }
+}
+
+async function receiveCommissions(shop: Shop, company: string): Promise<void> {
+  const { api } = shop;
+  const who = shop.counter("sales.edit");
+  const waiting = (await api.get(who, "/sales/commissions-waiting")).data as Json[];
+  const sales = ((waiting.find((g) => g.company.name === company)?.sales ?? []) as Json[])
+    // Now and then the company leaves one out, and it waits for the next transfer
+    .filter((s) => s.commission === null && s.payoutWaiting === 0 && s.daysWaiting >= 5 && shop.random.chance(0.75))
+    .map((s) => ({ id: s.id as string, commission: commissionFor(shop) }));
+  if (sales.length === 0) return;
+  const total = sales.reduce((sum, s) => sum + s.commission, 0);
+  // 3 % of what is left without VAT
+  const tax = round2((total / 1.07) * 0.03);
+  const received = round2(total - tax);
+  const transfer = await api.post(
+    who,
+    "/sales/commission-transfers",
+    { received_on: shop.today, received_total: received, withheld_tax: tax, sales },
+    await shop.slipOf(received)
+  );
+  await api.post(who, "/receipts", { batch_id: transfer.batch_id });
 }
 
 // ─── Contract with the shop itself ────────────────────────────────────────────
@@ -237,8 +289,9 @@ export function planSales(shop: Shop): void {
       }
     }
   }
+  planCommissions(shop);
   // Demo day: something of each kind has just come in
   shop.plan(span.end, 10 * 60, () => sell(shop, { kind: "cash" }));
-  shop.plan(span.end, 12 * 60, () => sell(shop, { kind: "finance_company" }));
+  shop.plan(span.end, 12 * 60, () => sell(shop, { kind: "finance_company", terms: "awaited" }));
   shop.plan(span.end, 14 * 60, () => sell(shop, { kind: "installment", habit: "good" }));
 }

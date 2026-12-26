@@ -1,6 +1,8 @@
 import type { Addon, Motorcycle } from "@csyfinproj/shared";
 import { formatPrice, toNum } from "@/lib/format";
+import { CommissionField } from "@/components/CommissionField";
 import { MoneyChannel, type MoneyHow } from "@/components/MoneyChannel";
+import type { CommissionState } from "@/lib/commission";
 import type { BillingOption, ChosenAddon, Prices, SaleKind, saleFigures } from "./figures";
 import { Field, INPUT } from "./pickers";
 import { Box, Line, Sum } from "./Totals";
@@ -8,6 +10,7 @@ import { Box, Line, Sum } from "./Totals";
 export interface Finance {
   company: string;
   reference: string;
+  commission: CommissionState;
 }
 
 const BILLING: Record<BillingOption, string> = {
@@ -73,7 +76,6 @@ export function SingleSale({
         {money("discount", "ส่วนลด", "0", toNum(prices.discount) > 0 && net <= 0 ? "ส่วนลดต้องน้อยกว่าราคา" : null)}
         {kind !== "cash" &&
           money("down", "เงินดาวน์", "ไม่มีใส่ 0", toNum(prices.down) > net && net > 0 ? "ดาวน์เกินราคาหลังหักส่วนลด" : null)}
-        {kind === "finance_company" && money("commission", "ค่าคอม (ใส่ทีหลังได้)", "ไม่บังคับ")}
       </div>
 
       {kind === "finance_company" && (
@@ -104,6 +106,14 @@ export function SingleSale({
               className={INPUT}
             />
           </Field>
+          <div className="col-span-2">
+            <CommissionField
+              state={finance.commission}
+              amount={prices.commission}
+              onState={(commission) => onFinance({ ...finance, commission })}
+              onAmount={(commission) => onPrices({ ...prices, commission })}
+            />
+          </div>
         </div>
       )}
 
@@ -209,8 +219,10 @@ export function SingleTotals({
           <Line label={kind === "installment" ? "ยอดผ่อนกับร้าน (ก่อนดอกเบี้ย)" : "ไฟแนนซ์โอนค่ารถ"} amount={f.financeAmount} />
           {kind === "finance_company" && (
             <>
-              <Line label="ไฟแนนซ์โอนค่าคอม" amount={f.commission} />
-              <Sum label="รายได้จากคันนี้" amount={f.income} strong={false} />
+              {(f.commission > 0 || f.commissionAwaited) && (
+                <Line label="ไฟแนนซ์โอนค่าคอม" amount={f.commissionAwaited ? "รอทราบยอด" : f.commission} />
+              )}
+              <Sum label={f.commissionAwaited ? "รายได้จากคันนี้ ยังไม่รวมค่าคอม" : "รายได้จากคันนี้"} amount={f.income} strong={false} />
             </>
           )}
         </Box>

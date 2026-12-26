@@ -36,6 +36,8 @@ export const createSaleSchema = z
       )
       .optional(),
     commission_amount: money("ค่าคอมมิชชัน").optional(),
+    /** The finance company will pay a commission, but nobody knows yet how much */
+    commission_awaited: z.boolean().default(false),
     notes: z.string().optional(),
     /** How the customer pays today's money; a transfer needs its slip */
     payment_channel: counterChannel.default("cash"),
@@ -59,6 +61,13 @@ export const createSaleSchema = z
         code: z.ZodIssueCode.custom,
         message: "กรุณาระบุชื่อบริษัทไฟแนนซ์",
         path: ["finance_company_name"],
+      });
+    }
+    if (data.commission_awaited && data.commission_amount) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "ใส่ยอดค่าคอมแล้ว จึงไม่ใช่รอทราบยอด",
+        path: ["commission_awaited"],
       });
     }
     if (data.payment_method !== "cash" && data.down_payment === undefined) {
@@ -106,7 +115,36 @@ export const financeMoneySchema = z
     path: ["withheld_tax"],
   });
 
+/** What is known of a commission that has not come in */
+export const commissionStateSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("awaited") }),
+  z.object({ state: z.literal("known"), amount: positiveBaht }),
+  z.object({ state: z.literal("none") }),
+]);
+
+/** One transfer with the commissions of several sales */
+export const commissionTransferSchema = z
+  .object({
+    received_on: businessDate({ maxFutureDays: 0, maxPastDays: 365 }),
+    /** What reached the account */
+    received_total: positiveBaht,
+    /** Kept back by the finance company from all of them together */
+    withheld_tax: bahtAmount.default(0),
+    /** `commission` includes VAT and the tax withheld */
+    sales: z
+      .array(z.object({ id: z.string().uuid(), commission: positiveBaht }))
+      .min(1, "กรุณาใส่ค่าคอมอย่างน้อย 1 คัน")
+      .max(100, "บันทึกได้ครั้งละไม่เกิน 100 คัน"),
+  })
+  .refine((d) => new Set(d.sales.map((s) => s.id)).size === d.sales.length, { message: "มีรถคันเดียวกันซ้ำ", path: ["sales"] })
+  .refine((d) => d.withheld_tax < d.received_total, {
+    message: "ภาษีหัก ณ ที่จ่ายต้องน้อยกว่ายอดที่เข้าบัญชี",
+    path: ["withheld_tax"],
+  });
+
 export type CreateSaleInput = z.infer<typeof createSaleSchema> & { slip_image?: string };
 export type FinanceMoneyInput = z.infer<typeof financeMoneySchema> & { slip_image?: string };
+export type CommissionStateInput = z.infer<typeof commissionStateSchema>;
+export type CommissionTransferInput = z.infer<typeof commissionTransferSchema> & { slip_image?: string };
 export type UpdateSaleInput = z.infer<typeof updateSaleSchema>;
 export type ListSalesInput = z.infer<typeof listSalesSchema>;

@@ -231,6 +231,8 @@ export interface ReceiptLine {
   amount: number;
 }
 
+const WITHHELD_TAX = "หัก ภาษี ณ ที่จ่าย";
+
 function lineOf(payment: ReceiptPayment): Omit<ReceiptLine, "amount"> {
   const { sale, deposit, wholesaleBill: bill, installment } = payment;
   const purpose: PaymentPurpose = effectivePurpose(payment, sale);
@@ -298,7 +300,10 @@ export function linesOf(receipt: Pick<FullReceipt, "items">): ReceiptLine[] {
     line.amount = (satang(line.amount) + settledBy({ amount, withheldTax: payment.withheldTax })) / 100;
     lines.set(key, line);
     if (satang(payment.withheldTax) > 0) {
-      taken.push({ text: "หัก ภาษี ณ ที่จ่าย", details: [], amount: -Number(payment.withheldTax) });
+      // One line for the whole transfer, however many commissions are in it
+      let tax = taken.find((line) => line.text === WITHHELD_TAX);
+      if (!tax) taken.push((tax = { text: WITHHELD_TAX, details: [], amount: 0 }));
+      tax.amount = (satang(tax.amount) - satang(payment.withheldTax)) / 100;
     }
     if (payment.paymentChannel === "deposit") {
       const receipts = payment.deposit?.payments.flatMap((p) => p.receiptItems.map((i) => i.receipt.receiptNumber)) ?? [];

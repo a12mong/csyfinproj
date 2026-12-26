@@ -74,6 +74,8 @@ export interface Sale {
   financeReferenceNumber?: string;
   financialInstitutionId?: string | null;
   commissionAmount?: number | null;
+  /** The finance company will pay a commission, and nobody knows yet how much */
+  commissionAwaited?: boolean;
   /** Wholesale: the bill that several motorcycles can share */
   wholesaleBill?: { id: string; billNumber: string; dueDate: string; status: "open" | "paid" | "cancelled" } | null;
   status: "active" | "completed" | "defaulted" | "cancelled";

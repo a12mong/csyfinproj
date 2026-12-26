@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Customer, Motorcycle, PaginatedResponse, Sale } from "@csyfinproj/shared";
 import { Pills } from "@/components/Tabs";
 import { formatDate, formatPrice, saleStatusLabel, TH, toNum } from "@/lib/format";
+import { CommissionList, useCommissions } from "./CommissionList";
 import { Badge, cell, ListError, Pager, ROW, SearchInput, Table, usePagedList, useSearchText, type Column } from "./list";
 
 type SaleRow = Sale & {
@@ -22,6 +23,8 @@ export const SALE_TONES: Record<string, "blue" | "green" | "red" | "gray"> = {
 
 const STATUSES = ["active", "completed", "defaulted", "cancelled"];
 const WAITING = "waiting_finance";
+/** Not a filter of the table: a list of its own, by finance company */
+export const COMMISSIONS = "commissions";
 
 const COLUMNS: Column[] = [
   { label: "วันที่ขาย", wide: true },
@@ -35,11 +38,13 @@ const COLUMNS: Column[] = [
 ];
 
 /** Sales of one motorcycle each, of every kind or of one. */
-export function SalesTable({ method, version }: { method: string; version: number }) {
-  const [status, setStatus] = useState("");
+export function SalesTable({ method, version, initialStatus = "" }: { method: string; version: number; initialStatus?: string }) {
+  const [status, setStatus] = useState(initialStatus);
+  const commissions = useCommissions(method === "finance_company", version);
+  const showsCommissions = status === COMMISSIONS;
   const { typed, setTyped, q } = useSearchText();
   const query = new URLSearchParams({
-    ...(status === WAITING ? { [WAITING]: "true" } : status && { status }),
+    ...(status === WAITING ? { [WAITING]: "true" } : status && !showsCommissions && { status }),
     ...(method && { payment_method: method }),
     ...(q && { q }),
   }).toString();
@@ -54,17 +59,25 @@ export function SalesTable({ method, version }: { method: string; version: numbe
           <Pills
             tabs={[
               { value: "", label: "ทั้งหมด" },
-              ...(method === "finance_company" ? [{ value: WAITING, label: "รอเงินไฟแนนซ์" }] : []),
+              ...(method === "finance_company"
+                ? [
+                    { value: WAITING, label: "รอเงินไฟแนนซ์" },
+                    { value: COMMISSIONS, label: `รอค่าคอม ${commissions.waiting?.total ?? ""}`.trim() },
+                  ]
+                : []),
               ...statuses.map((value) => ({ value, label: TH.saleStatus[value]! })),
             ]}
             value={status}
             onChange={setStatus}
           />
         </div>
-        <SearchInput label="ค้นหารายการขาย" placeholder="ค้นหาชื่อลูกค้า เบอร์โทร เลขตัวถัง เลขเครื่อง…" value={typed} onChange={setTyped} />
+        {!showsCommissions && (
+          <SearchInput label="ค้นหารายการขาย" placeholder="ค้นหาชื่อลูกค้า เบอร์โทร เลขตัวถัง เลขเครื่อง…" value={typed} onChange={setTyped} />
+        )}
       </div>
-      {error && <ListError>{error}</ListError>}
-      {!error && (
+      {showsCommissions && <CommissionList {...commissions} />}
+      {!showsCommissions && error && <ListError>{error}</ListError>}
+      {!showsCommissions && !error && (
         <Table
           columns={COLUMNS}
           empty="ไม่พบรายการขาย"
@@ -116,13 +129,14 @@ export function SalesTable({ method, version }: { method: string; version: numbe
                   {sale.financeWaiting > 0 && (
                     <p className="mt-1 whitespace-nowrap text-xs text-amber-700">รอไฟแนนซ์ {formatPrice(sale.financeWaiting)}</p>
                   )}
+                  {sale.commissionAwaited && <p className="mt-1 whitespace-nowrap text-xs text-amber-700">รอทราบค่าคอม</p>}
                 </td>
               </tr>
             ))
           }
         />
       )}
-      {result && <Pager page={page} total={result.total} onChange={setPage} />}
+      {!showsCommissions && result && <Pager page={page} total={result.total} onChange={setPage} />}
     </>
   );
 }

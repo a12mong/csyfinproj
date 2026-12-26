@@ -341,6 +341,9 @@ model Sale {
   financeCompanyName     String?       @map("finance_company_name") @db.VarChar(255)
   financeReferenceNumber String?       @map("finance_reference_number") @db.VarChar(100)
   commissionAmount       Decimal?      @map("commission_amount") @db.Decimal(12, 2)
+  // The finance company will pay a commission and has not said how much. Never
+  // together with commissionAmount, which is what was agreed on or came in
+  commissionAwaited      Boolean       @default(false) @map("commission_awaited")
   financialInstitutionId String?       @map("financial_institution_id") @db.VarChar(36)
   status                 SaleStatus    @default(active)
   // When the motorcycle and add-ons went back into stock

@@ -1,5 +1,13 @@
 import { Router, type IRouter } from "express";
-import { createSaleSchema, financeMoneySchema, listSalesSchema, updateSaleSchema } from "./sales.schemas.js";
+import {
+  commissionStateSchema,
+  commissionTransferSchema,
+  createSaleSchema,
+  financeMoneySchema,
+  listSalesSchema,
+  updateSaleSchema,
+} from "./sales.schemas.js";
+import { commissionsWaiting, receiveCommissions, stateCommission } from "./commissions.js";
 import { receiveFinanceMoney } from "./finance-money.js";
 import { createSale, listSales, getSaleDetail, updateSale } from "./sales.service.js";
 import { formWithSlip, invalid, slipUrl } from "../../lib/form.js";
@@ -38,6 +46,45 @@ salesRouter.get("/", requireAuth, requirePermission("sales", "view"), async (req
 
   try {
     res.json(await listSales(parsed.data, parsePaging(req.query, 10)));
+  } catch (err: unknown) {
+    sendError(res, err);
+  }
+});
+
+// GET /api/v1/sales/commissions-waiting: what finance companies still have to pay on top of the price
+salesRouter.get("/commissions-waiting", requireAuth, requirePermission("sales", "view"), async (_req, res) => {
+  try {
+    res.json(await commissionsWaiting());
+  } catch (err: unknown) {
+    sendError(res, err);
+  }
+});
+
+// POST /api/v1/sales/commission-transfers: one transfer with the commissions of several sales
+salesRouter.post(
+  "/commission-transfers",
+  requireAuth,
+  requireAnyPermission("sales.edit", "payments.edit"),
+  ...formWithSlip,
+  async (req, res) => {
+    const parsed = commissionTransferSchema.safeParse(req.body);
+    if (!parsed.success) return invalid(res, parsed.error);
+    try {
+      res.status(201).json(await receiveCommissions({ ...parsed.data, slip_image: slipUrl(req) }, req.user!.sub));
+    } catch (err: unknown) {
+      sendError(res, err);
+    }
+  }
+);
+
+// PUT /api/v1/sales/:id/commission: how much it will be, that nobody knows yet, or that there is none
+salesRouter.put("/:id/commission", requireAuth, requireAnyPermission("sales.edit", "payments.edit"), async (req, res) => {
+  const parsed = commissionStateSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  try {
+    const id = req.params["id"] as string;
+    await stateCommission(id, parsed.data, req.user!.sub);
+    res.json(await getSaleDetail(id));
   } catch (err: unknown) {
     sendError(res, err);
   }
