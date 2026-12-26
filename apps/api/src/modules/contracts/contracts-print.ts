@@ -62,8 +62,8 @@ function motorcycleGrid(m: any): string {
         <div><span class="label">ปี:</span> <span class="value">${esc(m.year)}</span></div>
         <div><span class="label">แบบ/รุ่นรถ:</span> <span class="value">${esc(m.model)}</span></div>
         <div><span class="label">สี:</span> <span class="value">${esc(m.color)}</span></div>
-        <div><span class="label">หมายเลขตัวถัง (Chassis #):</span> <span class="value">${esc(m.chassisNumber)}</span></div>
-        <div><span class="label">หมายเลขเครื่อง (Engine #):</span> <span class="value">${esc(m.engineNumber ?? "-")}</span></div>
+        <div><span class="label">หมายเลขตัวถัง:</span> <span class="value">${esc(m.chassisNumber)}</span></div>
+        <div><span class="label">หมายเลขเครื่อง:</span> <span class="value">${esc(m.engineNumber ?? "-")}</span></div>
       </div>`;
 }
 
