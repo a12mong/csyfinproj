@@ -224,7 +224,7 @@ async function recordedOnContract(tx: Tx, contractId: string, input: CreatePayme
   const isLateFee = input.amount <= 0;
   const amount = isLateFee ? input.late_fee_amount ?? 0 : input.amount;
   const rows = await tx.payment.findMany({
-    where: { ...ofContract(contractId), isLateFee, paymentDate: new Date(input.payment_date), rejectedAt: null },
+    where: { ...(await ofContract(tx, contractId)), isLateFee, paymentDate: new Date(input.payment_date), rejectedAt: null },
     select: { id: true, batchId: true, amount: true },
   });
   const slips = new Map<string, number>();

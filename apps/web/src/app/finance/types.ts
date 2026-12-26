@@ -22,20 +22,14 @@ export interface ContractSummary {
   late_fee_outstanding: number;
   next_due_date: string | null;
   next_due_amount: number;
+  /** The oldest installment still open */
+  next_due_id: string | null;
   motorcycles: Array<{
     id: string;
     brand: string;
     model: string;
     chassisNumber: string;
     color: string;
-  }>;
-  installments: Array<{
-    id: string;
-    installmentNumber: number;
-    status: string;
-    amountDue: number;
-    amountPaid: number;
-    dueDate: string;
   }>;
 }
 

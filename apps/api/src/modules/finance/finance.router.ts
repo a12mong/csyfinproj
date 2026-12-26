@@ -7,6 +7,7 @@ import { httpError, parsePaging, sendError } from "../../lib/http-error.js";
 import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { LIVE_CONTRACT_STATUSES, effectivePurpose } from "../../lib/sale-receivables.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
+import { lateFeeDebts } from "../late-fees/late-fees.service.js";
 import { sendInstallmentReminder } from "../notifications/notifications.service.js";
 import {
   createNotificationBatch,
@@ -20,7 +21,6 @@ import {
   collectedIn,
   isOpen,
   isOverdueInstallment,
-  lateFeeDebts,
   overdueInstallment,
   remainingOf,
   sumOf,
@@ -121,7 +121,10 @@ financeRouter.get("/contracts", requirePermission("finance", "view"), async (req
         where,
         include: {
           customer: customerSelect,
-          installments: { orderBy: { installmentNumber: "asc" } },
+          installments: {
+            select: { id: true, status: true, dueDate: true, amountDue: true, amountPaid: true },
+            orderBy: { installmentNumber: "asc" },
+          },
           contractSales: {
             select: {
               sale: {
@@ -162,9 +165,9 @@ financeRouter.get("/contracts", requirePermission("finance", "view"), async (req
         late_fee_outstanding: lateFees.get(contract.id)?.outstanding ?? 0,
         next_due_date: nextDue?.dueDate ?? null,
         next_due_amount: nextDue ? remainingOf(nextDue) : 0,
+        next_due_id: nextDue?.id ?? null,
         motorcycle: motorcycles[0] ?? null,
         motorcycles,
-        installments: contract.installments,
       };
     });
 
@@ -292,7 +295,7 @@ financeRouter.get("/upcoming-due", requirePermission("finance", "view"), async (
         },
         orderBy: [{ dueDate: "asc" }, { id: "asc" }],
       }),
-      lateFeeDebts(undefined, today),
+      lateFeeDebts(),
     ]);
 
     // Late fees already shown on a listed installment, by contract

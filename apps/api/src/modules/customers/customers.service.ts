@@ -5,7 +5,8 @@ import { formatThaiDate, todayInBangkok } from "../../lib/dates.js";
 import { httpError } from "../../lib/http-error.js";
 import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
 import { SECURE_UPLOAD_DIR } from "../../lib/upload.js";
-import { LIVE_INSTALLMENT, isOverdueInstallment, lateFeeDebts, sumOf, sumRemaining } from "../finance/money.js";
+import { LIVE_SALE_STATUSES, isOverdueInstallment, sumOf, sumRemaining } from "../finance/money.js";
+import { lateFeeDebts } from "../late-fees/late-fees.service.js";
 import path from "path";
 import fs from "fs";
 import type { CreateCustomerInput, UpdateCustomerInput } from "./customers.schemas.js";
@@ -89,25 +90,24 @@ export async function getCustomerDetail(id: string) {
   const customer = await prisma.customer.findUnique({ where: { id } });
   if (!customer) throw httpError(404, NOT_FOUND);
 
-  const [contracts, installments] = await Promise.all([
-    prisma.contract.findMany({
-      where: { customerId: id },
-      select: { id: true, contractNumber: true, status: true },
-      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-    }),
-    // Installments hang off a contract; old ones can hang off a sale alone
+  const contracts = await prisma.contract.findMany({
+    where: { customerId: id },
+    select: { id: true, contractNumber: true, status: true },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+  });
+  const live = contracts.filter((c) => LIVE_CONTRACT_STATUSES.includes(c.status)).map((c) => c.id);
+  const owedFields = { contractId: true, status: true, dueDate: true, amountDue: true, amountPaid: true } as const;
+  // Installments hang off a contract; old ones can hang off a sale alone. Asked for one by
+  // one: with both in one question the database reads every installment of the shop
+  const [ofContracts, ofSales, lateFees] = await Promise.all([
+    live.length > 0 ? prisma.installment.findMany({ where: { contractId: { in: live } }, select: owedFields }) : [],
     prisma.installment.findMany({
-      where: {
-        AND: [
-          LIVE_INSTALLMENT,
-          { OR: [{ contract: { customerId: id } }, { contractId: null, sale: { customerId: id } }] },
-        ],
-      },
-      select: { contractId: true, status: true, dueDate: true, amountDue: true, amountPaid: true },
+      where: { contractId: null, sale: { customerId: id, status: { in: LIVE_SALE_STATUSES } } },
+      select: owedFields,
     }),
+    lateFeeDebts(live),
   ]);
-  const live = contracts.filter((c) => LIVE_CONTRACT_STATUSES.includes(c.status));
-  const lateFees = await lateFeeDebts(live.map((c) => c.id));
+  const installments = [...ofContracts, ...ofSales];
 
   const today = todayInBangkok();
   const totalDebt = sumRemaining(installments);

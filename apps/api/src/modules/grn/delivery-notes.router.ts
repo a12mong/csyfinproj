@@ -47,7 +47,7 @@ const PRICE_FIELDS = [
  * notes, items or known goods in `rows`.
  */
 async function hidePrices(req: Request, ...rows: object[][]): Promise<void> {
-  const perms = await resolveUserPermissions(req.user!.sub, req.user!.role);
+  const perms = await resolveUserPermissions(req.user!);
   if (perms["receiving.edit"] || perms["inventory.view_cost_price"]) return;
   for (const row of rows.flat() as Record<string, unknown>[]) {
     for (const field of PRICE_FIELDS) delete row[field];

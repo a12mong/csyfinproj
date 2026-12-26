@@ -21,7 +21,7 @@ export const reportsRouter: IRouter = Router();
 reportsRouter.use(requireAuth, requireAnyPermission("inventory.view", "finance.view", "cash_drawer.view"));
 
 async function rightsOf(req: Request): Promise<Can> {
-  const rights = await resolveUserPermissions(req.user!.sub, req.user!.role);
+  const rights = await resolveUserPermissions(req.user!);
   return (key) => rights[key] === true;
 }
 

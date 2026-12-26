@@ -75,12 +75,16 @@ const stateOf = (p: { verified: boolean; rejectedAt: Date | null }) =>
  * a helmet that waits for approval, on a motorcycle that is already paid.
  */
 async function otherPaymentsOfSales(saleIds: string[], shown: string[]) {
+  // Looked up first: asked for through the payments, the database reads all of them
+  const installments = saleIds.length
+    ? await prisma.installment.findMany({ where: { saleId: { in: saleIds }, contractId: null }, select: { id: true } })
+    : [];
   const rows = saleIds.length
     ? await prisma.payment.findMany({
         where: {
           id: { notIn: shown },
           contractId: null,
-          OR: [{ saleId: { in: saleIds } }, { installment: { saleId: { in: saleIds } } }],
+          OR: [{ saleId: { in: saleIds } }, { installmentId: { in: installments.map((i) => i.id) } }],
         },
         select: { ...LINKS, amount: true, verified: true, rejectedAt: true },
       })
@@ -155,7 +159,7 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
         rejectedBy: person,
         taxInvoices: { select: { id: true, invoiceNumber: true } },
         deposit: {
-          select: { id: true, depositNumber: true, _count: { select: { payments: { where: UNAPPROVED_RECEIPTS } } } },
+          select: { id: true, depositNumber: true, payments: { where: UNAPPROVED_RECEIPTS, select: { id: true } } },
         },
         ...RECEIPT_OF_PAYMENT,
       },
@@ -220,7 +224,7 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
       .map(({ receiptItems, deposit, ...p }) => ({
         ...p,
         // Its use can't be approved before the money that came into it
-        deposit: deposit && { id: deposit.id, depositNumber: deposit.depositNumber, waiting: deposit._count.payments > 0 },
+        deposit: deposit && { id: deposit.id, depositNumber: deposit.depositNumber, waiting: deposit.payments.length > 0 },
         purpose: effectivePurpose(p, sale),
         receipt: receiptOf({ receiptItems }),
         ...slipOf(p.batchId),

@@ -3,7 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import { DEPOSIT_LABELS, ledgerInclude, payoutStatus } from "../deposits/ledger.js";
 import { sumOf } from "../finance/money.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
-import { count, money, periodText } from "./format.js";
+import { count, money, periodText, startOf } from "./format.js";
 import type { Report, ReportContext, Row, Sheet } from "./report.js";
 
 // Money customers left with the shop. It is a debt of the shop until it pays for
@@ -88,8 +88,11 @@ const heldAfter = (movements: Movement[]) => sumOf(movements, (m) => (m.way === 
 
 export async function customerDeposits({ period, dates }: ReportContext): Promise<Report> {
   const deposits = await prisma.customerDeposit.findMany({
-    // Closed before the period: nothing of it moved since. One closed later may have been open then
-    where: { payments: { some: { paymentDate: { lte: period.to } } } },
+    where: {
+      payments: { some: { paymentDate: { lte: period.to } } },
+      // Closed before the period: nothing was left of it then and nothing moved since
+      OR: [{ closedAt: null }, { closedAt: { gte: startOf(period.from) } }],
+    },
     include,
     orderBy: { depositNumber: "asc" },
   });

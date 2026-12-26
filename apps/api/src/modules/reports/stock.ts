@@ -101,7 +101,7 @@ function addUp(totals: Totals, opening: number, events: StockEvent[]) {
 export async function stockMovement({ period, dates }: ReportContext): Promise<Report> {
   const [bikes, parts, since, checks] = await Promise.all([
     bikesInStockSince(period.from),
-    stockedParts(),
+    stockedParts(dayBefore(period.from)),
     historySince(),
     deliveryChecks(period.to),
   ]);
@@ -304,7 +304,7 @@ export async function stockOnHand(context: ReportContext): Promise<Report> {
   const { period, dates, seesCost } = context;
   const [bikes, parts, waiting] = await Promise.all([
     bikesInStockSince(monthOf(period.to).start),
-    stockedParts(),
+    stockedParts(period.to),
     deliveryChecks(period.to),
   ]);
   const { sheet: bikeSheet, checks } = bikesOnHand(bikes, context);

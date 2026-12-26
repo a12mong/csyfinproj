@@ -552,7 +552,9 @@ model Installment {
 
   @@index([saleId, dueDate])
   @@index([contractId])
-  @@index([status])
+  // What is due soon, and what is overdue: read by date, on many screens
+  @@index([status, dueDate])
+  @@index([dueDate])
   @@map("installments")
 }
 
@@ -627,6 +629,9 @@ model Payment {
   @@index([addonId])
   @@index([batchId])
   @@index([lineMessageId])
+  // The payments list and the dashboard show the newest first
+  @@index([paymentDate(sort: Desc), createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
   @@map("payments")
 }
 

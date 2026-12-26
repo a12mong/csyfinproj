@@ -61,7 +61,8 @@ authRouter.post("/login", addressLimiter, loginLimiter, async (req, res) => {
   try {
     const result = await login(parsed.data);
     setTokenCookie(res, result.token);
-    req.user = { sub: result.user.id, email: result.user.email, role: result.user.role }; // for the audit log
+    // For the audit log and the response policy
+    req.user = { sub: result.user.id, email: result.user.email, role: result.user.role, roleId: result.roleId };
     res.json({ user: result.user });
   } catch (err) {
     sendError(res, err);

@@ -1,8 +1,7 @@
-import { Prisma, type SaleStatus } from "@prisma/client";
+import type { Prisma, SaleStatus } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { isOverdue, todayInBangkok, type DateRange } from "../../lib/dates.js";
 import { LIVE_CONTRACT_STATUSES, OPEN_INSTALLMENT_STATUSES } from "../../lib/sale-receivables.js";
-import { assessContract } from "../late-fees/late-fees.service.js";
 
 // What the money figures mean. Finance, the dashboard and the customer page all
 // take them from here, so the same label shows the same number everywhere:
@@ -15,7 +14,7 @@ import { assessContract } from "../late-fees/late-fees.service.js";
 //              amount paid includes recorded payments still waiting for approval
 //   overdue    still open and due before today in Thailand
 
-const LIVE_SALE_STATUSES: SaleStatus[] = ["active", "defaulted"];
+export const LIVE_SALE_STATUSES: SaleStatus[] = ["active", "defaulted"];
 
 /** Installments whose money is still owed. Old ones can hang off a sale without a contract. */
 export const LIVE_INSTALLMENT: Prisma.InstallmentWhereInput = {
@@ -79,54 +78,4 @@ export async function collectedIn(range: DateRange) {
     transfer: total(approved.filter((g) => g.paymentChannel !== "cash")),
     pending: total(groups.filter((g) => !g.verified)),
   };
-}
-
-export interface LateFeeDebt {
-  outstanding: number;
-  /** Late fee still owed per installment id */
-  byInstallment: Map<string, number>;
-}
-
-const ASSESS_AT_ONCE = 8;
-
-/**
- * Late fees owed on live contracts, by contract id; contracts that owe none are
- * left out. A fee is never stored, so contracts where something was paid late or
- * is past due are picked first and only those are worked out.
- */
-export async function lateFeeDebts(
-  contractIds?: string[],
-  asOf: Date = todayInBangkok()
-): Promise<Map<string, LateFeeDebt>> {
-  const debts = new Map<string, LateFeeDebt>();
-  if (contractIds?.length === 0) return debts;
-
-  const candidates = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT DISTINCT c.id
-    FROM contracts c
-    JOIN installments i ON i.contract_id = c.id
-    WHERE c.late_fee_type IS NOT NULL
-      AND c.status IN (${Prisma.join(LIVE_CONTRACT_STATUSES)})
-      ${contractIds ? Prisma.sql`AND c.id IN (${Prisma.join(contractIds)})` : Prisma.empty}
-      AND (
-        (i.status IN (${Prisma.join(OPEN_INSTALLMENT_STATUSES)}) AND i.due_date < ${asOf})
-        OR EXISTS (
-          SELECT 1 FROM payments p
-          WHERE p.installment_id = i.id AND p.rejected_at IS NULL
-            AND p.is_late_fee = 0 AND p.payment_date > i.due_date
-        )
-      )`;
-
-  for (let i = 0; i < candidates.length; i += ASSESS_AT_ONCE) {
-    const chunk = candidates.slice(i, i + ASSESS_AT_ONCE);
-    const results = await Promise.all(chunk.map(({ id }) => assessContract(prisma, id, asOf)));
-    for (const { contract, lines, outstanding } of results) {
-      if (outstanding <= 0) continue;
-      debts.set(contract.id, {
-        outstanding,
-        byInstallment: new Map(lines.map((l) => [l.installment_id, l.outstanding])),
-      });
-    }
-  }
-  return debts;
 }

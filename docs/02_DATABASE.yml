@@ -549,7 +549,13 @@ indexes:
   - table: installments
     columns: [sale_id, due_date]
   - table: installments
-    columns: [status]
+    columns: [status, due_date]
+  - table: installments
+    columns: [due_date]
+  - table: payments
+    columns: [payment_date desc, created_at desc]
+  - table: payments
+    columns: [created_at desc]
   - table: payments
     columns: [installment_id]
   - table: payments

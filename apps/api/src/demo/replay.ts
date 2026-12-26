@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import type { Api, Staff } from "./api.js";
 import { planDays, planVoidedReceipt } from "./closing.js";
 import { addDays, addMonths, dayOf, isSunday, minutesOf } from "./clock.js";
@@ -23,7 +23,7 @@ export function spanFrom(now: number): Span {
 }
 
 /** The accounts the shop uses on dev: the owner, the manager and someone at the counter. */
-export async function findTeam(prisma: PrismaClient, rightsOf: (user: { id: string; role: Staff["role"] }) => Promise<Staff["can"]>): Promise<Team> {
+export async function findTeam(prisma: PrismaClient, rightsOf: (user: User) => Promise<Staff["can"]>): Promise<Team> {
   const find = async (username: string): Promise<Staff> => {
     const user = await prisma.user.findUnique({ where: { username } });
     if (!user?.active) throw new Error(`There is no active account "${username}"`);

@@ -15,7 +15,7 @@ export const permissionsRouter: IRouter = Router();
 // canDelete, derived from view/edit) and the full "<page>.<action>" map.
 permissionsRouter.get("/me", requireAuth, async (req, res) => {
   try {
-    const perms = await resolveUserPermissions(req.user!.sub, req.user!.role);
+    const perms = await resolveUserPermissions(req.user!);
     const permissions = PAGES.map((page) => ({
       page,
       canView: !!perms[`${page}.view`],

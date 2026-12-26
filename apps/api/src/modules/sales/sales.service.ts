@@ -406,23 +406,47 @@ export async function listSales(filter: ListSalesInput, { page, limit, skip }: P
 
 const WITH_PAYMENTS = { payments: { include: { taxInvoices: true } } } as const;
 
+/**
+ * The contracts made for a sale and the installments of the sale and of those.
+ * Looked up by themselves: a payment or invoice is then found by its own columns,
+ * where one question across all these tables reads every payment of the shop.
+ */
+async function scheduleOf(db: typeof prisma | Tx, saleId: string) {
+  const contracts = await db.contractSale.findMany({ where: { saleId }, select: { contractId: true } });
+  const contractIds = contracts.map((c) => c.contractId);
+  const installments = await db.installment.findMany({
+    where: { OR: [{ saleId }, { contractId: { in: contractIds } }] },
+    select: { id: true },
+  });
+  return { contractIds, installmentIds: installments.map((i) => i.id) };
+}
+type SaleSchedule = Awaited<ReturnType<typeof scheduleOf>>;
+
 /** Money approved for a sale: taken on the sale itself or on a contract made for it. */
-async function approvedAmount(db: typeof prisma | Tx, saleId: string): Promise<number> {
+async function approvedAmount(db: typeof prisma | Tx, saleId: string, schedule?: SaleSchedule): Promise<number> {
+  const { contractIds, installmentIds } = schedule ?? (await scheduleOf(db, saleId));
   const { _sum } = await db.payment.aggregate({
     where: {
       verified: true,
       // Money left for the registration book is not the sale's: it stays in its deposit
       AND: NOT_HELD,
-      OR: [
-        { saleId },
-        { contract: { contractSales: { some: { saleId } } } },
-        { installment: { saleId } },
-        { installment: { contract: { contractSales: { some: { saleId } } } } },
-      ],
+      OR: [{ saleId }, { contractId: { in: contractIds } }, { installmentId: { in: installmentIds } }],
     },
     _sum: { amount: true },
   });
   return Number(_sum.amount ?? 0);
+}
+
+/** The sale's own invoices and those of its installments, whatever became of the contract. */
+async function invoicesOf(saleId: string, { installmentIds }: SaleSchedule) {
+  const payments = await prisma.payment.findMany({
+    where: { installmentId: { in: installmentIds } },
+    select: { id: true },
+  });
+  return prisma.taxInvoice.findMany({
+    where: { OR: [{ saleId }, { paymentId: { in: payments.map((p) => p.id) } }] },
+    orderBy: [{ issuedAt: "asc" }, { id: "asc" }],
+  });
 }
 
 export async function getSaleDetail(id: string) {
@@ -472,6 +496,7 @@ export async function getSaleDetail(id: string) {
   // A cancelled contract is history: its schedule is no longer owed
   const contracts = sale.contractSales.map((cs) => cs.contract);
   const linkedContract = contracts.find((c) => c.status !== "cancelled") ?? null;
+  const schedule = await scheduleOf(prisma, id);
 
   const [contractInstallments, taxInvoices, receivables, approved, cancelledContracts] = await Promise.all([
     linkedContract
@@ -481,18 +506,9 @@ export async function getSaleDetail(id: string) {
           include: WITH_PAYMENTS,
         })
       : [],
-    // The sale's own invoices and those of its installments, whatever became of the contract
-    prisma.taxInvoice.findMany({
-      where: {
-        OR: [
-          { saleId: id },
-          { payment: { installment: { OR: [{ saleId: id }, { contractId: { in: contracts.map((c) => c.id) } }] } } },
-        ],
-      },
-      orderBy: [{ issuedAt: "asc" }, { id: "asc" }],
-    }),
+    invoicesOf(id, schedule),
     saleReceivables(prisma, id),
-    approvedAmount(prisma, id),
+    approvedAmount(prisma, id, schedule),
     Promise.all(
       contracts
         .filter((c) => c.status === "cancelled")
