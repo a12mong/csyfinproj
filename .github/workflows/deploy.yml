@@ -12,6 +12,14 @@ on:
   push:
     branches: [main, develop]
   workflow_dispatch:
+    inputs:
+      # Anything but "none" works on the data of the dev instance instead of
+      # deploying, and only from develop. See docs/demo-data.md
+      demo_data:
+        description: "Demo data on dev (branch develop): count, load (backs up first) or restore. none = deploy"
+        type: choice
+        default: none
+        options: [none, count, load, restore]
 
 # Never run two deploys at once per environment; queue instead of cancelling
 # (a half-finished deploy is worse than a late one).
@@ -22,6 +30,8 @@ concurrency:
 jobs:
   build:
     name: Build ${{ matrix.app }} image
+    # A push has no inputs
+    if: ${{ !inputs.demo_data || inputs.demo_data == 'none' }}
     runs-on: ubuntu-latest
     # Environment is needed here too: NEXT_PUBLIC_* vars are environment-scoped
     # and get baked into the web image at build time.
@@ -137,3 +147,39 @@ jobs:
             fi
 
             docker image prune -f
+
+  # Started by hand only. The environment is dev whatever happens, and the script
+  # checks on the server again that it is in the folder of the dev instance.
+  demo-data:
+    name: Demo data on dev (${{ inputs.demo_data }})
+    if: ${{ github.ref == 'refs/heads/develop' && inputs.demo_data && inputs.demo_data != 'none' }}
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/csyfinproj-dev' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy the script to the server
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          timeout: 120s
+          source: "deploy/demo-data.sh"
+          target: ${{ env.DEPLOY_DIR }}
+          strip_components: 1
+          overwrite: true
+
+      - name: Run it
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          timeout: 120s
+          command_timeout: 30m
+          script: bash "${{ env.DEPLOY_DIR }}/demo-data.sh" ${{ inputs.demo_data }}
