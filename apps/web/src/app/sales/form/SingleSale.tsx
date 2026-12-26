@@ -1,6 +1,7 @@
 import type { Addon, Motorcycle } from "@csyfinproj/shared";
 import { formatPrice, toNum } from "@/lib/format";
 import { MoneyChannel, type MoneyHow } from "@/components/MoneyChannel";
+import Select from "@/components/Select";
 import type { BillingOption, ChosenAddon, Prices, SaleKind, saleFigures } from "./figures";
 import { Field, INPUT } from "./pickers";
 import { Box, Line, Sum } from "./Totals";
@@ -115,7 +116,7 @@ export function SingleSale({
               <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                 <span className="min-w-0 flex-1 text-gray-900">{a.name}</span>
                 <span className="font-medium tabular-nums text-gray-900">{formatPrice(a.option === "free_gift" ? 0 : a.price)}</span>
-                <select
+                <Select
                   aria-label={`วิธีคิดเงิน ${a.name}`}
                   value={a.option}
                   onChange={(e) =>
@@ -128,7 +129,7 @@ export function SingleSale({
                       {BILLING[o]}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <button
                   type="button"
                   aria-label={`เอา ${a.name} ออก`}
@@ -141,7 +142,7 @@ export function SingleSale({
             ))}
           </ul>
         )}
-        <select
+        <Select
           aria-label="เพิ่มสินค้าหรือบริการเสริม"
           value=""
           disabled={!catalog}
@@ -158,7 +159,7 @@ export function SingleSale({
               {isOut(a) ? " (หมดสต็อก)" : ""}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">

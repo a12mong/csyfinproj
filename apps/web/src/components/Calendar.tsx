@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import Select from "@/components/Select";
 import { daysOf, shiftDay, shiftMonth } from "@/lib/calendar";
 import { MONTHS, formatDate, todayLocalISO } from "@/lib/format";
 
@@ -68,7 +69,7 @@ export default function Calendar({ value, min, max, clearable, at, onPick, onClo
     if (e.key === "Escape") return onClose();
     if (e.key === "Tab") {
       const stops = [
-        ...panel.current!.querySelectorAll<HTMLElement>("select, button:not(:disabled):not([tabindex='-1'])"),
+        ...panel.current!.querySelectorAll<HTMLElement>("button:not(:disabled):not([tabindex='-1'])"),
       ];
       const [last, next] = e.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
       if (document.activeElement !== last) return;
@@ -111,20 +112,20 @@ export default function Calendar({ value, min, max, clearable, at, onPick, onClo
           >
             ‹
           </button>
-          <select aria-label="เดือน" value={number} onChange={(e) => setMonth(`${year}-${e.target.value}`)} className={LIST}>
+          <Select aria-label="เดือน" value={number} onChange={(e) => setMonth(`${year}-${e.target.value}`)} className={LIST}>
             {MONTHS.map((name, i) => (
               <option key={name} value={String(i + 1).padStart(2, "0")}>
                 {name}
               </option>
             ))}
-          </select>
-          <select aria-label="ปี ค.ศ." value={year} onChange={(e) => setMonth(`${e.target.value}-${number}`)} className={LIST}>
+          </Select>
+          <Select aria-label="ปี ค.ศ." value={year} onChange={(e) => setMonth(`${e.target.value}-${number}`)} className={LIST}>
             {Array.from({ length: lastYear - firstYear + 1 }, (_, i) => String(lastYear - i)).map((y) => (
               <option key={y} value={y}>
                 {y}
               </option>
             ))}
-          </select>
+          </Select>
           <button
             type="button"
             aria-label="เดือนถัดไป"

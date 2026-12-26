@@ -5,6 +5,7 @@ import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
 import PermissionGuard from "@/components/PermissionGuard";
+import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { formatDate } from "@/lib/format";
@@ -184,7 +185,8 @@ function CreateUserForm({ roles, onSuccess, onCancel }: CreateUserFormProps) {
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Role <span className="text-red-500">*</span>
         </label>
-        <select
+        <Select
+          aria-label="Role"
           value={roleId}
           onChange={(e) => setRoleId(e.target.value)}
           className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
@@ -195,7 +197,7 @@ function CreateUserForm({ roles, onSuccess, onCancel }: CreateUserFormProps) {
               {r.isSystem ? " (ระบบ)" : ""}
             </option>
           ))}
-        </select>
+        </Select>
         <p className="mt-1 text-[11px] text-gray-400">
           จัดการสิทธิ์ของแต่ละ role ได้ที่ ตั้งค่า → Role และสิทธิ์
         </p>
@@ -321,7 +323,8 @@ function EditUserForm({ user, roles, isSelf, onSuccess, onCancel }: EditUserForm
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Role <span className="text-red-500">*</span>
           </label>
-          <select
+          <Select
+            aria-label="Role"
             value={roleId}
             onChange={(e) => setRoleId(e.target.value)}
             className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
@@ -333,7 +336,7 @@ function EditUserForm({ user, roles, isSelf, onSuccess, onCancel }: EditUserForm
                 {r.isSystem ? " (ระบบ)" : ""}
               </option>
             ))}
-          </select>
+          </Select>
           <p className="mt-1 text-[11px] text-gray-400">
             สิทธิ์ทั้งหมดกำหนดผ่าน role — จัดการได้ที่ ตั้งค่า → Role และสิทธิ์
           </p>
@@ -600,7 +603,8 @@ export default function UsersPage() {
               }}
               className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 w-60"
             />
-            <select
+            <Select
+              aria-label="Role"
               value={roleFilter}
               onChange={(e) => {
                 setRoleFilter(e.target.value);
@@ -614,8 +618,9 @@ export default function UsersPage() {
                   {r.name}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
+              aria-label="สถานะ"
               value={activeFilter}
               onChange={(e) => {
                 setActiveFilter(e.target.value);
@@ -628,7 +633,7 @@ export default function UsersPage() {
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           {error && (

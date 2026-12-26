@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, FormEvent } from "react";
 import { BikeCells, BikeHeads } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
+import Select from "@/components/Select";
 import StatusBadge from "@/components/StatusBadge";
 import FormModal from "@/components/FormModal";
 import { useAuth } from "@/contexts/AuthContext";
@@ -447,7 +448,8 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
       {!typeLimit && (
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">ประเภท</label>
-          <select
+          <Select
+            aria-label="ประเภท"
             value={form.type}
             onChange={(e) => set("type", e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
@@ -455,7 +457,7 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
             <option value="part">อะไหล่</option>
             <option value="accessory">อุปกรณ์เสริม</option>
             <option value="service">รายการบริการ</option>
-          </select>
+          </Select>
         </div>
       )}
 
@@ -996,7 +998,8 @@ export default function InventoryPage() {
                   className="flex-1 max-w-md rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
                 />
 
-                <select
+                <Select
+                  aria-label="เรียงตาม"
                   value={`${motoSortBy}:${motoSortOrder}`}
                   onChange={(e) => {
                     const [by, order] = e.target.value.split(":");
@@ -1011,7 +1014,7 @@ export default function InventoryPage() {
                   <option value="model:asc">ชื่อรุ่น (ก-ฮ)</option>
                   <option value="sellingPrice:asc">ราคา: ต่ำไปสูง</option>
                   <option value="sellingPrice:desc">ราคา: สูงไปต่ำ</option>
-                </select>
+                </Select>
               </div>
             </div>
 

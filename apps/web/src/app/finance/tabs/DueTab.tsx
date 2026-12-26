@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
@@ -162,7 +163,8 @@ export default function DueTab({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <select
+          <Select
+            aria-label="ครบกำหนดภายใน"
             value={dueDays}
             onChange={(e) => onDueDaysChange(parseInt(e.target.value))}
             className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs bg-white focus:border-primary-500 focus:outline-none"
@@ -170,10 +172,11 @@ export default function DueTab({
             <option value={7}>7 วัน</option>
             <option value={14}>14 วัน</option>
             <option value={30}>30 วัน</option>
-          </select>
+          </Select>
           {canSendReminder && (
             <>
-              <select
+              <Select
+                aria-label="ช่องทางแจ้งเตือน"
                 value={bulkChannel}
                 onChange={(e) => setBulkChannel(e.target.value as ReminderChannel)}
                 className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs bg-white focus:border-primary-500 focus:outline-none"
@@ -181,7 +184,7 @@ export default function DueTab({
                 <option value="line">LINE</option>
                 <option value="sms">SMS (ยังไม่เปิดใช้)</option>
                 <option value="email">อีเมล (ยังไม่เปิดใช้)</option>
-              </select>
+              </Select>
               <button
                 onClick={handleBulkSend}
                 disabled={selectedIds.size === 0 || bulkSending}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Select from "@/components/Select";
 import { FIELD, SetPeriodField, describePick } from "./PeriodPicker";
 import { defaultPick, printReports, setPeriod } from "./period";
 import type { ReportInfo, ReportSet } from "./types";
@@ -34,13 +35,13 @@ export default function SetPrinter({ sets, reports, onManage }: SetPrinterProps)
   return (
     <div className="space-y-1 lg:text-right">
       <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:justify-end">
-        <select aria-label="ชุดรายงาน" value={set.id} onChange={(e) => setChosen(e.target.value)} className={FIELD}>
+        <Select aria-label="ชุดรายงาน" value={set.id} onChange={(e) => setChosen(e.target.value)} className={FIELD}>
           {sets.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
             </option>
           ))}
-        </select>
+        </Select>
         <SetPeriodField
           period={set.period}
           value={pick}

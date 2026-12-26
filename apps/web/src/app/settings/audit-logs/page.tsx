@@ -5,6 +5,7 @@ import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import DateInput from "@/components/DateInput";
 import PermissionGuard from "@/components/PermissionGuard";
+import Select from "@/components/Select";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 
@@ -128,7 +129,8 @@ export default function AuditLogsPage() {
           <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4 flex flex-wrap items-end gap-3">
             <div>
               <label className="block text-xs text-gray-500 mb-1">ประเภทข้อมูล</label>
-              <select
+              <Select
+                aria-label="ประเภทข้อมูล"
                 value={entity}
                 onChange={(e) => {
                   setEntity(e.target.value);
@@ -141,7 +143,7 @@ export default function AuditLogsPage() {
                     {o.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div>
               <label className="block text-xs text-gray-500 mb-1">ผู้ใช้ (อีเมล)</label>

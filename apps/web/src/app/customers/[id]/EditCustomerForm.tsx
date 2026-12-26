@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Select from "@/components/Select";
 import { apiFetch } from "@/lib/api";
 import { confirmIdCard } from "@/lib/idCard";
 import { toastSuccess } from "@/lib/swal";
@@ -115,7 +116,7 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
           <label htmlFor="customer-type" className="block text-sm font-medium text-gray-700 mb-1">
             ประเภทลูกค้า
           </label>
-          <select
+          <Select
             id="customer-type"
             value={form.type}
             onChange={(e) => set("type", e.target.value)}
@@ -123,7 +124,7 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
           >
             <option value="personal">บุคคลทั่วไป</option>
             <option value="finance">ไฟแนนซ์/สถาบันการเงิน</option>
-          </select>
+          </Select>
         </div>
       )}
       {isCompany &&

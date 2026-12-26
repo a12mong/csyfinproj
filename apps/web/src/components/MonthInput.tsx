@@ -1,5 +1,6 @@
 "use client";
 
+import Select from "@/components/Select";
 import { MONTHS, todayLocalISO } from "@/lib/format";
 
 const YEARS_BACK = 7;
@@ -25,7 +26,7 @@ export default function MonthInput({
   const pick = (next: string) => onChange(next > thisMonth ? thisMonth : next);
   return (
     <>
-      <select aria-label={label} value={month} onChange={(e) => pick(`${year}-${e.target.value}`)} className={className}>
+      <Select aria-label={label} value={month} onChange={(e) => pick(`${year}-${e.target.value}`)} className={className}>
         {MONTHS.map((name, i) => {
           const number = String(i + 1).padStart(2, "0");
           return (
@@ -34,14 +35,14 @@ export default function MonthInput({
             </option>
           );
         })}
-      </select>
-      <select aria-label="ปี ค.ศ." value={year} onChange={(e) => pick(`${e.target.value}-${month}`)} className={className}>
+      </Select>
+      <Select aria-label="ปี ค.ศ." value={year} onChange={(e) => pick(`${e.target.value}-${month}`)} className={className}>
         {Array.from({ length: YEARS_BACK + 1 }, (_, i) => thisYear - i).map((y) => (
           <option key={y} value={y}>
             {y}
           </option>
         ))}
-      </select>
+      </Select>
     </>
   );
 }

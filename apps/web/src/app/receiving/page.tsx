@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import DateInput from "@/components/DateInput";
 import BikeReceivingModal from "@/components/receiving/BikeReceivingModal";
+import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { STAGE_LABELS, STAGE_STYLES } from "@/lib/bikeReceiving";
@@ -283,7 +284,8 @@ function Receiving() {
 
         {/* Filters */}
         <div className="flex flex-wrap gap-3 mb-6">
-          <select
+          <Select
+            aria-label="สถานะ"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
@@ -296,7 +298,7 @@ function Receiving() {
                 {opt.label}
               </option>
             ))}
-          </select>
+          </Select>
 
           <input
             type="text"
