@@ -16,10 +16,12 @@ import CostField, {
   type CostInput,
 } from "@/components/CostField";
 import { useAuth } from "@/contexts/AuthContext";
-import { apiFetch } from "@/lib/api";
+import LabelPhotos from "@/components/receiving/LabelPhotos";
+import { apiFetch, API_BASE_URL } from "@/lib/api";
 import { toastSuccess } from "@/lib/swal";
 import { formatPrice, TH } from "@/lib/format";
 import type { BikeCardApi } from "@/lib/bikeCards";
+import type { FileApi } from "@/lib/bikeReceiving";
 import type { Motorcycle } from "@csyfinproj/shared";
 
 type MotorcycleStatus = Motorcycle["status"];
@@ -28,7 +30,7 @@ interface MotorcycleDetail extends Motorcycle {
   /** Says its brand, model and colour, which are corrected there */
   card?: BikeCardApi | null;
   /** Where the bike and its cost came from; null when it was not received by scanning */
-  receiving?: { note_id: string; note_number: string; condition_note: string | null } | null;
+  receiving?: { note_id: string; note_number: string; condition_note: string | null; label_photos: FileApi[] } | null;
   purchaseInvoice?: { id: string; number: string; status: "draft" | "confirmed" } | null;
 }
 
@@ -451,6 +453,20 @@ export default function MotorcycleDetailPage() {
                     },
                     ...(moto.receiving.condition_note
                       ? [{ label: "ตำหนิตอนรับ", value: moto.receiving.condition_note }]
+                      : []),
+                    ...(moto.receiving.label_photos.length > 0
+                      ? [
+                          {
+                            label: "รูปป้ายตอนรับ",
+                            value: (
+                              <LabelPhotos
+                                bike={moto}
+                                photos={moto.receiving.label_photos}
+                                urlOf={(photo) => `${API_BASE_URL}/motorcycles/${moto.id}/label-photos/${photo.id}`}
+                              />
+                            ),
+                          },
+                        ]
                       : []),
                     {
                       label: "ใบกำกับภาษีซื้อ",

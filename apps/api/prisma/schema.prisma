@@ -857,6 +857,7 @@ model DeliveryNoteBike {
   deliveryNote DeliveryNote @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
   receivedBy   User?        @relation(fields: [receivedByUserId], references: [id], onDelete: SetNull)
   motorcycle   Motorcycle?  @relation(fields: [motorcycleId], references: [id], onDelete: SetNull)
+  labelPhotos  ReceivingFile[]
 
   @@unique([deliveryNoteId, chassisNumber])
   @@index([chassisNumber])
@@ -927,11 +928,14 @@ model PurchaseInvoiceItem {
   @@map("purchase_invoice_items")
 }
 
-/// Photo or PDF of a delivery note or a purchase tax invoice, kept in SECURE_UPLOAD_DIR
+/// Photo or PDF of a delivery note or a purchase tax invoice, or a picture of a
+/// received bike's label, kept in SECURE_UPLOAD_DIR
 model ReceivingFile {
   id                String   @id @default(uuid()) @db.VarChar(36)
   deliveryNoteId    String?  @map("delivery_note_id") @db.VarChar(36)
   purchaseInvoiceId String?  @map("purchase_invoice_id") @db.VarChar(36)
+  // A picture of this bike's label; deliveryNoteId is then its note
+  deliveryNoteBikeId String? @map("delivery_note_bike_id") @db.VarChar(36)
   fileName          String   @map("file_name") @db.VarChar(255)
   mimeType          String   @map("mime_type") @db.VarChar(100)
   uploadedByUserId  String?  @map("uploaded_by_user_id") @db.VarChar(36)
@@ -939,10 +943,12 @@ model ReceivingFile {
 
   deliveryNote    DeliveryNote?    @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
   purchaseInvoice PurchaseInvoice? @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  deliveryNoteBike DeliveryNoteBike? @relation(fields: [deliveryNoteBikeId], references: [id], onDelete: Cascade)
   uploadedBy      User?            @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
 
   @@index([deliveryNoteId])
   @@index([purchaseInvoiceId])
+  @@index([deliveryNoteBikeId])
   @@map("receiving_files")
 }
 

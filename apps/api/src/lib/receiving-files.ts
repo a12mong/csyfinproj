@@ -1,28 +1,56 @@
 import fs from "fs";
 import path from "path";
 import multer from "multer";
+import sharp from "sharp";
+import type { Prisma } from "@prisma/client";
 import type { RequestHandler, Response } from "express";
 import { prisma } from "./prisma.js";
 import { httpError } from "./http-error.js";
 import { SECURE_UPLOAD_DIR, UploadValidationError, secureStorage } from "./upload.js";
 
 /**
- * Photos and PDFs of delivery notes and purchase tax invoices. They show what
- * the shop pays, so they are kept outside the public folder and only sent by
- * the endpoints that check the right to see them.
+ * Photos and PDFs of delivery notes and purchase tax invoices, and pictures of
+ * the labels of received bikes. They show what the shop pays and which bikes it
+ * has, so they are kept outside the public folder and only sent by the endpoints
+ * that check the right to see them.
  */
 
 const TYPES = new Set(["image/jpeg", "image/png", "application/pdf"]);
 
+const oneFile = (types: Set<string>, refusal: string): RequestHandler =>
+  multer({
+    storage: secureStorage,
+    limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+    fileFilter: (_req, file, cb) => {
+      if (types.has(file.mimetype)) cb(null, true);
+      else cb(new UploadValidationError(refusal));
+    },
+  }).single("file");
+
 /** Multer middleware for one file in the field "file". Follow it with verifyUploadedFiles. */
-export const uploadReceivingFile: RequestHandler = multer({
-  storage: secureStorage,
-  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
-  fileFilter: (_req, file, cb) => {
-    if (TYPES.has(file.mimetype)) cb(null, true);
-    else cb(new UploadValidationError("รองรับเฉพาะไฟล์ JPG, PNG และ PDF"));
-  },
-}).single("file");
+export const uploadReceivingFile: RequestHandler = oneFile(TYPES, "รองรับเฉพาะไฟล์ JPG, PNG และ PDF");
+export const uploadPicture: RequestHandler = oneFile(new Set(["image/jpeg", "image/png"]), "รองรับเฉพาะไฟล์ JPG และ PNG");
+
+/**
+ * Replace an uploaded picture by a small upright JPEG: a few hundred KB however
+ * large the original is, and without what a phone writes into a photo, such as
+ * where it was taken.
+ */
+export async function shrinkPicture(file: Express.Multer.File): Promise<void> {
+  const fileName = `${path.parse(file.filename).name}-s.jpg`;
+  try {
+    await sharp(file.path, { failOn: "truncated" })
+      .rotate()
+      .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 75 })
+      .toFile(path.join(SECURE_UPLOAD_DIR, fileName));
+  } catch {
+    await discardFile(fileName);
+    throw httpError(400, "เปิดรูปนี้ไม่ได้ กรุณาถ่ายใหม่");
+  }
+  await discardFile(file.filename);
+  Object.assign(file, { filename: fileName, mimetype: "image/jpeg", path: path.join(SECURE_UPLOAD_DIR, fileName) });
+}
 
 /** Delete an uploaded file that nothing points at. */
 export async function discardFile(fileName: string): Promise<void> {
@@ -31,7 +59,7 @@ export async function discardFile(fileName: string): Promise<void> {
 
 export function saveReceivingFile(
   file: Express.Multer.File,
-  owner: { deliveryNoteId: string } | { purchaseInvoiceId: string },
+  owner: { deliveryNoteId: string; deliveryNoteBikeId?: string } | { purchaseInvoiceId: string },
   userId: string
 ) {
   return prisma.receivingFile.create({
@@ -45,11 +73,11 @@ export const formatFile = (f: { id: string; mimeType: string; createdAt: Date })
   created_at: f.createdAt,
 });
 
-/** Send a stored file that belongs to the given note or invoice. */
+/** Send a stored file that belongs to the given note, invoice or bike. */
 export async function sendReceivingFile(
   res: Response,
   fileId: string,
-  owner: { deliveryNoteId: string } | { purchaseInvoiceId: string }
+  owner: Pick<Prisma.ReceivingFileWhereInput, "deliveryNoteId" | "purchaseInvoiceId" | "deliveryNoteBike">
 ): Promise<void> {
   const file = await prisma.receivingFile.findFirst({ where: { id: fileId, ...owner } });
   const filePath = file && path.resolve(SECURE_UPLOAD_DIR, path.basename(file.fileName));

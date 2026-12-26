@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import { BIKE_LABELS, bikeFacts, type BikeLike } from "@/lib/bike";
 
 /** What tells one bike from another. The shop always wants to see all of it together, in this order. */
 interface Facts {
@@ -59,5 +60,33 @@ export default function BikeFacts({ bike, frame, engine }: { bike: Facts; frame?
         {engine ?? <Engine number={bike.engine_number} />}
       </span>
     </span>
+  );
+}
+
+/** The four with their labels, each always in the same place, for a bike that has a card or a page of its own */
+export function BikeFields({ bike }: { bike: BikeLike }) {
+  const { name, version, color, frame, engine } = bikeFacts(bike);
+  const missing = "text-amber-700";
+  const model = "name" in bike ? bike.name : bike.model;
+  const values = [
+    <span key="model" className={`break-words font-semibold ${model ? "" : missing}`}>
+      {name}
+      {version && <span className="font-mono text-xs font-normal text-gray-500"> {version}</span>}
+    </span>,
+    <span key="color" className={`break-words font-semibold ${bike.color ? "" : missing}`}>
+      {color}
+    </span>,
+    <Frame key="frame" number={frame} />,
+    engine ? <Frame key="engine" number={engine} /> : <span className={missing}>ยังไม่มี</span>,
+  ];
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-sm text-gray-900">
+      {BIKE_LABELS.map((label, i) => (
+        <Fragment key={label}>
+          <dt className="text-xs text-gray-500">{label}</dt>
+          <dd className="min-w-0">{values[i]}</dd>
+        </Fragment>
+      ))}
+    </dl>
   );
 }

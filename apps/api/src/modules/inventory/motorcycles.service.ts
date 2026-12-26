@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { assertCostVat, costUpdate } from "../../lib/cost-vat.js";
 import { httpError } from "../../lib/http-error.js";
+import { formatFile } from "../../lib/receiving-files.js";
 import { fillFromCards, formatCard } from "../bike-cards/service.js";
 import type { CreateMotorcycleInput, ListMotorcyclesInput, SetPricesInput, UpdateMotorcycleInput } from "./motorcycles.schemas.js";
 
@@ -127,7 +128,13 @@ export async function getMotorcycle(id: string) {
   const motorcycle = await prisma.motorcycle.findUnique({
     where: { id },
     include: {
-      deliveryNoteBike: { select: { conditionNote: true, deliveryNote: { select: { id: true, noteNumber: true } } } },
+      deliveryNoteBike: {
+        select: {
+          conditionNote: true,
+          deliveryNote: { select: { id: true, noteNumber: true } },
+          labelPhotos: { orderBy: { createdAt: "asc" } },
+        },
+      },
       purchaseInvoiceItems: {
         where: { activeMotorcycleId: { not: null } },
         select: { purchaseInvoice: { select: { id: true, invoiceNumber: true, status: true } } },
@@ -148,6 +155,8 @@ export async function getMotorcycle(id: string) {
       note_id: received.deliveryNote.id,
       note_number: received.deliveryNote.noteNumber,
       condition_note: received.conditionNote,
+      /** Sent by GET /motorcycles/:id/label-photos/:fileId */
+      label_photos: received.labelPhotos.map(formatFile),
     },
     /** Says its brand and model. Null for a bike without one, and for one that was sold */
     card: card && formatCard(card),

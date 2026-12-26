@@ -117,6 +117,8 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "POST bike-receivings/:id/bikes": "เพิ่มรถในใบรับ",
   "PATCH bike-receivings/:id/bikes": "แก้ข้อมูลรถในใบรับ",
   "DELETE bike-receivings/:id/bikes/:id": "ลบรถออกจากใบรับ",
+  "POST bike-receivings/:id/bikes/:id/photos": "เพิ่มรูปป้ายรถ",
+  "DELETE bike-receivings/:id/bikes/:id/photos/:id": "ลบรูปป้ายรถ",
   "POST bike-receivings/:id/submit": "ส่งใบรับรถให้ผู้จัดการ",
   "POST bike-receivings/:id/return": "ส่งใบรับรถกลับให้ตรวจใหม่",
   "POST bike-receivings/:id/approve": "อนุมัติรถเข้าสต็อก",
