@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import MonthInput from "@/components/MonthInput";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice } from "@/lib/format";
 import { useLatest } from "../payments/helpers";
@@ -52,16 +53,12 @@ export function HistoryTab({ today, version, onOpen }: { today: string; version:
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <label htmlFor="cash-month" className="text-sm text-gray-600">
-          เดือน
-        </label>
-        <input
-          id="cash-month"
-          type="month"
+        <span className="text-sm text-gray-600">เดือน</span>
+        <MonthInput
+          label="เดือน"
           value={month}
-          max={today.slice(0, 7)}
-          onChange={(e) => setMonth(e.target.value)}
-          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm"
+          onChange={setMonth}
+          className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm"
         />
         {history && (
           <span className="text-sm text-gray-600">

@@ -113,30 +113,30 @@ function addGroupBand(ws: ExcelJS.Worksheet, row: number) {
 
 const EXAMPLE_CONTRACTS: Array<Partial<Record<(typeof CONTRACT_COLUMNS)[number]["key"], string | number>>> = [
   {
-    accountNo: "999-0001", contractDate: "5/2/2568", customerName: "นายตัวอย่าง ใจดี", idCard: "1234567890121",
+    accountNo: "999-0001", contractDate: "5/2/2025", customerName: "นายตัวอย่าง ใจดี", idCard: "1234567890121",
     phone: "0800000001", address: "1 ม.1 ต.ตัวอย่าง อ.ตัวอย่าง จ.ตัวอย่าง", reference1: "นางสมมุติ ใจดี 0800000002 (แม่)",
     brand: "Yamaha", model: "รุ่นตัวอย่าง A", color: "ดำ", chassis: "EXAMPLECHASSIS001", engine: "EX01E-000001", plate: "1กก 1",
-    hpPrice: 95000, down: 5000, numInstallments: 36, installmentAmount: 2500, firstDue: "5/3/2568",
+    hpPrice: 95000, down: 5000, numInstallments: 36, installmentAmount: 2500, firstDue: "5/3/2025",
     cashPrice: 67000, ratePerMonth: 1.25, remaining: 82500, notes: "กรอกการชำระทีละงวดในแผ่น การชำระ",
   },
   {
-    accountNo: "999-0002", contractDate: "16/4/2569", customerName: "นางสาวสมมุติ มั่นคง", idCard: "1111111111119",
+    accountNo: "999-0002", contractDate: "16/4/2026", customerName: "นางสาวสมมุติ มั่นคง", idCard: "1111111111119",
     phone: "0800000003", model: "รุ่นตัวอย่าง B", color: "เทา", chassis: "EXAMPLECHASSIS002", engine: "EX02E-000002",
-    hpPrice: 95520, down: 30000, numInstallments: 36, installmentAmount: 1820, firstDue: "16/5/2569",
+    hpPrice: 95520, down: 30000, numInstallments: 36, installmentAmount: 1820, firstDue: "16/5/2026",
     cashPrice: 77000, ratePerMonth: 1.09, paidThrough: 3, remaining: 60060, notes: "ใช้ทางลัด จ่ายครบแล้วถึงงวดที่ 3",
   },
   {
     accountNo: "999-0003", customerName: "นายเก่าแก่ จำไม่ได้", hpPrice: 40000, down: 4000, numInstallments: 24,
-    installmentAmount: 1500, firstDue: "1/8/2567", paidThrough: 20, remaining: 6000,
+    installmentAmount: 1500, firstDue: "1/8/2024", paidThrough: 20, remaining: 6000,
     notes: "ลูกค้าเก่ามาก ไม่มีข้อมูลรถ เบอร์ และเลขบัตร ก็นำเข้าได้",
   },
 ];
 
 const EXAMPLE_PAYMENTS: Array<Partial<Record<(typeof PAYMENT_COLUMNS)[number]["key"], string | number>>> = [
-  { accountNo: "999-0001", installment: "ดาวน์", paidDate: "5/2/2568", amount: 5000, receipt: "68ต-0001", payer: "ตัวอย่าง", receiver: "พนักงาน ก", channel: "เงินสด" },
-  { installment: "1", paidDate: "5/3/2568", amount: 2500, receipt: "68ต-0002", payer: "ตัวอย่าง", receiver: "พนักงาน ก" },
-  { installment: "2", paidDate: "2/4/2568", amount: 2500, receipt: "68ต-0003", payer: "สมมุติ", receiver: "พนักงาน ข" },
-  { installment: "3", paidDate: "4/6/2568", amount: 2500, receipt: "68ต-0004", payer: "ตัวอย่าง", receiver: "พนักงาน ข", penciled: 75 },
+  { accountNo: "999-0001", installment: "ดาวน์", paidDate: "5/2/2025", amount: 5000, receipt: "68ต-0001", payer: "ตัวอย่าง", receiver: "พนักงาน ก", channel: "เงินสด" },
+  { installment: "1", paidDate: "5/3/2025", amount: 2500, receipt: "68ต-0002", payer: "ตัวอย่าง", receiver: "พนักงาน ก" },
+  { installment: "2", paidDate: "2/4/2025", amount: 2500, receipt: "68ต-0003", payer: "สมมุติ", receiver: "พนักงาน ข" },
+  { installment: "3", paidDate: "4/6/2025", amount: 2500, receipt: "68ต-0004", payer: "ตัวอย่าง", receiver: "พนักงาน ข", penciled: 75 },
 ];
 
 const GUIDE: Array<{ text: string; style?: "title" | "head" }> = [
@@ -153,7 +153,7 @@ const GUIDE: Array<{ text: string; style?: "title" | "head" }> = [
   { text: "ระบบจะบันทึกวันจ่ายเป็นวันกำหนดของแต่ละงวด และเขียนกำกับไว้ว่าไม่ใช่วันจ่ายจริง ถ้าต้องการเลขใบเสร็จและวันจ่ายจริงให้กรอกแผ่น การชำระ" },
   { text: "" },
   { text: "วันที่", style: "head" },
-  { text: "พิมพ์ วัน/เดือน/ปี เช่น 5/3/2568 หรือ 5/3/68 หรือ 5/3/2025 หรือ 5 มี.ค. 68 ใช้ได้ทุกแบบ" },
+  { text: "พิมพ์ วัน/เดือน/ปี ค.ศ. เช่น 5/3/2025 ถ้ากระดาษเป็น พ.ศ. พิมพ์ตามนั้นได้เลย เช่น 5/3/2568 หรือ 5/3/68 หรือ 5 มี.ค. 68 ระบบแปลงเป็น ค.ศ. ให้" },
   { text: "" },
   { text: "ลูกค้าเก่าที่ข้อมูลไม่ครบ", style: "head" },
   { text: "ไม่มีเลขบัตร เบอร์โทร หรือข้อมูลรถ ให้เว้นว่าง อย่าใส่เลขมั่ว สัญญาและค่างวดจะเข้าระบบได้ แล้วมาเติมทีหลังในหน้า นำเข้าสัญญาเดิม" },

@@ -6,6 +6,7 @@ import {
   businessDate,
   formatThaiDate,
   formatThaiDateTime,
+  formatThaiMonth,
   isOverdue,
 } from "../../src/lib/dates";
 
@@ -31,10 +32,13 @@ describe("dates", () => {
     expect(isOverdue(day("2026-12-25"))).toBe(false);
   });
 
-  it("prints Thai dates and Thai time", () => {
-    expect(formatThaiDate(day("2026-12-24"))).toBe("24 ธันวาคม 2569");
-    expect(formatThaiDateTime(new Date("2026-12-23T17:30:00Z"))).toBe("24 ธันวาคม 2569 00:30 น.");
-    expect(formatThaiDate(null)).toBe("-");
+  it("writes day/month/year with the CE year, by the clock in Thailand", () => {
+    expect(formatThaiDate(day("2026-12-24"))).toBe("24/12/2026");
+    expect(formatThaiDate("2026-01-05")).toBe("05/01/2026");
+    expect(formatThaiDate("2026-12-31T17:00:00.000Z")).toBe("01/01/2027");
+    expect(formatThaiDateTime(new Date("2026-12-23T17:30:00Z"))).toBe("24/12/2026 00:30 น.");
+    expect([formatThaiDate(null), formatThaiDateTime(undefined)]).toEqual(["-", "-"]);
+    expect(formatThaiMonth(day("2026-12-01"))).toBe("ธันวาคม 2026");
   });
 
   it("accepts Gregorian and Buddhist-era dates up to today", () => {

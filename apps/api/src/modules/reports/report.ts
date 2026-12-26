@@ -64,8 +64,6 @@ export interface Period {
 export interface ReportContext {
   period: Period;
   shop: Shop;
-  /** Whether years print as พ.ศ. */
-  buddhist: boolean;
   /** Whether the reader may see cost prices, and so profit */
   seesCost: boolean;
 }

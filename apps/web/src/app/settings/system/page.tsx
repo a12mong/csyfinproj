@@ -19,7 +19,6 @@ interface SettingRow {
 const SYSTEM_KEYS = [
   "wholesale_credit_days",
   "receipt_next_number",
-  "date_format",
   "audit_retention_days",
   "customer_erasure_lock_years",
 ];
@@ -71,19 +70,6 @@ export default function SystemSettingsPage() {
     const v = values[row.key] ?? "";
     const set = (val: string) => setValues((prev) => ({ ...prev, [row.key]: val }));
 
-    if (row.key === "date_format") {
-      return (
-        <select
-          aria-label={row.label}
-          value={v || "buddhist"}
-          onChange={(e) => set(e.target.value)}
-          className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none"
-        >
-          <option value="buddhist">พ.ศ. (เช่น 20 ก.ค. 2569)</option>
-          <option value="gregorian">ค.ศ. (เช่น 20 ก.ค. 2026)</option>
-        </select>
-      );
-    }
     return (
       <input
         // Without limits it is not a number, such as the receipt number "69W-1456"
@@ -111,7 +97,7 @@ export default function SystemSettingsPage() {
             </div>
             <h1 className="text-2xl font-bold text-gray-900">ตั้งค่าระบบ</h1>
             <p className="text-sm text-gray-500 mt-1">
-              ข้อมูลร้าน การขายและใบเสร็จ รูปแบบการแสดงผล และนโยบายการเก็บข้อมูล (PDPA)
+              ข้อมูลร้าน การขายและใบเสร็จ และนโยบายการเก็บข้อมูล (PDPA)
             </p>
           </div>
 
@@ -145,11 +131,10 @@ export default function SystemSettingsPage() {
                 </div>
               ))}
               {!isAdmin && <p className="text-xs text-gray-500">เฉพาะ Admin เท่านั้นที่แก้การตั้งค่าได้</p>}
-              <p className="text-sm text-gray-600">ยอดเงินแสดงสตางค์เสมอเมื่อมีเศษสตางค์</p>
-              <p className="text-[11px] text-gray-400">
-                รูปแบบวันที่มีผลหลังรีเฟรชหน้าจอ · audit log
-                เก่ากว่ากำหนดจะถูกลบอัตโนมัติวันละครั้ง
+              <p className="text-sm text-gray-600">
+                ยอดเงินแสดงสตางค์เสมอเมื่อมีเศษสตางค์ · วันที่ทั้งระบบเป็น วัน/เดือน/ปี ค.ศ. เช่น 26/12/2026
               </p>
+              <p className="text-[11px] text-gray-400">audit log เก่ากว่ากำหนดจะถูกลบอัตโนมัติวันละครั้ง</p>
             </div>
           )}
         </div>

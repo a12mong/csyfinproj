@@ -1,21 +1,7 @@
-import { bangkokDayRange, bangkokMonthRange, bangkokNow, type DateRange } from "../../lib/dates.js";
+import { bangkokDayRange, bangkokMonthRange, bangkokNow, formatThaiDate, type DateRange } from "../../lib/dates.js";
 import type { Period } from "./report.js";
 
 const DAY_MS = 86_400_000;
-const MONTHS = [
-  "มกราคม",
-  "กุมภาพันธ์",
-  "มีนาคม",
-  "เมษายน",
-  "พฤษภาคม",
-  "มิถุนายน",
-  "กรกฎาคม",
-  "สิงหาคม",
-  "กันยายน",
-  "ตุลาคม",
-  "พฤศจิกายน",
-  "ธันวาคม",
-];
 
 const wholeNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const twoDecimals = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -45,25 +31,9 @@ export const asMoments = ({ start, end }: DateRange) => ({
   lt: new Date(`${end.toISOString().slice(0, 10)}T00:00:00+07:00`),
 });
 
-const yearOf = (day: Date, buddhist: boolean) => day.getUTCFullYear() + (buddhist ? 543 : 0);
-
-/** 25/12/2569 */
-export function shortDate(day: Date | null | undefined, buddhist: boolean): string {
-  if (!day) return "-";
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${two(day.getUTCDate())}/${two(day.getUTCMonth() + 1)}/${yearOf(day, buddhist)}`;
-}
-
-/** 25 ธันวาคม 2569 */
-export const longDate = (day: Date, buddhist: boolean): string =>
-  `${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]} ${yearOf(day, buddhist)}`;
-
-/** ธันวาคม 2569 */
-export const monthName = (day: Date, buddhist: boolean): string =>
-  `${MONTHS[day.getUTCMonth()]} ${yearOf(day, buddhist)}`;
-
-export function periodText({ from, to }: Period, buddhist: boolean): string {
+/** วันที่ 01/12/2026 ถึง 25/12/2026 */
+export function periodText({ from, to }: Period): string {
   return from.getTime() === to.getTime()
-    ? `ประจำวันที่ ${longDate(to, buddhist)}`
-    : `วันที่ ${longDate(from, buddhist)} ถึง ${longDate(to, buddhist)}`;
+    ? `ประจำวันที่ ${formatThaiDate(to)}`
+    : `วันที่ ${formatThaiDate(from)} ถึง ${formatThaiDate(to)}`;
 }

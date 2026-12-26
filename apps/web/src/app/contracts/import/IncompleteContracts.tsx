@@ -144,7 +144,7 @@ function CompleteForm({ contract, onSaved }: { contract: IncompleteContract; onS
   const needs = (m: IncompleteContract["missing"][number]) => contract.missing.includes(m);
   const [form, setForm] = useState({
     idCard: "", phone: "", brand: "Yamaha", model: "", color: "", chassis: "", engine: "",
-    year: String(Number(contract.contract_date.slice(0, 4)) + 543),
+    year: contract.contract_date.slice(0, 4),
     down: contract.down_payment === null ? "" : String(contract.down_payment),
     cashPrice: "",
   });
@@ -208,7 +208,7 @@ function CompleteForm({ contract, onSaved }: { contract: IncompleteContract; onS
             <Field label="ยี่ห้อ" value={form.brand} onChange={set("brand")} />
             <Field label="รุ่น" value={form.model} onChange={set("model")} />
             <Field label="สี" value={form.color} onChange={set("color")} />
-            <Field label="ปีรถ (พ.ศ.)" value={form.year} onChange={set("year")} inputMode="numeric" />
+            <Field label="ปีรถ (ค.ศ.)" value={form.year} onChange={set("year")} inputMode="numeric" />
             <Field label="เลขตัวถัง" value={form.chassis} onChange={set("chassis")} />
             <Field label="เลขเครื่อง" value={form.engine} onChange={set("engine")} />
             <Field label="เงินดาวน์" value={form.down} onChange={set("down")} inputMode="decimal" />

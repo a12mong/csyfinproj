@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asMoments, count, dayOf, longDate, money, monthOf, periodText, shortDate } from "../../src/modules/reports/format";
+import { asMoments, count, dayOf, money, monthOf, periodText } from "../../src/modules/reports/format";
 import { reportsHtml, splitIntoPages } from "../../src/modules/reports/print";
 import type { Report, Row, Sheet } from "../../src/modules/reports/report";
 
@@ -40,12 +40,9 @@ describe("Days on a report", () => {
     });
   });
 
-  it("writes them as the shop does, in either calendar", () => {
-    expect(shortDate(date("2026-01-05"), true)).toBe("05/01/2569");
-    expect(shortDate(date("2026-01-05"), false)).toBe("05/01/2026");
-    expect(shortDate(null, true)).toBe("-");
-    expect(longDate(date("2026-12-25"), true)).toBe("25 ธันวาคม 2569");
-    expect(periodText({ from: date("2026-12-25"), to: date("2026-12-25") }, true)).toBe("ประจำวันที่ 25 ธันวาคม 2569");
+  it("names one day, or the first and the last", () => {
+    expect(periodText({ from: date("2026-12-25"), to: date("2026-12-25") })).toBe("ประจำวันที่ 25/12/2026");
+    expect(periodText({ from: date("2026-12-01"), to: date("2026-12-25") })).toBe("วันที่ 01/12/2026 ถึง 25/12/2026");
   });
 });
 

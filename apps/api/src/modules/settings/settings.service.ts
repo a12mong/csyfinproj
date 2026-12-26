@@ -29,10 +29,6 @@ export const SETTING_KEYS = {
     label: "จำนวนตำแหน่งทศนิยม",
     description: "ไม่มีผลกับหน้าจอแล้ว ยอดเงินแสดงสตางค์เสมอเมื่อมีเศษสตางค์",
   },
-  date_format: {
-    label: "รูปแบบปีของวันที่",
-    description: "buddhist = พ.ศ. (ค่าเริ่มต้น), gregorian = ค.ศ.",
-  },
 } as const;
 
 export type SettingKey = keyof typeof SETTING_KEYS;
@@ -73,7 +69,6 @@ const SETTING_RULES: Record<SettingKey, { rule: string; parse: (value: string) =
     parse: (value) => (value === "" || RECEIPT_NUMBER.test(value.toUpperCase()) ? value.toUpperCase() : null),
   },
   decimal_places: { rule: "จำนวนตำแหน่งทศนิยมต้องเป็น 0 หรือ 2", parse: oneOf("0", "2") },
-  date_format: { rule: "รูปแบบปีต้องเป็น buddhist (พ.ศ.) หรือ gregorian (ค.ศ.)", parse: oneOf("buddhist", "gregorian") },
 };
 
 /**

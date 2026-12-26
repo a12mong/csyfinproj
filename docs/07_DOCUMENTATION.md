@@ -57,3 +57,20 @@ See `docs/03_API_CONTRACT.yml` for complete API endpoint documentation.
 ## Database Schema
 
 See `docs/02_DATABASE.yml` for table definitions and relationships.
+
+## Dates
+
+Everything people read or type is day/month/year with the CE year, like `26/12/2026`: screens, papers,
+reports, messages and LINE notifications. There is no setting for it.
+
+- **Screens:** `formatDate`, `formatDateTime` and `formatMonth` from `apps/web/src/lib/format.ts`.
+- **Date fields:** `components/DateInput.tsx` and `components/MonthInput.tsx`. Never `<input type="date">`
+  or `type="month"`: those follow the device, and an iPhone in Thai shows the Buddhist year.
+- **Papers, reports, messages:** `formatThaiDate`, `formatThaiDateTime` and `formatThaiMonth` from
+  `apps/api/src/lib/dates.ts`.
+- A month alone goes by its name: ธันวาคม 2026.
+- Days between the web and the API, and in the database, stay `YYYY-MM-DD`.
+- Years typed in the Buddhist era, as on the shop's own papers, are still understood in date fields, in
+  the Excel import and by the document reader, and become CE.
+- Document numbers that begin with the Buddhist year (`69W-0001`, `6912P-0001`) continue the shop's own
+  books and stay as they are.

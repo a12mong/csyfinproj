@@ -40,27 +40,46 @@ export function isOverdue(dueDate: Date, today: Date = todayInBangkok()): boolea
 
 // ─── Display ──────────────────────────────────────────────────────────────────
 
-/** 20 กรกฎาคม 2569 */
+// Every date people see is day/month/year with the CE year (ค.ศ.): on papers, in
+// reports, messages and LINE notifications. The web app does the same in lib/format.ts.
+
+const THAI_MONTHS = [
+  "มกราคม",
+  "กุมภาพันธ์",
+  "มีนาคม",
+  "เมษายน",
+  "พฤษภาคม",
+  "มิถุนายน",
+  "กรกฎาคม",
+  "สิงหาคม",
+  "กันยายน",
+  "ตุลาคม",
+  "พฤศจิกายน",
+  "ธันวาคม",
+];
+
+/** Year, month, day, hour and minute in Thailand, as text with its zeros */
+const thaiClock = (d: Date | string) =>
+  bangkokNow(new Date(d)).toISOString().split(/\D/) as [string, string, string, string, string];
+
+/** 20/07/2026: the day in Thailand, of a date-only value or of a moment */
 export function formatThaiDate(d: Date | string | null | undefined): string {
   if (!d) return "-";
-  return new Date(d).toLocaleDateString("th-TH", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  const [year, month, day] = thaiClock(d);
+  return `${day}/${month}/${year}`;
 }
 
-/** 20 กรกฎาคม 2569 14:30 น. */
+/** 20/07/2026 14:30 น. */
 export function formatThaiDateTime(d: Date | string | null | undefined): string {
   if (!d) return "-";
-  const time = new Date(d).toLocaleTimeString("th-TH", {
-    timeZone: "Asia/Bangkok",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  return `${formatThaiDate(d)} ${time} น.`;
+  const [, , , hour, minute] = thaiClock(d);
+  return `${formatThaiDate(d)} ${hour}:${minute} น.`;
+}
+
+/** กรกฎาคม 2026: a month has no day to write, so it goes by its name */
+export function formatThaiMonth(d: Date | string): string {
+  const [year, month] = thaiClock(d);
+  return `${THAI_MONTHS[Number(month) - 1]} ${year}`;
 }
 
 // ─── Input ────────────────────────────────────────────────────────────────────

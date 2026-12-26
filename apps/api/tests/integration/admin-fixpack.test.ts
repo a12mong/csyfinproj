@@ -34,7 +34,6 @@ describe("Settings", () => {
       ...["-1", "0", "", "29", "3651", "30.5", "9999999999", "๙๐"].map((v): [string, string] => ["audit_retention_days", v]),
       ...["-3", "0", "31", "2.5", ""].map((v): [string, string] => ["customer_erasure_lock_years", v]),
       ...["25", "abc", "1", ""].map((v): [string, string] => ["decimal_places", v]),
-      ...["xx", ""].map((v): [string, string] => ["date_format", v]),
       ...["ไม่ใช่ id !!", "shop", "@ab"].map((v): [string, string] => ["line_oa_basic_id", v]),
     ];
     for (const [key, value] of bad) {
@@ -42,7 +41,7 @@ describe("Settings", () => {
       expect([key, value, res.status]).toEqual([key, value, 400]);
       expect(await errorOf(res)).toMatch(/^ค่าไม่ถูกต้อง: /);
     }
-    for (const key of ["toString", "constructor", "lock.tax_invoice_number", "nothing"]) {
+    for (const key of ["toString", "constructor", "lock.tax_invoice_number", "nothing", "date_format"]) {
       expect((await put(key, "x")).status).toBe(404);
     }
     expect((await put("audit_retention_days", 90)).status).toBe(400);
@@ -55,7 +54,6 @@ describe("Settings", () => {
       ["audit_retention_days", " 030 ", "30"],
       ["customer_erasure_lock_years", "30", "30"],
       ["decimal_places", "2", "2"],
-      ["date_format", "buddhist", "buddhist"],
       ["line_oa_basic_id", "@400rbdse", "@400rbdse"],
       ["line_oa_basic_id", "", ""],
     ]) {

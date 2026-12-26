@@ -1,10 +1,11 @@
 "use client";
 
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import { apiFetch, API_BASE_URL } from "@/lib/api";
 import { countColors, DOCUMENT_TYPES, groupBySku, messageOf, uploadFile } from "@/lib/bikeReceiving";
-import { gregorianDate, priceDocument, sameMoney, toBaht, toSatang } from "@/lib/document-math";
+import { priceDocument, sameMoney, toBaht, toSatang } from "@/lib/document-math";
 import { formatDate, toNum } from "@/lib/format";
 import {
   AvailableNoteApi,
@@ -536,15 +537,13 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
       className={`${INPUT} ${headerCheck.includes(key) ? MARKED : PLAIN}`}
     />
   );
-  const dateInput = (key: "invoice_date" | "due_date") =>
-    headerInput(key, {
-      type: "date",
-      onBlur: (e) => {
-        const fixed = gregorianDate(e.target.value);
-        if (fixed !== e.target.value) setField(key, fixed);
-      },
-    });
-  const thai = (iso: string) => (iso ? formatDate(iso) : undefined);
+  const dateInput = (key: "invoice_date" | "due_date") => (
+    <DateInput
+      value={header[key]}
+      onChange={(day) => setField(key, day)}
+      className={`${INPUT} ${headerCheck.includes(key) ? MARKED : PLAIN}`}
+    />
+  );
 
   const title = invoice ? `ใบกำกับภาษีซื้อ ${invoice.invoice_number}` : "บันทึกใบกำกับภาษีซื้อ";
   const error = saveError ?? (tried && problemOf(tried === "confirm"));
@@ -692,10 +691,10 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
               <fieldset disabled={!editable} className="space-y-5">
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                   <Label text="เลขที่ใบกำกับภาษี">{headerInput("invoice_number")}</Label>
-                  <Label text="วันที่" hint={thai(header.invoice_date)}>
+                  <Label text="วันที่">
                     {dateInput("invoice_date")}
                   </Label>
-                  <Label text="ครบกำหนดชำระ" hint={thai(header.due_date)}>
+                  <Label text="ครบกำหนดชำระ">
                     {dateInput("due_date")}
                   </Label>
                   <Label text="ผู้จำหน่าย">

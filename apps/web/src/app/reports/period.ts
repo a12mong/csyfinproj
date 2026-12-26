@@ -1,22 +1,12 @@
 import { API_BASE_URL } from "@/lib/api";
+import { shiftDay, shiftMonth } from "@/lib/calendar";
 import { todayLocalISO } from "@/lib/format";
 import type { Period, ReportInfo, ReportSet } from "./types";
-
-/** A month as YYYY-MM; `offset` months away from the given one. */
-export function shiftMonth(month: string, offset: number): string {
-  const [year, number] = month.split("-").map(Number) as [number, number];
-  return new Date(Date.UTC(year, number - 1 + offset, 1)).toISOString().slice(0, 7);
-}
-
-const lastDayOf = (month: string) => {
-  const nextMonth = new Date(`${shiftMonth(month, 1)}-01T00:00:00Z`);
-  return new Date(nextMonth.getTime() - 86_400_000).toISOString().slice(0, 10);
-};
 
 /** The whole month, or up to today while it is still running. */
 export function monthPeriod(month: string): Period {
   const today = todayLocalISO();
-  const last = lastDayOf(month);
+  const last = shiftDay(`${shiftMonth(month, 1)}-01`, -1);
   return { from: `${month}-01`, to: last < today ? last : today };
 }
 

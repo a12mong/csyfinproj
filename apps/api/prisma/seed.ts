@@ -247,7 +247,6 @@ async function main() {
   console.log("Seeding system settings...");
   const settings: Array<[string, string]> = [
     ["line_oa_basic_id", "@400rbdse"],
-    ["date_format", "buddhist"],
     ["decimal_places", "2"],
     ["audit_retention_days", "365"],
     ["customer_erasure_lock_years", "5"],
