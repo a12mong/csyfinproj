@@ -20,7 +20,8 @@ export function DepositForm({ onClose, onSaved }: { onClose: () => void; onSaved
   const [kind, setKind] = useState<DepositKind>("booking");
   const [customer, setCustomer] = useState<Party | null>(null);
   const [bike, setBike] = useState<Motorcycle | null>(null);
-  const [inStock, setInStock] = useState<"yes" | "no">("yes");
+  // Hardly any deposit is for a motorcycle that stands in the shop
+  const [inStock, setInStock] = useState<"yes" | "no">("no");
   const [wanted, setWanted] = useState("");
   const [saleId, setSaleId] = useState("");
   const [saved, setSaved] = useState<{ deposit: Deposit; receipt: ReceiptRef } | null>(null);
@@ -111,8 +112,8 @@ export function DepositForm({ onClose, onSaved }: { onClose: () => void; onSaved
             <Segments
               label="รถที่จอง"
               options={[
-                { value: "yes", label: "มีรถในร้าน" },
                 { value: "no", label: "รอรถเข้า" },
+                { value: "yes", label: "มีรถในร้าน" },
               ]}
               value={inStock}
               onChange={setInStock}
