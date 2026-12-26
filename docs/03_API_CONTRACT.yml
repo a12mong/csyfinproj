@@ -310,7 +310,7 @@ endpoints:
 
     - method: GET
       path: "/api/v1/wholesale-bills/:id and /:id/print"
-      description: "One bill, as data or as a page to print: original and copy on one A4 sheet, or a sheet each"
+      description: "One bill, as data or as a page to print: original and copy on one A4 sheet, or a sheet each with ?copies=separate"
       auth: "sales.view or payments.view"
 
     - method: PATCH

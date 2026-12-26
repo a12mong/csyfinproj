@@ -204,7 +204,7 @@ describe("Receipts", () => {
     // On the original and on the copy, which always share a sheet
     expect(html.split(`ใบเสร็จรับเงินเลขที่ ${withReceipt.receipt.receipt_number}`)).toHaveLength(3);
     for (const text of [">ต้นฉบับ<", ">สำเนา<", "(ห้าหมื่นบาทถ้วน)"]) expect(html).toContain(text);
-    expect(html).not.toContain('data-layout="separate"');
+    expect(html).not.toContain("copies=separate");
   });
 });
 

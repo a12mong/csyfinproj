@@ -1,108 +1,112 @@
 import { describe, expect, it } from "vitest";
-import { PAPER_SCRIPT, printPage } from "../../src/lib/print-page";
+import { fontFile, SARABUN_CSS } from "../../src/lib/fonts";
+import { printPage, splitIntoPages, type Cell, type Column, type PaperParts } from "../../src/lib/print-page";
 import { DEFAULT_SHOP } from "../../src/lib/shop";
+import { breakLines, fitLines, widthOf } from "../../src/lib/text-lines";
 
-const HEIGHTS = { stacked: 484, side: 718, separate: 1058 };
+const FONT = { size: 3.5 };
 
-/** Runs the script on a page whose papers grow with their lines, as in a browser. */
-function open(lines: number, { separable = false, phone = false } = {}) {
-  const sheet = {
-    className: "sheet stacked",
-    classList: { add: (name: string) => void (sheet.className += ` ${name}`) },
-    querySelectorAll: (selector: string) => (selector === ".half" ? halves : papers),
-  };
-  const has = (name: string) => sheet.className.split(" ").includes(name);
-  const layout = () => (Object.keys(HEIGHTS) as Array<keyof typeof HEIGHTS>).find(has)!;
-  const halves = [0, 1].map(() => ({
-    get clientHeight() {
-      return HEIGHTS[layout()];
-    },
-  }));
-  const papers = [0, 1].map(() => {
-    const style: Record<string, string> = {};
-    return {
-      style,
-      get offsetHeight() {
-        return Math.round((parseFloat(style.fontSize!) / 13) * (250 + lines * (has("dense") ? 22 : 40)));
-      },
-    };
-  });
-  const buttons = ["stacked", "side", ...(separable ? ["separate"] : [])].map((key) => {
-    const button = {
-      dataset: { layout: key },
-      pressed: "",
-      click: () => {},
-      addEventListener: (_: string, listener: () => void) => void (button.click = listener),
-      setAttribute: (_: string, value: string) => void (button.pressed = value),
-    };
-    return button;
-  });
-  const notes = { small: { hidden: true }, turn: { hidden: true } };
-  const pageStyle = { textContent: "" };
-  const document = {
-    querySelector: (selector: string) =>
-      selector === ".sheet" ? sheet : notes[selector.includes("small") ? "small" : "turn"],
-    querySelectorAll: () => buttons,
-    createElement: () => pageStyle,
-    head: { appendChild: <T>(element: T) => element },
-  };
-  new Function("document", "CSS", PAPER_SCRIPT)(document, { supports: () => phone });
-  return {
-    look: () => ({
-      classes: sheet.className.replace("sheet ", ""),
-      size: Math.round((parseFloat(papers[0]!.style.fontSize!) / 13) * 100),
-      page: pageStyle.textContent.includes("landscape") ? "landscape" : "portrait",
-      pressed: buttons.filter((b) => b.pressed === "true").map((b) => b.dataset.layout),
-      notes: Object.entries(notes).flatMap(([name, note]) => (note.hidden ? [] : [name])),
-    }),
-    pick: (key: string) => buttons.find((b) => b.dataset.layout === key)!.click(),
-    fits: () => papers.every((paper, i) => paper.offsetHeight <= halves[i]!.clientHeight),
-  };
-}
-
-describe("The original and the copy on one sheet", () => {
-  it("lie one above the other, a longer list closer together", () => {
-    expect(open(4).look()).toEqual({ classes: "stacked", size: 100, page: "portrait", pressed: ["stacked"], notes: [] });
-    expect(open(12).look()).toMatchObject({ classes: "stacked dense", size: 94, page: "portrait" });
-  });
-
-  it("lie side by side when the letters would get small, and always fit", () => {
-    expect(open(20).look()).toMatchObject({ classes: "side dense", size: 100, page: "landscape", pressed: ["side"] });
-    for (const lines of [1, 6, 7, 15, 30, 45, 60]) {
-      const page = open(lines);
-      expect(page.fits(), `${lines} lines`).toBe(true);
-      page.pick("stacked");
-      expect(page.fits(), `${lines} lines, stacked`).toBe(true);
-      expect(page.look().page).toBe("portrait");
+describe("Lines of text", () => {
+  it("are no wider than their place and lose nothing", () => {
+    const texts = [
+      "ยอดจัดไฟแนนซ์จาก บริษัท ตัวอย่างลีสซิ่ง จำกัด (สำนักงานใหญ่) ค่ารถจักรยานยนต์ YAMAHA GRAND FILANO HYBRID",
+      "คำที่ยาวมากไม่มีเว้นวรรค".repeat(8),
+      "MLE00000000100000".repeat(6),
+    ];
+    for (const text of texts) {
+      for (const width of [20, 45, 110]) {
+        const lines = breakLines(text, width, FONT);
+        expect(lines.join("").replace(/ /g, "")).toBe(text.replace(/ /g, ""));
+        for (const line of lines) expect(widthOf(line, FONT)).toBeLessThanOrEqual(width);
+      }
     }
-    expect(open(60).look()).toMatchObject({ classes: "side dense", notes: ["small"] });
+    expect(breakLines("  ", 20, FONT)).toEqual([""]);
   });
 
-  it("get a sheet each only where that may be picked, by itself for a long list", () => {
-    const short = open(4, { separable: true });
-    expect(short.look().pressed).toEqual(["stacked"]);
-    short.pick("separate");
-    expect(short.look()).toMatchObject({ classes: "separate", size: 100, page: "portrait", pressed: ["separate"] });
-    expect(open(40, { separable: true }).look()).toMatchObject({ classes: "separate dense", size: 92 });
-    // More than a page of them goes on to the next in the usual size
-    expect(open(60, { separable: true }).look()).toMatchObject({ classes: "separate dense long", size: 100, notes: [] });
+  it("break between Thai words, and keep signs with the word they belong to", () => {
+    expect(breakLines("ค่ารถจักรยานยนต์ (สีแดง)", 20, FONT)).toEqual(["ค่ารถ", "จักรยานยนต์", "(สีแดง)"]);
+    // Marks above and below a letter take no width
+    expect(widthOf("ที่นี่", FONT)).toBe(widthOf("ทน", FONT));
   });
 
-  it("stay upright on a phone, which turns the page only by hand", () => {
-    const page = open(20, { phone: true });
-    expect(page.look()).toMatchObject({ classes: "stacked dense", page: "portrait", notes: [] });
-    page.pick("side");
-    expect(page.look()).toMatchObject({ page: "landscape", notes: ["turn"] });
+  it("get smaller where the place can't grow", () => {
+    expect(fitLines("ชื่อสั้น", 60, 1, FONT)).toEqual({ lines: ["ชื่อสั้น"], scale: 1 });
+    const long = "ห้างหุ้นส่วนจำกัด ชื่อร้านที่ยาวเป็นพิเศษ สาขาตัวอย่าง";
+    const { lines, scale } = fitLines(long, 60, 1, FONT);
+    expect(scale).toBeLessThan(1);
+    expect(lines.join(" ").replace(/ /g, "")).toBe(long.replace(/ /g, ""));
+    expect(fitLines("ยาว ".repeat(500), 60, 1, FONT)).toMatchObject({ scale: 0.5, lines: { length: 2 } });
   });
+});
 
-  it("carry the same text, with the choice of separate sheets only when asked for", () => {
-    const parts = { title: "ใบทดสอบ", facts: ["เลขที่ <1>"], notices: ["ยกเลิก & คืน"], body: "<p>รายการ</p>", signatures: [["ผู้รับ", "ก <b>"]] as [string, string][] };
-    const html = printPage(DEFAULT_SHOP, parts);
-    for (const text of ["<div>เลขที่ &lt;1&gt;</div>", "ยกเลิก &amp; คืน", "<p>รายการ</p>", "(ก &lt;b&gt;)", DEFAULT_SHOP.tax_id]) {
-      expect(html.split(text), text).toHaveLength(3);
+const COLUMNS: Column[] = [
+  { label: "ที่", width: 10 },
+  { label: "รายการ", width: 148 },
+  { label: "บาท", width: 32, align: "right" },
+];
+const parts = (rows: Cell[][], more: Partial<PaperParts> = {}): PaperParts => ({
+  title: "ใบทดสอบ",
+  facts: ["เลขที่ <1>", "วันที่ 1"],
+  party: { role: "ลูกค้า", name: "ก & ข", address: "1 ถนนทดสอบ", facts: ["โทร. 1"] },
+  columns: COLUMNS,
+  rows,
+  notes: ["(หนึ่งบาทถ้วน)"],
+  sums: [["ยอดรวม", 1234.5]],
+  signatures: [["ผู้จ่ายเงิน"], ["ผู้รับเงิน", "ผู้รับ <b>"]],
+  ...more,
+});
+const rowsOf = (n: number): Cell[][] => Array.from({ length: n }, (_, i) => [String(i + 1), `รายการที่ ${i + 1}`, "1.00"]);
+const count = (html: string, text: string) => html.split(text).length - 1;
+/** The papers of the page, as the text on them */
+const papersOf = (html: string) =>
+  html.split('<section class="paper">').slice(1).map((paper) => paper.split("</section>")[0]!.replace(/<[^>]*>/g, "\n"));
+
+describe("Papers with an original and a copy", () => {
+  it("take one sheet up to nine lines, and go on to the next with the page number", () => {
+    for (const [lines, pages] of [[1, 1], [9, 1], [10, 2], [18, 2], [30, 4]] as const) {
+      const html = printPage(DEFAULT_SHOP, parts(rowsOf(lines)));
+      expect(count(html, 'class="sheet"'), `${lines} lines`).toBe(pages);
+      const papers = papersOf(html);
+      expect(papers).toHaveLength(pages * 2);
+      papers.forEach((paper, i) => {
+        const page = Math.floor(i / 2) + 1;
+        // Each sheet has the same page of both
+        expect(paper).toContain(i % 2 === 0 ? "ต้นฉบับ" : "สำเนา");
+        if (pages === 1) expect(paper).not.toContain("หน้า 1/1");
+        else expect(paper).toContain(`หน้า ${page}/${pages}`);
+        // Heading, customer and signatures on all of them, the totals on the last
+        for (const text of [DEFAULT_SHOP.name, "เลขที่ &lt;1&gt;", "ก &amp; ข", "ผู้จ่ายเงิน", "(ผู้รับ &lt;b&gt;)"]) expect(paper).toContain(text);
+        for (const text of ["1,234.50", "(หนึ่งบาทถ้วน)"]) expect(paper.includes(text)).toBe(page === pages);
+        expect(paper.includes("ยังมีหน้าต่อไป")).toBe(page < pages);
+      });
+      for (let i = 1; i <= lines; i++) expect(count(html, `<div>รายการที่ ${i}</div>`)).toBe(2);
     }
-    for (const name of ["ต้นฉบับ", "สำเนา"]) expect(html.split(`>${name}<`)).toHaveLength(2);
-    expect(html).not.toContain('data-layout="separate"');
-    expect(printPage(DEFAULT_SHOP, { ...parts, separable: true })).toContain('data-layout="separate"');
+  });
+
+  it("have a sheet each when chosen, with more lines on it", () => {
+    const html = printPage(DEFAULT_SHOP, parts(rowsOf(40), { copies: "separate" }));
+    expect(count(html, 'class="sheet full"')).toBe(4);
+    expect(papersOf(html).map((p) => /ต้นฉบับ|สำเนา/.exec(p)![0] + /หน้า (\S+)/.exec(p)![1])).toEqual(["ต้นฉบับ1/2", "ต้นฉบับ2/2", "สำเนา1/2", "สำเนา2/2"]);
+    expect(html).toContain('href="?copies=together"');
+    expect(printPage(DEFAULT_SHOP, parts(rowsOf(1)))).not.toContain("?copies=");
+  });
+
+  it("split only a row that is longer than a page", () => {
+    const details = Array.from({ length: 20 }, (_, i) => `รายละเอียด ${i + 1}.`);
+    const pages = splitIntoPages([["1", "สั้น", "1.00"], ["2", { text: "ยาว", details }, "2.00"], ["3", "ท้าย", "3.00"]], COLUMNS, 50);
+    expect(pages[0]).toHaveLength(1);
+    const all = pages.flat().join("");
+    for (const text of [...details, "2.00", "ท้าย"]) expect(count(all, `>${text}<`), text).toBe(1);
+  });
+
+  it("keep a long frame number on one line", () => {
+    const columns: Column[] = [{ label: "ตัวถัง", width: 36, code: true }, { label: "บาท", width: 32 }];
+    const [[row]] = splitIntoPages([["CHASSIS-1798268012131185", "1.00"]], columns, 50) as [[string]];
+    expect(row).toMatch(/<div class="small" style="font-size:[\d.]+mm;line-height:[\d.]+mm">CHASSIS-1798268012131185<\/div>/);
+  });
+
+  it("bring their font", () => {
+    for (const name of SARABUN_CSS.match(/sarabun-[\w-]+\.woff2/g)!) expect(fontFile(name)).toContain(name);
+    expect(fontFile("../package.json")).toBeNull();
   });
 });
