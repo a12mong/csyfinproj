@@ -31,6 +31,8 @@ const LIST = { top: 38.9, head: 6 };
 const FOOT = { height: 15, line: 4.7, labels: 40, amounts: 32, pad: 1.5 };
 const SIGN = { height: 16, space: 6.5 };
 const CELL = { x: 1.5, y: 0.5, border: 0.27 };
+/** Around the list and the totals */
+const FRAME = 0.25;
 
 const listHeight = (paper: number) => paper - LIST.top - LIST.head - FOOT.height - SIGN.height;
 
@@ -60,13 +62,15 @@ const STYLE = `
   .copy { height: 5.2mm; display: flex; justify-content: flex-end; align-items: center; gap: 2mm; }
   .copy b { border: 0.25mm solid #333; border-radius: 0.8mm; padding: 0 2mm; line-height: 4.4mm; }
 
-  .party { top: ${mm(PARTY.top)}; height: ${mm(PARTY.height)}; display: flex; justify-content: space-between; border: 0.25mm solid #333; border-radius: 1mm; padding: 1mm ${mm(PARTY.pad)}; }
-  .name { display: flex; gap: 1.5mm; height: ${mm(TEXT.line)}; }
+  .party { top: ${mm(PARTY.top)}; height: ${mm(PARTY.height)}; display: flex; justify-content: space-between; border: 0.25mm solid #333; border-radius: 1mm; padding: 0.5mm ${mm(PARTY.pad)}; }
+  /* Room for the vowels below the name and above the address */
+  .name { display: flex; gap: 1.5mm; height: ${mm(TEXT.line)}; margin-bottom: 0.9mm; }
 
-  .list { top: ${mm(LIST.top)}; bottom: ${mm(FOOT.height + SIGN.height)}; border: 0.25mm solid #333; border-bottom: 0; overflow: hidden; }
+  .list { top: ${mm(LIST.top)}; bottom: ${mm(FOOT.height + SIGN.height)}; border: ${mm(FRAME)} solid #333; border-bottom: 0; overflow: hidden; }
   .list table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
   .list th { height: ${mm(LIST.head)}; padding: 0 ${mm(CELL.x)}; background: #f1f1f1; border-bottom: 0.25mm solid #333; text-align: left; font-size: ${mm(SMALL.size)}; }
-  .list td { padding: ${mm(CELL.y)} ${mm(CELL.x)}; vertical-align: top; }
+  /* Frame numbers in small letters stand on the same line as the rest of the row */
+  .list td { padding: ${mm(CELL.y)} ${mm(CELL.x)}; vertical-align: baseline; }
   .list tr + tr td { border-top: ${mm(CELL.border)} solid #ddd; }
   .list th.right, .list td.right { text-align: right; }
   .list th.center, .list td.center { text-align: center; }
@@ -74,12 +78,13 @@ const STYLE = `
   .list i { position: absolute; top: 0; bottom: 0; border-left: 0.25mm solid #999; }
   .same { display: inline; margin-left: 2mm; }
 
-  .foot { bottom: ${mm(SIGN.height)}; height: ${mm(FOOT.height)}; display: flex; border: 0.25mm solid #333; line-height: ${mm(FOOT.line)}; }
+  .foot { bottom: ${mm(SIGN.height)}; height: ${mm(FOOT.height)}; display: flex; border: ${mm(FRAME)} solid #333; line-height: ${mm(FOOT.line)}; }
   .foot > div { padding: 0.2mm ${mm(FOOT.pad)}; }
   .foot > div > div { height: ${mm(FOOT.line)}; }
   .foot .notes { flex: 1; }
   .foot .labels { width: ${mm(FOOT.labels)}; text-align: right; }
-  .foot .amounts { width: ${mm(FOOT.amounts)}; text-align: right; border-left: 0.25mm solid #999; }
+  /* Below the last column of the list */
+  .foot .amounts { width: ${mm(FOOT.amounts - FRAME * 2)}; text-align: right; border-left: 0.25mm solid #999; }
   .foot .labels div:last-child, .foot .amounts div:last-child { font-weight: bold; }
 
   .sign { bottom: 0; height: ${mm(SIGN.height)}; padding-top: ${mm(SIGN.space)}; display: flex; text-align: center; }
@@ -249,7 +254,7 @@ function paperHtml(shop: Shop, parts: PaperParts, copy: string, rows: string[], 
       <div class="right">${party.facts.map((fact) => place(fact, PARTY.right, 1, SMALL, "small")).join("")}</div>
     </div>
     <div class="list"><table>
-      <colgroup>${columns.map((c) => `<col style="width:${mm(c.width)}">`).join("")}</colgroup>
+      <colgroup>${columns.map((c, i) => `<col style="width:${mm(c.width - (i === columns.length - 1 ? FRAME * 2 : 0))}">`).join("")}</colgroup>
       <thead><tr>${columns.map((c) => `<th${align(c)}>${esc(c.label)}</th>`).join("")}</tr></thead>
       <tbody>${rows.join("")}</tbody>
     </table>${lines.map((x) => `<i style="left:${mm(x)}"></i>`).join("")}</div>
