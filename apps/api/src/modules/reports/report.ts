@@ -1,3 +1,4 @@
+import type { DateWriter } from "../../lib/dates.js";
 import type { Shop } from "../../lib/shop.js";
 
 // A report is built once, as text ready to read, and drawn twice: by print.ts on
@@ -64,6 +65,7 @@ export interface Period {
 export interface ReportContext {
   period: Period;
   shop: Shop;
+  dates: DateWriter;
   /** Whether the reader may see cost prices, and so profit */
   seesCost: boolean;
 }

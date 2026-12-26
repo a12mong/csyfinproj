@@ -40,8 +40,9 @@ export function isOverdue(dueDate: Date, today: Date = todayInBangkok()): boolea
 
 // ─── Display ──────────────────────────────────────────────────────────────────
 
-// Every date people see is day/month/year with the CE year (ค.ศ.): on papers, in
-// reports, messages and LINE notifications. The web app does the same in lib/format.ts.
+// Every date people see is day/month/year. On screens, in messages and in LINE
+// notifications the year is CE (ค.ศ.), as in the web app's lib/format.ts. Papers
+// and reports take the year chosen in the settings: see getPaperDates.
 
 const THAI_MONTHS = [
   "มกราคม",
@@ -58,29 +59,46 @@ const THAI_MONTHS = [
   "ธันวาคม",
 ];
 
+type Day = Date | string | null | undefined;
+
 /** Year, month, day, hour and minute in Thailand, as text with its zeros */
 const thaiClock = (d: Date | string) =>
   bangkokNow(new Date(d)).toISOString().split(/\D/) as [string, string, string, string, string];
 
-/** 20/07/2026: the day in Thailand, of a date-only value or of a moment */
-export function formatThaiDate(d: Date | string | null | undefined): string {
-  if (!d) return "-";
-  const [year, month, day] = thaiClock(d);
-  return `${day}/${month}/${year}`;
-}
+/** Ways to write a date-only value or a moment, by the clock in Thailand */
+function dateWriter(yearsAhead: number) {
+  const yearOf = (ce: string) => Number(ce) + yearsAhead;
 
-/** 20/07/2026 14:30 น. */
-export function formatThaiDateTime(d: Date | string | null | undefined): string {
-  if (!d) return "-";
-  const [, , , hour, minute] = thaiClock(d);
-  return `${formatThaiDate(d)} ${hour}:${minute} น.`;
+  /** 20/07/2026 */
+  const date = (d: Day): string => {
+    if (!d) return "-";
+    const [year, month, day] = thaiClock(d);
+    return `${day}/${month}/${yearOf(year)}`;
+  };
+  return {
+    date,
+    /** 20/07/2026 14:30 น. */
+    dateTime(d: Day): string {
+      if (!d) return "-";
+      const [, , , hour, minute] = thaiClock(d);
+      return `${date(d)} ${hour}:${minute} น.`;
+    },
+    /** กรกฎาคม 2026: a month has no day to write, so it goes by its name */
+    month(d: Date | string): string {
+      const [year, month] = thaiClock(d);
+      return `${THAI_MONTHS[Number(month) - 1]} ${yearOf(year)}`;
+    },
+  };
 }
+export type DateWriter = ReturnType<typeof dateWriter>;
 
-/** กรกฎาคม 2026: a month has no day to write, so it goes by its name */
-export function formatThaiMonth(d: Date | string): string {
-  const [year, month] = thaiClock(d);
-  return `${THAI_MONTHS[Number(month) - 1]} ${year}`;
-}
+/** 20/07/2026 */
+export const CE_DATES = dateWriter(0);
+/** 20/07/2569 */
+export const BUDDHIST_DATES = dateWriter(543);
+
+/** For everything but papers and reports: 20/07/2026 */
+export const formatThaiDate = CE_DATES.date;
 
 // ─── Input ────────────────────────────────────────────────────────────────────
 

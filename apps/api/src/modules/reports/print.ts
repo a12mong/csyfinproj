@@ -1,4 +1,4 @@
-import { formatThaiDateTime } from "../../lib/dates.js";
+import type { DateWriter } from "../../lib/dates.js";
 import { SARABUN_CSS } from "../../lib/fonts.js";
 import { esc } from "../../lib/html.js";
 import type { Shop } from "../../lib/shop.js";
@@ -246,6 +246,7 @@ footer .time { position: absolute; right: 0; font-size: 7pt; }
 
 export interface PrintOptions {
   shop: Shop;
+  dates: DateWriter;
   /** Opens the print dialog as soon as the page is there */
   printNow: boolean;
   /** Said above the reports, on screen only */
@@ -259,8 +260,8 @@ function sheetsToPrint({ sheets }: Report): Sheet[] {
 }
 
 /** One page to print with every report, in the given order. */
-export function reportsHtml(reports: Report[], { shop, printNow, notices }: PrintOptions): string {
-  const printedAt = formatThaiDateTime(new Date());
+export function reportsHtml(reports: Report[], { shop, dates, printNow, notices }: PrintOptions): string {
+  const printedAt = dates.dateTime(new Date());
   const remarks = [...notices, ...reports.flatMap((r) => r.checks.map((check) => `${r.title}: ${check}`))];
   return `<!DOCTYPE html>
 <html lang="th">

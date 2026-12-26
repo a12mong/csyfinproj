@@ -1,4 +1,4 @@
-import { formatThaiDate } from "../../lib/dates.js";
+import type { DateWriter } from "../../lib/dates.js";
 import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
 import { NOT_HELD, effectivePurpose, settledBy } from "../../lib/sale-receivables.js";
@@ -181,14 +181,14 @@ function summarySheet(
 
 // ─── Detail sheets ────────────────────────────────────────────────────────────
 
-function soldSheet(sold: SoldBike[], period: string, { seesCost }: ReportContext): Sheet {
+function soldSheet(sold: SoldBike[], period: string, { dates, seesCost }: ReportContext): Sheet {
   const rows = sold.map(
     (bike, i): Row => ({
       kind: "line",
       cells: [
         count(i + 1),
         bike.contract ?? "-",
-        formatThaiDate(bike.day),
+        dates.date(bike.day),
         bike.engine ?? "-",
         bike.invoice ?? "-",
         bike.kind,
@@ -236,9 +236,9 @@ interface Detail {
   amount: number;
 }
 
-function detailSheet(side: "รายได้" | "รายจ่าย", details: Detail[], period: string): Sheet {
+function detailSheet(side: "รายได้" | "รายจ่าย", details: Detail[], period: string, dates: DateWriter): Sheet {
   const rows = details.map(
-    (d): Row => ({ kind: "line", cells: [d.document, formatThaiDate(d.date), d.what, d.how, money(d.amount)] })
+    (d): Row => ({ kind: "line", cells: [d.document, dates.date(d.date), d.what, d.how, money(d.amount)] })
   );
   if (details.length > 0) {
     rows.push({
@@ -313,7 +313,7 @@ function expenseDetails(drawer: DrawerDay, transfers: Transfer[]): Detail[] {
 // ─── A month ──────────────────────────────────────────────────────────────────
 
 /** For a monthly set: one line per count instead of four sheets per day. */
-async function monthSheet({ from, to }: Period): Promise<Sheet> {
+async function monthSheet({ period: { from, to }, dates }: ReportContext): Promise<Sheet> {
   const counts = [];
   for (let month = monthOf(from).start; month <= to; month = monthOf(month).end) {
     counts.push(...(await listCounts(month.toISOString().slice(0, 7))).data.counts);
@@ -325,7 +325,7 @@ async function monthSheet({ from, to }: Period): Promise<Sheet> {
     (c): Row => ({
       kind: "line",
       cells: [
-        formatThaiDate(day(c.date)),
+        dates.date(day(c.date)),
         ...[c.opening, c.total_in, c.total_out, c.expected, c.counted, c.difference].map(money),
         c.status === "approved" ? "" : "รออนุมัติ",
       ],
@@ -347,7 +347,7 @@ async function monthSheet({ from, to }: Period): Promise<Sheet> {
   }
   return {
     title: "รายงานเงินสดรายวัน",
-    period: periodText({ from, to }),
+    period: periodText({ from, to }, dates),
     orientation: "portrait",
     columns: [
       { label: "วันที่นับ", width: 22 },
@@ -367,13 +367,13 @@ async function monthSheet({ from, to }: Period): Promise<Sheet> {
 // ─── Report ───────────────────────────────────────────────────────────────────
 
 export async function dailyCashFlow(context: ReportContext): Promise<Report> {
-  const { period } = context;
+  const { period, dates } = context;
   const report = (sheets: Sheet[], checks: string[] = []): Report => ({ key: "daily_cash_flow", title: TITLE, sheets, checks });
-  if (period.from < period.to) return report([await monthSheet(period)]);
+  if (period.from < period.to) return report([await monthSheet(context)]);
 
   const date = period.to;
   const [drawer, { sold, returned, checks }] = await Promise.all([getDrawerDay(date), bikesSold(date, context.seesCost)]);
-  const covered = periodText(period);
+  const covered = periodText(period, dates);
   if (!drawer) {
     const why = "วันนี้ไม่มีการนับเงินในเก๊ะ: ยังไม่เคยเริ่มนับเงินในระบบ หรือยอดไปรวมกับการนับครั้งถัดไป";
     const missing: Sheet = { title: TITLE, tab: SUMMARY, period: covered, orientation: "portrait", columns: [{ label: "รายการ", width: 1 }], rows: [], empty: why };
@@ -384,7 +384,7 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
   const since = day(drawer.since);
   const from = since < date ? dayAfter(since) : date;
   if (from < date) {
-    checks.push(`ยอดเงินรวมตั้งแต่ ${formatThaiDate(from)} เพราะไม่ได้นับเงินในวันก่อนหน้า ส่วนการขายรถและกำไรเป็นของวันนี้วันเดียว`);
+    checks.push(`ยอดเงินรวมตั้งแต่ ${dates.date(from)} เพราะไม่ได้นับเงินในวันก่อนหน้า ส่วนการขายรถและกำไรเป็นของวันนี้วันเดียว`);
   }
   const waiting = sumOf([...drawer.statement.money_in, ...drawer.statement.money_out], (l) => l.pending);
   if (waiting > 0) checks.push(`มีรายการรออนุมัติรวม ${money(waiting)} บาทอยู่ในยอดนี้แล้ว`);
@@ -425,8 +425,8 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
     [
       summarySheet(drawer, transfers, sold, returned, extras, covered, context),
       soldSheet(sold, covered, context),
-      detailSheet("รายได้", incomeDetails(drawer, transfers), covered),
-      detailSheet("รายจ่าย", expenseDetails(drawer, transfers), covered),
+      detailSheet("รายได้", incomeDetails(drawer, transfers), covered, dates),
+      detailSheet("รายจ่าย", expenseDetails(drawer, transfers), covered, dates),
     ],
     checks
   );

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { daysOf, readDate, shiftDay, shiftMonth, tidyDate } from "../../../web/src/lib/calendar";
 import { formatDate, formatDateTime, formatMonth } from "../../../web/src/lib/format";
-import { formatThaiDate, formatThaiMonth } from "../../src/lib/dates";
+import { CE_DATES, formatThaiDate } from "../../src/lib/dates";
 
 const WEB = join(__dirname, "../../../web/src");
 
@@ -18,7 +18,7 @@ describe("Dates in the web app", () => {
     expect(formatDate("2026-12-31T17:00:00.000Z")).toBe("01/01/2027");
     expect(formatDateTime("2026-12-31T17:05:09.000Z")).toBe("01/01/2027 00:05");
     expect(formatDateTime("2026-12-31T17:05:09.000Z", { seconds: true })).toBe("01/01/2027 00:05:09");
-    expect(formatMonth("2026-12")).toBe(formatThaiMonth("2026-12-01"));
+    expect(formatMonth("2026-12")).toBe(CE_DATES.month("2026-12-01"));
     expect([formatDate(null), formatDateTime(undefined)]).toEqual(["—", "—"]);
   });
 

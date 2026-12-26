@@ -1,4 +1,4 @@
-import { formatThaiDate } from "../../lib/dates.js";
+import type { DateWriter } from "../../lib/dates.js";
 import { prisma } from "../../lib/prisma.js";
 import { calculateVat } from "../../lib/vat.js";
 import { satang, sumOf } from "../finance/money.js";
@@ -43,6 +43,7 @@ function movementRows<T extends { event: StockEvent }>(
   name: string,
   opening: number,
   moves: T[],
+  dates: DateWriter,
   describe: (move: T) => string[]
 ): Row[] {
   let balance = opening;
@@ -52,7 +53,7 @@ function movementRows<T extends { event: StockEvent }>(
     return {
       kind: "line",
       cells: [
-        formatThaiDate(day),
+        dates.date(day),
         what,
         document,
         ...describe(move),
@@ -97,7 +98,7 @@ function addUp(totals: Totals, opening: number, events: StockEvent[]) {
   }
 }
 
-export async function stockMovement({ period }: ReportContext): Promise<Report> {
+export async function stockMovement({ period, dates }: ReportContext): Promise<Report> {
   const [bikes, parts, since, checks] = await Promise.all([
     bikesInStockSince(period.from),
     stockedParts(),
@@ -106,7 +107,7 @@ export async function stockMovement({ period }: ReportContext): Promise<Report> 
   ]);
   const inPeriod = (e: StockEvent) => e.day >= period.from && e.day <= period.to;
   const title = "รายงานสินค้าเคลื่อนไหว";
-  const covered = periodText(period);
+  const covered = periodText(period, dates);
 
   // Motorcycles, one group per model
   const models = new Map<string, StockBike[]>();
@@ -123,6 +124,7 @@ export async function stockMovement({ period }: ReportContext): Promise<Report> 
       key === model ? key : `${key} ${model}`,
       opening,
       moves,
+      dates,
       ({ bike }) => [bike.color, bike.engineNumber ?? "-", bike.chassisNumber]
     );
   });
@@ -136,7 +138,7 @@ export async function stockMovement({ period }: ReportContext): Promise<Report> 
     addUp(partTotals, opening, moves);
     if (moves.length === 0) return [];
     const name = [part.sku, part.name].filter(Boolean).join(" ");
-    return movementRows(name, opening, moves.map((event) => ({ event })), () => []);
+    return movementRows(name, opening, moves.map((event) => ({ event })), dates, () => []);
   });
 
   const footnotes = ["แสดงเฉพาะรายการที่มีรับหรือจ่ายในช่วงนี้ ส่วนยอดยกมาและคงเหลือทั้งหมดนับทุกรายการในสต็อก"];
@@ -180,7 +182,7 @@ export async function stockMovement({ period }: ReportContext): Promise<Report> 
 
   if (since && period.from < since) {
     checks.push(
-      `การปรับยอดอะไหล่ด้วยมือเริ่มเก็บประวัติเมื่อ ${formatThaiDate(since)} ยอดที่ปรับก่อนหน้านั้นรวมอยู่ในยอดยกมาแล้ว แต่ไม่แสดงเป็นรายการ`
+      `การปรับยอดอะไหล่ด้วยมือเริ่มเก็บประวัติเมื่อ ${dates.date(since)} ยอดที่ปรับก่อนหน้านั้นรวมอยู่ในยอดยกมาแล้ว แต่ไม่แสดงเป็นรายการ`
     );
   }
   return { key: "stock_movement", title, sheets, checks };
@@ -201,7 +203,7 @@ const salePrice = (sale: NonNullable<BikeOnReport["sale"]>) =>
 /** Nobody has entered a cost yet: null, or the 0 that older records were given. */
 const hasCost = (bike: StockBike) => bike.costPrice != null && Number(bike.costPrice) > 0;
 
-function bikesOnHand(bikes: StockBike[], { period, seesCost }: ReportContext): { sheet: Sheet; checks: string[] } {
+function bikesOnHand(bikes: StockBike[], { period, dates, seesCost }: ReportContext): { sheet: Sheet; checks: string[] } {
   const { to } = period;
   const month = monthOf(to);
   const listed: BikeOnReport[] = [];
@@ -229,14 +231,14 @@ function bikesOnHand(bikes: StockBike[], { period, seesCost }: ReportContext): {
       kind: "line",
       cells: [
         count(i + 1),
-        formatThaiDate(receipt.day),
+        dates.date(receipt.day),
         receipt.supplierInvoice ?? "-",
         modelKey(bike),
         bike.color,
         bike.engineNumber ?? "-",
         bike.chassisNumber,
         ...(seesCost ? [hasCost(bike) ? money(bike.costPrice) : "-", money(bike.costVat)] : []),
-        sale ? formatThaiDate(sale.saleDate) : "",
+        sale ? dates.date(sale.saleDate) : "",
         sale ? bikeInvoices(sale).join(", ") || "-" : "",
         price ? money(price.amountBeforeTax) : "",
         price ? money(price.vatAmount) : "",
@@ -271,7 +273,7 @@ function bikesOnHand(bikes: StockBike[], { period, seesCost }: ReportContext): {
     sheet: {
       title: `รายงานสต็อกคงเหลือ: ${BIKES}`,
       tab: BIKES,
-      period: `ณ วันที่ ${formatThaiDate(to)}`,
+      period: `ณ วันที่ ${dates.date(to)}`,
       orientation: "landscape",
       columns: visible([
         { label: "ลำดับ", width: 11, align: "right" },
@@ -299,7 +301,7 @@ function bikesOnHand(bikes: StockBike[], { period, seesCost }: ReportContext): {
 }
 
 export async function stockOnHand(context: ReportContext): Promise<Report> {
-  const { period, seesCost } = context;
+  const { period, dates, seesCost } = context;
   const [bikes, parts, waiting] = await Promise.all([
     bikesInStockSince(monthOf(period.to).start),
     stockedParts(),
@@ -340,7 +342,7 @@ export async function stockOnHand(context: ReportContext): Promise<Report> {
       {
         title: `${title}: ${PARTS}`,
         tab: PARTS,
-        period: `ณ วันที่ ${formatThaiDate(period.to)}`,
+        period: `ณ วันที่ ${dates.date(period.to)}`,
         orientation: "portrait",
         columns: visible([
           { label: "ลำดับ", width: 12, align: "right" },

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { factories } from "../factories";
-import { formatThaiMonth } from "../../src/lib/dates";
+import { CE_DATES } from "../../src/lib/dates";
 import { TEST_API_URL, asRead, generateToken, makeRequest, parallel, todayIso } from "../helpers";
 import { testPrisma as prisma } from "../setup";
 
@@ -501,7 +501,7 @@ describe("Report sets", () => {
     expect(html).toContain("data-print-now");
     // Day/month/year with the CE year; a month alone goes by its name
     expect(html).toContain(`ณ วันที่ ${asRead(today)}`);
-    expect(html).toContain(`เดือนภาษี ${formatThaiMonth(today)}`);
+    expect(html).toContain(`เดือนภาษี ${CE_DATES.month(today)}`);
   });
 
   it("leaves out reports the user may not read, and says which", async () => {

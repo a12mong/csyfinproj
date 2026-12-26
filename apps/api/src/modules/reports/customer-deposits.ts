@@ -1,5 +1,4 @@
 import type { Prisma } from "@prisma/client";
-import { formatThaiDate } from "../../lib/dates.js";
 import { prisma } from "../../lib/prisma.js";
 import { DEPOSIT_LABELS, ledgerInclude, payoutStatus } from "../deposits/ledger.js";
 import { sumOf } from "../finance/money.js";
@@ -87,7 +86,7 @@ const totalOf = (movements: Movement[], way: Way) => sumOf(movements.filter((m) 
 /** What the shop still holds after these movements */
 const heldAfter = (movements: Movement[]) => sumOf(movements, (m) => (m.way === "received" ? m.amount : -m.amount));
 
-export async function customerDeposits({ period }: ReportContext): Promise<Report> {
+export async function customerDeposits({ period, dates }: ReportContext): Promise<Report> {
   const deposits = await prisma.customerDeposit.findMany({
     // Closed before the period: nothing of it moved since. One closed later may have been open then
     where: { payments: { some: { paymentDate: { lte: period.to } } } },
@@ -110,7 +109,7 @@ export async function customerDeposits({ period }: ReportContext): Promise<Repor
     ({ deposit, movement }): Row => ({
       kind: "line",
       cells: [
-        formatThaiDate(movement.day),
+        dates.date(movement.day),
         deposit.depositNumber,
         deposit.customer.name,
         movement.detail,
@@ -133,7 +132,7 @@ export async function customerDeposits({ period }: ReportContext): Promise<Repor
       kind: "line",
       cells: [
         deposit.depositNumber,
-        formatThaiDate(first?.day),
+        dates.date(first?.day),
         deposit.customer.name,
         purposeOf(deposit),
         money(received),
@@ -151,7 +150,7 @@ export async function customerDeposits({ period }: ReportContext): Promise<Repor
     {
       title: `${TITLE}: เคลื่อนไหว`,
       tab: "เคลื่อนไหว",
-      period: periodText(period),
+      period: periodText(period, dates),
       orientation: "landscape",
       columns: [
         { label: "วันที่", width: 20 },
@@ -173,7 +172,7 @@ export async function customerDeposits({ period }: ReportContext): Promise<Repor
     {
       title: `${TITLE}: คงเหลือ`,
       tab: "คงเหลือ",
-      period: `ณ วันที่ ${formatThaiDate(period.to)}`,
+      period: `ณ วันที่ ${dates.date(period.to)}`,
       orientation: "landscape",
       columns: [
         { label: "เลขที่", width: 28 },

@@ -23,6 +23,7 @@ import { prisma } from "../../lib/prisma.js";
 import { saleReceivables } from "../../lib/sale-receivables.js";
 import { getShop } from "../../lib/shop.js";
 import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
+import { getPaperDates } from "../settings/settings.service.js";
 
 export const contractsRouter: IRouter = Router();
 
@@ -130,7 +131,7 @@ function print(render: typeof generateCoverPageHtml) {
       const fullId = (await userCan(req, "customers.view_pii")) || (await userCan(req, "contracts.edit"));
       const receivables = await Promise.all(data.contractSales.map((cs) => saleReceivables(prisma, cs.saleId)));
       const downPaid = receivables.flat().reduce((sum, r) => sum + (r.purpose === "down_payment" ? r.approved : 0), 0);
-      res.send(render(data, { maskId: !fullId, downPaid, shop: await getShop() }));
+      res.send(render(data, { maskId: !fullId, downPaid, shop: await getShop(), dates: await getPaperDates() }));
     } catch (err: unknown) {
       const { statusCode, message } = err as { statusCode?: number; message?: string };
       if (!statusCode) console.error("[contracts] print:", err);

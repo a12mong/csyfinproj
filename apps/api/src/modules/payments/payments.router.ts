@@ -22,6 +22,7 @@ import { copiesOf } from "../../lib/print-page.js";
 import { prisma } from "../../lib/prisma.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
 import { getShop } from "../../lib/shop.js";
+import { getPaperDates } from "../settings/settings.service.js";
 
 export const paymentsRouter: IRouter = Router();
 
@@ -161,6 +162,7 @@ paymentsRouter.get("/invoices/:id/print", requireAuth, requirePermission("paymen
     const html = generateInvoiceHtml(invoice, {
       maskId: !fullId,
       shop: await getShop(),
+      dates: await getPaperDates(),
       receiptNumber: receipt?.receipt_number,
       copies: copiesOf(req.query),
     });

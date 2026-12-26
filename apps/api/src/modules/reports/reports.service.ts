@@ -2,6 +2,7 @@ import { prisma } from "../../lib/prisma.js";
 import { httpError } from "../../lib/http-error.js";
 import { getShop } from "../../lib/shop.js";
 import type { PermissionKey } from "../../middleware/auth.js";
+import { getPaperDates } from "../settings/settings.service.js";
 import { dailyCashFlow } from "./cash-flow.js";
 import { customerDeposits } from "./customer-deposits.js";
 import type { Period, Report, ReportContext, ReportKey } from "./report.js";
@@ -87,13 +88,13 @@ export function listReports(can: Can) {
 export async function buildReports(keys: ReportKey[], period: Period, can: Can) {
   const allowed = keys.filter((key) => mayRead(key, can));
   if (allowed.length === 0) throw httpError(403, "ไม่มีสิทธิ์ดูรายงานนี้");
-  const shop = await getShop();
-  const context: ReportContext = { period, shop, seesCost: can(COST) };
+  const [shop, dates] = await Promise.all([getShop(), getPaperDates()]);
+  const context: ReportContext = { period, shop, dates, seesCost: can(COST) };
 
   // One after another: each reads a lot, and other screens need the database too
   const reports: Report[] = [];
   for (const key of allowed) reports.push(await REPORTS[key].build(context));
-  return { shop, reports, refused: keys.filter((key) => !allowed.includes(key)) };
+  return { shop, dates, reports, refused: keys.filter((key) => !allowed.includes(key)) };
 }
 
 // ─── Sets ─────────────────────────────────────────────────────────────────────

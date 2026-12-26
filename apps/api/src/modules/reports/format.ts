@@ -1,4 +1,4 @@
-import { bangkokDayRange, bangkokMonthRange, bangkokNow, formatThaiDate, type DateRange } from "../../lib/dates.js";
+import { bangkokDayRange, bangkokMonthRange, bangkokNow, type DateRange, type DateWriter } from "../../lib/dates.js";
 import type { Period } from "./report.js";
 
 const DAY_MS = 86_400_000;
@@ -32,8 +32,8 @@ export const asMoments = ({ start, end }: DateRange) => ({
 });
 
 /** วันที่ 01/12/2026 ถึง 25/12/2026 */
-export function periodText({ from, to }: Period): string {
+export function periodText({ from, to }: Period, dates: DateWriter): string {
   return from.getTime() === to.getTime()
-    ? `ประจำวันที่ ${formatThaiDate(to)}`
-    : `วันที่ ${formatThaiDate(from)} ถึง ${formatThaiDate(to)}`;
+    ? `ประจำวันที่ ${dates.date(to)}`
+    : `วันที่ ${dates.date(from)} ถึง ${dates.date(to)}`;
 }

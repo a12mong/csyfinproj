@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BUDDHIST_DATES,
+  CE_DATES,
   bangkokDayRange,
   bangkokMonthRange,
   bangkokNow,
   businessDate,
   formatThaiDate,
-  formatThaiDateTime,
-  formatThaiMonth,
   isOverdue,
 } from "../../src/lib/dates";
 
@@ -36,9 +36,17 @@ describe("dates", () => {
     expect(formatThaiDate(day("2026-12-24"))).toBe("24/12/2026");
     expect(formatThaiDate("2026-01-05")).toBe("05/01/2026");
     expect(formatThaiDate("2026-12-31T17:00:00.000Z")).toBe("01/01/2027");
-    expect(formatThaiDateTime(new Date("2026-12-23T17:30:00Z"))).toBe("24/12/2026 00:30 น.");
-    expect([formatThaiDate(null), formatThaiDateTime(undefined)]).toEqual(["-", "-"]);
-    expect(formatThaiMonth(day("2026-12-01"))).toBe("ธันวาคม 2026");
+    expect(CE_DATES.dateTime(new Date("2026-12-23T17:30:00Z"))).toBe("24/12/2026 00:30 น.");
+    expect([formatThaiDate(null), CE_DATES.dateTime(undefined)]).toEqual(["-", "-"]);
+    expect(CE_DATES.month(day("2026-12-01"))).toBe("ธันวาคม 2026");
+  });
+
+  it("writes the same with the พ.ศ. year for papers of a shop that wants it", () => {
+    expect(BUDDHIST_DATES.date("2026-12-31T17:00:00.000Z")).toBe("01/01/2570");
+    expect(BUDDHIST_DATES.date(day("2024-02-29"))).toBe("29/02/2567");
+    expect(BUDDHIST_DATES.dateTime(new Date("2026-12-23T17:30:00Z"))).toBe("24/12/2569 00:30 น.");
+    expect(BUDDHIST_DATES.month(day("2026-12-01"))).toBe("ธันวาคม 2569");
+    expect(BUDDHIST_DATES.date(null)).toBe("-");
   });
 
   it("accepts Gregorian and Buddhist-era dates up to today", () => {

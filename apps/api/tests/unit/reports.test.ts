@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BUDDHIST_DATES, CE_DATES } from "../../src/lib/dates";
 import { asMoments, count, dayOf, money, monthOf, periodText } from "../../src/modules/reports/format";
 import { reportsHtml, splitIntoPages } from "../../src/modules/reports/print";
 import type { Report, Row, Sheet } from "../../src/modules/reports/report";
@@ -21,7 +22,7 @@ const sheet = (rows: Row[], extra: Partial<Sheet> = {}): Sheet => ({
   ...extra,
 });
 const report = (sheets: Sheet[], checks: string[] = []): Report => ({ key: "sales_vat", title: "รายงานทดสอบ", sheets, checks });
-const print = (reports: Report[], printNow = false) => reportsHtml(reports, { shop, printNow, notices: [] });
+const print = (reports: Report[], printNow = false) => reportsHtml(reports, { shop, dates: CE_DATES, printNow, notices: [] });
 
 describe("Figures on a report", () => {
   it("writes a zero without a minus", () => {
@@ -41,8 +42,9 @@ describe("Days on a report", () => {
   });
 
   it("names one day, or the first and the last", () => {
-    expect(periodText({ from: date("2026-12-25"), to: date("2026-12-25") })).toBe("ประจำวันที่ 25/12/2026");
-    expect(periodText({ from: date("2026-12-01"), to: date("2026-12-25") })).toBe("วันที่ 01/12/2026 ถึง 25/12/2026");
+    expect(periodText({ from: date("2026-12-25"), to: date("2026-12-25") }, CE_DATES)).toBe("ประจำวันที่ 25/12/2026");
+    expect(periodText({ from: date("2026-12-01"), to: date("2026-12-25") }, CE_DATES)).toBe("วันที่ 01/12/2026 ถึง 25/12/2026");
+    expect(periodText({ from: date("2026-12-01"), to: date("2026-12-25") }, BUDDHIST_DATES)).toBe("วันที่ 01/12/2569 ถึง 25/12/2569");
   });
 });
 

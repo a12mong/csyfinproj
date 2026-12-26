@@ -19,6 +19,7 @@ interface SettingRow {
 const SYSTEM_KEYS = [
   "wholesale_credit_days",
   "receipt_next_number",
+  "date_format",
   "audit_retention_days",
   "customer_erasure_lock_years",
 ];
@@ -29,6 +30,9 @@ const LIMITS: Record<string, { min: number; max: number; placeholder: string }> 
   audit_retention_days: { min: 30, max: 3650, placeholder: "365" },
   customer_erasure_lock_years: { min: 1, max: 30, placeholder: "5" },
 };
+
+/** Chosen from a list, so what applies until someone saves it has to show */
+const DEFAULTS: Record<string, string> = { date_format: "gregorian" };
 
 export default function SystemSettingsPage() {
   const { user } = useAuth();
@@ -44,7 +48,7 @@ export default function SystemSettingsPage() {
       .then((res) => {
         const rows = res.data.filter((s) => SYSTEM_KEYS.includes(s.key));
         setSettings(rows);
-        setValues(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+        setValues(Object.fromEntries(rows.map((r) => [r.key, r.value || (DEFAULTS[r.key] ?? "")])));
       })
       .catch((err) => setLoadError(err instanceof Error ? err.message : "โหลดการตั้งค่าไม่สำเร็จ"))
       .finally(() => setLoading(false));
@@ -70,6 +74,19 @@ export default function SystemSettingsPage() {
     const v = values[row.key] ?? "";
     const set = (val: string) => setValues((prev) => ({ ...prev, [row.key]: val }));
 
+    if (row.key === "date_format") {
+      return (
+        <select
+          aria-label={row.label}
+          value={v}
+          onChange={(e) => set(e.target.value)}
+          className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none"
+        >
+          <option value="gregorian">ค.ศ. (เช่น 26/12/2026)</option>
+          <option value="buddhist">พ.ศ. (เช่น 26/12/2569)</option>
+        </select>
+      );
+    }
     return (
       <input
         // Without limits it is not a number, such as the receipt number "69W-1456"
@@ -97,7 +114,7 @@ export default function SystemSettingsPage() {
             </div>
             <h1 className="text-2xl font-bold text-gray-900">ตั้งค่าระบบ</h1>
             <p className="text-sm text-gray-500 mt-1">
-              ข้อมูลร้าน การขายและใบเสร็จ และนโยบายการเก็บข้อมูล (PDPA)
+              ข้อมูลร้าน การขายและใบเสร็จ วันที่ในเอกสาร และนโยบายการเก็บข้อมูล (PDPA)
             </p>
           </div>
 
@@ -131,9 +148,7 @@ export default function SystemSettingsPage() {
                 </div>
               ))}
               {!isAdmin && <p className="text-xs text-gray-500">เฉพาะ Admin เท่านั้นที่แก้การตั้งค่าได้</p>}
-              <p className="text-sm text-gray-600">
-                ยอดเงินแสดงสตางค์เสมอเมื่อมีเศษสตางค์ · วันที่ทั้งระบบเป็น วัน/เดือน/ปี ค.ศ. เช่น 26/12/2026
-              </p>
+              <p className="text-sm text-gray-600">ยอดเงินแสดงสตางค์เสมอเมื่อมีเศษสตางค์</p>
               <p className="text-[11px] text-gray-400">audit log เก่ากว่ากำหนดจะถูกลบอัตโนมัติวันละครั้ง</p>
             </div>
           )}
