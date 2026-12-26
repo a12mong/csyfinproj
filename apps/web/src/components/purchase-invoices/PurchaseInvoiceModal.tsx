@@ -2,6 +2,7 @@
 
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import FormModal from "@/components/FormModal";
+import BikeFacts, { Frame, ModelColor } from "@/components/receiving/BikeFacts";
 import { apiFetch, API_BASE_URL } from "@/lib/api";
 import { countColors, DOCUMENT_TYPES, groupBySku, messageOf, uploadFile } from "@/lib/bikeReceiving";
 import { gregorianDate, priceDocument, sameMoney, toBaht, toSatang } from "@/lib/document-math";
@@ -108,16 +109,6 @@ function Label({ text: label, hint, children }: { text: string; hint?: ReactNode
       {children}
       {hint && <span className="mt-0.5 block text-xs text-gray-500">{hint}</span>}
     </label>
-  );
-}
-
-/** A frame number with the digits that tell bikes apart made to stand out */
-function Frame({ number }: { number: string }) {
-  return (
-    <span className="whitespace-nowrap font-mono text-xs text-gray-500">
-      {number.slice(0, -6)}
-      <span className="text-sm font-bold text-gray-900">{number.slice(-6)}</span>
-    </span>
   );
 }
 
@@ -739,7 +730,7 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
                   <ul className="mt-1 space-y-0.5">
                     {leftOut.map((l) => (
                       <li key={l.chassis_number}>
-                        <span className="font-mono">{l.chassis_number}</span>{" "}
+                        <BikeFacts bike={{ ...l, model: l.bike?.model }} />
                         {l.state !== "matched" && LINE_PROBLEMS[l.state](l)}
                       </li>
                     ))}
@@ -928,11 +919,8 @@ function Picker({
                               className="h-5 w-5 shrink-0 rounded border-gray-300 text-primary-600"
                             />
                             <span className="min-w-0 flex-1">
-                              <Frame number={bike.chassis_number} />
-                              <span className="block truncate text-xs text-gray-500">
-                                {[bike.model_version, bike.model, bike.color].filter(Boolean).join(" · ")}
-                                {bike.status === "sold" && <span className="text-amber-700"> · ขายแล้ว</span>}
-                              </span>
+                              <BikeFacts bike={bike} />
+                              {bike.status === "sold" && <span className="block text-xs text-amber-700">ขายแล้ว</span>}
                             </span>
                             {on && <span className="text-xs font-medium text-primary-700">ในใบกำกับ</span>}
                           </label>
@@ -1119,13 +1107,14 @@ function Group({
           const line = lineOf.get(r.bike.id)!;
           return (
             <li key={r.bike.id} className="grid grid-cols-2 items-center gap-x-3 gap-y-1.5 px-3 py-2 md:grid-cols-12">
-              <div className="md:col-span-3">
+              <div className="min-w-0 md:col-span-4">
+                <ModelColor bike={{ model_version: r.sku, model: r.bike.model, color: r.color }} />
                 <Frame number={r.bike.chassis_number} />
-                <span className="block truncate text-xs text-gray-500">
-                  {[r.color, r.bike.note && `ใบส่งของ ${r.bike.note.supplier_doc_number ?? r.bike.note.note_number}`]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
+                {r.bike.note && (
+                  <span className="block truncate text-xs text-gray-500">
+                    ใบส่งของ {r.bike.note.supplier_doc_number ?? r.bike.note.note_number}
+                  </span>
+                )}
                 {r.readAs && <span className="block text-xs text-amber-700">ในรูปอ่านได้ {r.readAs}</span>}
               </div>
               <input
@@ -1138,7 +1127,7 @@ function Group({
                   r.check.includes("engine") || !r.engine.trim() ? MARKED : PLAIN
                 } font-mono placeholder:font-sans md:col-span-3`}
               />
-              <div className="col-span-2 flex items-center justify-end gap-3 text-right text-xs text-gray-500 md:col-span-6">
+              <div className="col-span-2 flex items-center justify-end gap-3 text-right text-xs text-gray-500 md:col-span-5">
                 {perBike && editable ? (
                   <input
                     type="number"
