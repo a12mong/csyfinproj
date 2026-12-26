@@ -77,6 +77,10 @@ function pieces(text: string): string[] {
   return joined;
 }
 
+/** Width of the longest piece that a line can't be broken in, e.g. a figure or a document number. */
+export const longestPiece = (text: string, font: Font): number =>
+  Math.max(0, ...pieces(text).map((piece) => widthOf(piece.trim(), font)));
+
 /** The text in lines no wider than `width` millimetres. Never empty. */
 export function breakLines(text: string, width: number, font: Font): string[] {
   const lines: string[] = [];

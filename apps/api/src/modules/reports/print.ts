@@ -1,105 +1,83 @@
 import { formatThaiDateTime } from "../../lib/dates.js";
+import { SARABUN_CSS } from "../../lib/fonts.js";
 import { esc } from "../../lib/html.js";
 import type { Shop } from "../../lib/shop.js";
+import { breakLines, longestPiece } from "../../lib/text-lines.js";
 import type { Column, Report, Row, Sheet } from "./report.js";
 
-// Reports on A4. The pages are split here and not by the browser, so that every
-// page carries the heading, its own number and "ยังมีหน้าต่อไป", as on the
-// shop's paper reports. Sizes are in millimetres.
+// Reports on A4. Every page of a sheet has the same places for the heading, the
+// column labels, the list, the summary and the foot, whatever is on it: only the
+// rows move. The lines and pages are therefore broken here and not by the browser.
+// Sizes are in millimetres.
 
 const PAPER = {
   portrait: { width: 190, height: 277 },
   landscape: { width: 277, height: 190 },
 } as const;
-const FONT_PT = 8.5;
-const EM = FONT_PT * 0.3528;
-const LINE = EM * 1.35;
+const MARGIN = 10;
+const PT = 0.3528;
+const FONT = { size: 8.5 * PT };
+const LINE = 4.05;
 const CELL_PADDING = { x: 1.2, y: 0.8 };
+const RULE = 0.3;
 const TITLE_LINE = 6;
 const NOTE_LINE = 4.5;
-/** "ยังมีหน้าต่อไป", the printing time and a little to spare */
-const FOOT = 14;
+/** "ยังมีหน้าต่อไป" and the printing time */
+const FOOT = 6;
+
+const mm = (n: number) => `${Number(n.toFixed(2))}mm`;
 
 // ─── Measuring ────────────────────────────────────────────────────────────────
 
-const NO_WIDTH = /[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/;
-
-/** Roughly how wide the text prints; rather too wide than too narrow. */
-function textWidth(text: string): number {
-  let ems = 0;
-  for (const char of text) {
-    if (NO_WIDTH.test(char)) continue;
-    if (/[ .,:;/|'()\-]/.test(char)) ems += 0.36;
-    else if (/\d/.test(char)) ems += 0.56;
-    else if (/[A-Z]/.test(char)) ems += 0.68;
-    else ems += 0.6;
-  }
-  return ems * EM;
-}
-
-/** A column may be exactly as wide as its text: rounding must not make that two lines. */
-const linesIn = (text: string, width: number) =>
-  Math.max(1, Math.ceil(textWidth(text) / Math.max(1, width - CELL_PADDING.x * 2) - 0.001));
-
-const heightOf = (lines: number) => lines * LINE + CELL_PADDING.y * 2;
-
 const total = (numbers: number[]) => numbers.reduce((sum, n) => sum + n, 0);
 
-/** Totals are bold, so wider than the figures above them */
-const BOLD = 1.1;
-
-/** Longest a single word may make its column; anything longer is broken */
-const WORD_LIMIT = 45;
-
-/** Width of the longest figure, date or number in the text. Thai has no spaces and may break anywhere. */
-const longestWord = (text: string) =>
-  Math.max(0, ...text.split(/\s+/).map((word) => (/[\u0e00-\u0e7f]/.test(word) ? 0 : textWidth(word))));
-
-/** Width of each column in millimetres, as given, but wide enough to keep figures and frame numbers on one line. */
-function columnWidths({ columns, orientation, rows }: Sheet): number[] {
-  const needed = columns.map(() => 0);
-  for (const row of rows) {
-    if (row.kind === "group") continue;
-    const first = columns.length - row.cells.length;
-    row.cells.forEach((text, i) => {
-      const width = longestWord(text) * (row.kind === "total" ? BOLD : 1);
-      needed[first + i] = Math.max(needed[first + i]!, Math.min(width, WORD_LIMIT) + CELL_PADDING.x * 2);
-    });
-  }
-  const paper = PAPER[orientation].width;
-  if (total(needed) > paper) return needed.map((width) => (width / total(needed)) * paper);
-
-  // What a wide column takes comes off the others, in proportion
-  const fixed = columns.map(() => false);
-  for (;;) {
-    const room = paper - total(needed.filter((_, i) => fixed[i]));
-    const shares = total(columns.filter((_, i) => !fixed[i]).map((c) => c.width));
-    const widths = columns.map((c, i) => (fixed[i] ? needed[i]! : (c.width / shares) * room));
-    const short = widths.findIndex((width, i) => !fixed[i] && width < needed[i]!);
-    if (short < 0) return widths;
-    fixed[short] = true;
-  }
+/** Width of each column. It never depends on what is in it, so a report always looks the same. */
+function columnWidths({ columns, orientation }: Sheet): number[] {
+  const shares = total(columns.map((c) => c.width));
+  return columns.map((c) => (c.width / shares) * PAPER[orientation].width);
 }
 
-function rowHeight(row: Row, widths: number[]): number {
-  if (row.kind === "line") return heightOf(Math.max(...row.cells.map((text, i) => linesIn(text, widths[i]!))));
-  if (row.kind === "group") return heightOf(1);
-  const labelWidth = total(widths.slice(0, widths.length - row.cells.length));
-  return heightOf(linesIn(row.label, labelWidth));
+interface Text {
+  lines: string[];
+  /** Below 1 where a figure or number would not fit in the usual size */
+  scale: number;
 }
+
+/** The text of a cell. Names go on to a next line; a figure or a document number is never broken. */
+function fit(text: string, width: number, bold = false): Text {
+  // A little to spare for rounding
+  const room = (width - CELL_PADDING.x * 2) * 0.98;
+  const scale = Math.min(1, Math.max(0.5, Math.floor((room / longestPiece(text, { ...FONT, bold })) * 20) / 20));
+  return { lines: breakLines(text, room, { size: FONT.size * scale, bold }), scale };
+}
+
+const heightOf = (texts: Text[]) => Math.max(...texts.map((t) => t.lines.length)) * LINE + CELL_PADDING.y * 2;
+
+/** What stands in each cell of a row, and how many columns the first one takes */
+function rowTexts(row: Row, widths: number[]): { texts: Text[]; span: number } {
+  if (row.kind === "line") return { texts: row.cells.map((text, i) => fit(text, widths[i]!)), span: 1 };
+  if (row.kind === "group") return { texts: [fit(row.text, total(widths), true)], span: widths.length };
+  const span = widths.length - row.cells.length;
+  return {
+    texts: [fit(row.label, total(widths.slice(0, span)), true), ...row.cells.map((text, i) => fit(text, widths[span + i]!, true))],
+    span,
+  };
+}
+
+const rowHeight = (row: Row, widths: number[]) =>
+  heightOf(rowTexts(row, widths).texts) + (row.kind === "total" ? RULE : 0);
 
 const hasGroups = (columns: Column[]) => columns.some((c) => c.group);
 
-/** Height left for rows on a page of the sheet. */
-function roomForRows(sheet: Sheet, widths: number[]): number {
-  const heading = (3 + (sheet.heading?.length ?? 0)) * TITLE_LINE;
-  const labels = heightOf(Math.max(...sheet.columns.map((c, i) => linesIn(c.label, widths[i]!))));
-  const groups = hasGroups(sheet.columns) ? heightOf(1) : 0;
-  return PAPER[sheet.orientation].height - heading - labels - groups - FOOT;
+/** Where everything stands on the pages of a sheet, from the top. The same on each of them. */
+function placesOf(sheet: Sheet, widths: number[]) {
+  const labels = heightOf(sheet.columns.map((c, i) => fit(c.label, widths[i]!))) + (hasGroups(sheet.columns) ? heightOf([{ lines: [""], scale: 1 }]) : 0);
+  const closing = ((sheet.summary?.length ?? 0) + (sheet.footnotes?.length ?? 0)) * NOTE_LINE;
+  const list = (3 + (sheet.heading?.length ?? 0)) * TITLE_LINE + 1;
+  const foot = PAPER[sheet.orientation].height - FOOT;
+  const summary = foot - closing - (closing > 0 ? 2 : 0);
+  return { list, labels, summary, foot, room: summary - list - labels - RULE * 3 };
 }
-
-const closingHeight = ({ summary = [], footnotes = [] }: Sheet) =>
-  (summary.length + footnotes.length) * NOTE_LINE + (summary.length + footnotes.length > 0 ? 3 : 0);
 
 // ─── Pages ────────────────────────────────────────────────────────────────────
 
@@ -115,10 +93,10 @@ function takeLastLine(page: Row[]): Row[] {
   return taken[0]!.kind === "line" && above?.kind === "group" ? [continued(above.text), ...taken] : taken;
 }
 
-/** The sheet's rows, page by page. The last page also has room for the summary and footnotes. */
+/** The sheet's rows, page by page. */
 export function splitIntoPages(sheet: Sheet): Row[][] {
   const widths = columnWidths(sheet);
-  const room = roomForRows(sheet, widths);
+  const { room } = placesOf(sheet, widths);
   const pages: Row[][] = [[]];
   let used = 0;
   let group: Row | null = null;
@@ -143,7 +121,6 @@ export function splitIntoPages(sheet: Sheet): Row[][] {
     used += height;
     if (row.kind === "total") group = null;
   });
-  if (used + closingHeight(sheet) > room) newPage();
   return pages;
 }
 
@@ -151,35 +128,41 @@ export function splitIntoPages(sheet: Sheet): Row[][] {
 
 const alignment = ({ align = "left" }: Column) => (align === "left" ? "" : ` class="${align}"`);
 
-function headRows(columns: Column[]): string {
+const textHtml = ({ lines, scale }: Text) => {
+  const html = lines.map(esc).join("<br>");
+  return scale < 1 ? `<span style="font-size:${mm(FONT.size * scale)}">${html}</span>` : html;
+};
+
+function headRows(columns: Column[], widths: number[]): string {
+  const label = (c: Column) => textHtml(fit(c.label, widths[columns.indexOf(c)]!));
   if (!hasGroups(columns)) {
-    return `<tr>${columns.map((c) => `<th${alignment(c)}>${esc(c.label)}</th>`).join("")}</tr>`;
+    return `<tr>${columns.map((c) => `<th${alignment(c)}>${label(c)}</th>`).join("")}</tr>`;
   }
   const top = columns.map((column, i) => {
-    if (!column.group) return `<th rowspan="2"${alignment(column)}>${esc(column.label)}</th>`;
+    if (!column.group) return `<th rowspan="2"${alignment(column)}>${label(column)}</th>`;
     if (columns[i - 1]?.group === column.group) return "";
     const end = columns.findIndex((c, j) => j > i && c.group !== column.group);
     return `<th colspan="${(end < 0 ? columns.length : end) - i}" class="center">${esc(column.group)}</th>`;
   });
-  const below = columns.filter((c) => c.group).map((c) => `<th${alignment(c)}>${esc(c.label)}</th>`);
+  const below = columns.filter((c) => c.group).map((c) => `<th${alignment(c)}>${label(c)}</th>`);
   return `<tr>${top.join("")}</tr><tr>${below.join("")}</tr>`;
 }
 
-function bodyRow(row: Row, columns: Column[]): string {
-  const cell = (text: string, column: Column) => `<td${alignment(column)}>${esc(text)}</td>`;
-  if (row.kind === "group") return `<tr class="group"><td colspan="${columns.length}">${esc(row.text)}</td></tr>`;
-  if (row.kind === "line") return `<tr>${row.cells.map((text, i) => cell(text, columns[i]!)).join("")}</tr>`;
-  const labelled = columns.length - row.cells.length;
-  const cells = row.cells.map((text, i) => cell(text, columns[labelled + i]!)).join("");
-  return `<tr class="total"><td colspan="${labelled}">${esc(row.label)}</td>${cells}</tr>`;
+function bodyRow(row: Row, columns: Column[], widths: number[]): string {
+  const { texts, span } = rowTexts(row, widths);
+  const cells = texts.map((text, i) => {
+    if (i === 0 && row.kind !== "line") return `<td colspan="${span}">${textHtml(text)}</td>`;
+    return `<td${alignment(columns[row.kind === "line" ? i : span + i - 1]!)}>${textHtml(text)}</td>`;
+  });
+  return `<tr${row.kind === "line" ? "" : ` class="${row.kind}"`}>${cells.join("")}</tr>`;
 }
 
 function sheetHtml(sheet: Sheet, shop: Shop, printedAt: string): string {
   const pages = splitIntoPages(sheet);
   const { columns, summary = [], footnotes = [] } = sheet;
-  const colgroup = columnWidths(sheet)
-    .map((w) => `<col style="width:${((w / PAPER[sheet.orientation].width) * 100).toFixed(2)}%">`)
-    .join("");
+  const widths = columnWidths(sheet);
+  const places = placesOf(sheet, widths);
+  const colgroup = widths.map((w) => `<col style="width:${mm(w)}">`).join("");
 
   return pages
     .map((rows, i) => {
@@ -187,9 +170,9 @@ function sheetHtml(sheet: Sheet, shop: Shop, printedAt: string): string {
       const body =
         sheet.rows.length === 0
           ? `<tr><td colspan="${columns.length}" class="center">${esc(sheet.empty)}</td></tr>`
-          : rows.map((row) => bodyRow(row, columns)).join("");
+          : rows.map((row) => bodyRow(row, columns, widths)).join("");
       return `
-<section class="sheet ${sheet.orientation}">
+<section class="sheet ${sheet.orientation}"><div class="places">
   <header>
     <div class="page">หน้า ${i + 1}/${pages.length}</div>
     <h1>${esc(shop.name)}</h1>
@@ -197,59 +180,66 @@ function sheetHtml(sheet: Sheet, shop: Shop, printedAt: string): string {
     <p>${esc(sheet.period)}</p>
     ${(sheet.heading ?? []).map((line) => `<p class="heading">${esc(line)}</p>`).join("")}
   </header>
-  ${body && `<table><colgroup>${colgroup}</colgroup><thead>${headRows(columns)}</thead><tbody>${body}</tbody></table>`}
-  ${isLast ? "" : `<p class="more">*** ยังมีหน้าต่อไป ***</p>`}
-  ${
-    isLast && summary.length > 0
-      ? `<dl>${summary.map((s) => `<div><dt>${esc(s.label)}</dt><dd>${esc(s.value)}</dd></div>`).join("")}</dl>`
-      : ""
-  }
-  ${isLast ? footnotes.map((note) => `<p class="note">${esc(note)}</p>`).join("") : ""}
-  <footer>พิมพ์เมื่อ ${esc(printedAt)}</footer>
-</section>`;
+  <div class="list" style="top:${mm(places.list)};height:${mm(places.summary - places.list)}">
+    <table><colgroup>${colgroup}</colgroup><thead style="height:${mm(places.labels)}">${headRows(columns, widths)}</thead><tbody>${body}</tbody></table>
+  </div>
+  <div class="closing" style="top:${mm(places.summary + 1)}">
+    ${
+      isLast && summary.length > 0
+        ? `<dl>${summary.map((s) => `<div><dt>${esc(s.label)}</dt><dd>${esc(s.value)}</dd></div>`).join("")}</dl>`
+        : ""
+    }
+    ${isLast ? footnotes.map((note) => `<p class="note">${esc(note)}</p>`).join("") : ""}
+  </div>
+  <footer style="top:${mm(places.foot)}"><span class="more">${isLast ? "" : "*** ยังมีหน้าต่อไป ***"}</span><span class="time">พิมพ์เมื่อ ${esc(printedAt)}</span></footer>
+</div></section>`;
     })
     .join("");
 }
 
 const STYLE = `
-@page { size: A4 portrait; margin: 10mm; }
-@page landscape { size: A4 landscape; margin: 10mm; }
+${SARABUN_CSS}
+/* No margins: a browser would print its own date and address there */
+@page { size: A4 portrait; margin: 0; }
+@page landscape { size: A4 landscape; margin: 0; }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: 'Sarabun', 'TH Sarabun New', 'Leelawadee UI', 'Thonburi', 'Loma', Tahoma, sans-serif; font-size: ${FONT_PT}pt; line-height: 1.35; color: #000; }
-.sheet { width: ${PAPER.portrait.width}mm; }
-.sheet.landscape { page: landscape; width: ${PAPER.landscape.width}mm; }
+body { margin: 0; font-family: 'Sarabun', 'Noto Sans Thai', 'Leelawadee UI', 'Thonburi', 'Loma', Tahoma, sans-serif; font-size: ${mm(FONT.size)}; line-height: ${mm(LINE)}; color: #000; -webkit-text-size-adjust: 100%; }
+.sheet { width: 210mm; height: 296mm; padding: ${MARGIN}mm; overflow: hidden; break-inside: avoid; }
+.sheet.landscape { page: landscape; width: 297mm; height: 209mm; }
 .sheet + .sheet { break-before: page; }
-header { position: relative; text-align: center; }
+.places { position: relative; height: ${PAPER.portrait.height}mm; white-space: nowrap; }
+.landscape .places { height: ${PAPER.landscape.height}mm; }
+.places > * { position: absolute; left: 0; width: 100%; }
+header { top: 0; text-align: center; }
 h1, h2, header p { margin: 0; line-height: ${TITLE_LINE}mm; }
 h1 { font-size: 12pt; }
 h2 { font-size: 11pt; font-weight: normal; }
 header p { font-size: 9.5pt; }
 header p.heading { text-align: left; }
 .page { position: absolute; right: 0; top: 0; font-size: 9pt; }
-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 1mm; }
-th, td { padding: ${CELL_PADDING.y}mm ${CELL_PADDING.x}mm; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.list { overflow: hidden; border-top: ${RULE}mm solid #000; border-bottom: ${RULE}mm solid #000; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+th, td { padding: ${CELL_PADDING.y}mm ${CELL_PADDING.x}mm; text-align: left; vertical-align: top; }
 th { font-weight: normal; vertical-align: middle; }
-thead { border-top: 0.3mm solid #000; border-bottom: 0.3mm solid #000; }
-tbody { border-bottom: 0.3mm solid #000; }
-tr { break-inside: avoid; }
+thead tr:last-child th, thead th[rowspan] { border-bottom: ${RULE}mm solid #000; }
 .right { text-align: right; }
-td.right { white-space: nowrap; }
 .center { text-align: center; }
 .group td { font-weight: bold; }
-.total td { font-weight: bold; border-top: 0.2mm solid #000; }
-.more { margin: 1.5mm 0 0; text-align: center; }
-dl { margin: 3mm 0 0; }
+.total td { font-weight: bold; border-top: ${RULE}mm solid #000; }
+.total + .group td, .total + tr:not(.total) td { border-top: 0; }
+dl { margin: 0; }
 dl div { display: flex; gap: 4mm; line-height: ${NOTE_LINE}mm; }
 dt { width: 60mm; }
 dd { margin: 0; width: 35mm; text-align: right; }
 .note { margin: 0; line-height: ${NOTE_LINE}mm; }
-footer { margin-top: 1.5mm; font-size: 7pt; text-align: right; }
+footer { height: ${FOOT}mm; line-height: ${FOOT}mm; text-align: center; }
+footer .time { position: absolute; right: 0; font-size: 7pt; }
 @media screen {
   body { background: #e5e7eb; }
-  .sheet { background: #fff; margin: 6mm auto; padding: 10mm; box-sizing: content-box; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+  .sheet { background: #fff; margin: 6mm auto; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 }
 @media print { .no-print { display: none; } }
-.bar { padding: 4mm 6mm; background: #fff; border-bottom: 1px solid #d1d5db; font-size: 10.5pt; }
+.bar { padding: 4mm 6mm; background: #fff; border-bottom: 1px solid #d1d5db; font-size: 10.5pt; line-height: 1.4; }
 .bar button { padding: 2.5mm 6mm; background: #0284c7; color: #fff; border: 0; border-radius: 5px; font: inherit; font-weight: bold; cursor: pointer; }
 .bar ul { margin: 3mm 0 0; padding-left: 6mm; color: #92400e; }
 `;
@@ -285,7 +275,7 @@ export function reportsHtml(reports: Report[], { shop, printNow, notices }: Prin
   ${remarks.length > 0 ? `<ul>${remarks.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
 </div>
 ${reports.flatMap((r) => sheetsToPrint(r).map((sheet) => sheetHtml(sheet, shop, printedAt))).join("")}
-<script src="/api/v1/static/print.js?v=2"></script>
+<script src="/api/v1/static/print.js?v=3"></script>
 </body>
 </html>`;
 }

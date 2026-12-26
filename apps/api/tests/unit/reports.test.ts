@@ -77,20 +77,13 @@ describe("splitIntoPages", () => {
     }
   });
 
-  it("takes the last line along when the summary needs another page", () => {
+  it("keeps room for the summary on every page, so that all of them look the same", () => {
     const summary = Array.from({ length: 8 }, (_, i) => ({ label: `ยอด ${i}`, value: "1" }));
-    const totals: Row[] = [
-      { kind: "total", label: "รวม", cells: ["1"] },
-      { kind: "total", label: "ขาย", cells: ["1"] },
-    ];
-    const full = splitIntoPages(sheet(lines(200)))[0]!.length;
-    const rows = [...lines(full - 2), ...totals];
-    expect(splitIntoPages(sheet(rows))).toHaveLength(1);
-    expect(splitIntoPages(sheet(rows, { summary }))).toEqual([rows.slice(0, -3), rows.slice(-3)]);
-
-    const group: Row = { kind: "group", text: "A" };
-    const [, last] = splitIntoPages(sheet([group, ...lines(full - 2), totals[0]!], { summary }));
-    expect(last).toEqual([{ kind: "group", text: "A (ต่อ)" }, line(full - 2), totals[0]]);
+    const perPage = (extra: Partial<Sheet>) => splitIntoPages(sheet(lines(200), extra)).slice(0, -1).map((page) => page.length);
+    const [plain, summed] = [perPage({}), perPage({ summary })];
+    expect(new Set(plain).size).toBe(1);
+    expect(new Set(summed).size).toBe(1);
+    expect(summed[0]).toBeLessThan(plain[0]!);
   });
 });
 
@@ -101,19 +94,28 @@ describe("reportsHtml", () => {
     expect(html.match(/ยังมีหน้าต่อไป/g)).toHaveLength(1);
   });
 
-  it("gives a column of figures the width its longest total needs", () => {
-    const widths = (amount: string) => {
-      const columns = [
-        { label: "รายการ", width: 150 },
-        { label: "ยอด", width: 10, align: "right" as const },
-      ];
-      const html = print([report([sheet([{ kind: "total", label: "รวม", cells: [amount] }], { columns })])]);
-      return [...html.matchAll(/<col style="width:([\d.]+)%">/g)].map((m) => Number(m[1]));
-    };
-    const [narrow, wide] = [widths("1.00"), widths("12,757,900.00")];
-    expect(wide[1]! / 100 * 190).toBeGreaterThan(20);
-    expect(wide[1]).toBeGreaterThan(narrow[1]!);
-    expect(Math.round(wide[0]! + wide[1]!)).toBe(100);
+  it("never changes the columns: a figure too long for its own gets smaller letters", () => {
+    const columns = [
+      { label: "รายการ", width: 150 },
+      { label: "ยอด", width: 20, align: "right" as const },
+    ];
+    const html = (amount: string) => print([report([sheet([{ kind: "total", label: "รวม", cells: [amount] }], { columns })])]);
+    const widths = (page: string) => page.match(/<col style="width:[\d.]+mm">/g);
+    const [short, long] = [html("1.00"), html("112,757,900.00")];
+    expect(widths(short)).toHaveLength(2);
+    expect(widths(long)).toEqual(widths(short));
+    expect(short).toContain('<td class="right">1.00</td>');
+    expect(long).toMatch(/<td class="right"><span style="font-size:[\d.]+mm">112,757,900\.00<\/span><\/td>/);
+  });
+
+  it("puts every part of a sheet in the same place on each page", () => {
+    const html = print([report([sheet(lines(150), { summary: [{ label: "ยอดปิด", value: "9" }], footnotes: ["หมายเหตุ"] })])]);
+    const pages = html.split("<section").slice(1);
+    expect(pages.length).toBeGreaterThan(2);
+    const places = pages.map((page) => page.match(/style="top:[^"]+"/g)!.join());
+    expect(new Set(places).size).toBe(1);
+    // What closes the report is on the last page only
+    expect(pages.map((page) => page.includes("ยอดปิด") && page.includes("หมายเหตุ"))).toEqual(pages.map((_, i) => i === pages.length - 1));
   });
 
   it("escapes names and shows checks on screen only", () => {
