@@ -73,6 +73,13 @@ describe("the simulated clock", () => {
     expect(new Date()).toBeInstanceOf(Date);
   });
 
+  it("survives packages that write their own Date.now", () => {
+    installClock();
+    setClock(momentOf("2026-10-05", 9 * 60));
+    Date.now = Date.now || (() => 0);
+    expect(dayOf(Date.now())).toBe("2026-10-05");
+  });
+
   it("goes back to the real time", () => {
     const real = Date;
     installClock();
@@ -150,6 +157,14 @@ describe("invented people and bikes", () => {
     expect(new Set(all.map((p) => p.name)).size).toBe(200);
     expect(idCardChecksumOk(people.taxId())).toBe(false);
     expect(invalidId("110000000000")).toHaveLength(13);
+  });
+
+  it("never take the name or number of a customer who stays", () => {
+    const first = new People(new Random(3)).next();
+    const people = new People(new Random(3));
+    people.avoid([first.name, first.phone, first.id_card_number, null]);
+    const next = Array.from({ length: 50 }, () => people.next());
+    expect(next.some((p) => p.name === first.name || p.phone === first.phone || p.id_card_number === first.id_card_number)).toBe(false);
   });
 
   it("have frame numbers a scan accepts", () => {

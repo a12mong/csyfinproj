@@ -223,7 +223,7 @@ export async function receiveParts(
 const someOf = (shop: Shop, parts: readonly PartLine[], share: number) =>
   parts
     .filter(() => shop.random.chance(share))
-    .map((part) => ({ part, quantity: Math.max(1, Math.round((part.usual * shop.random.int(5, 10)) / 10)) }));
+    .map((part) => ({ part, quantity: Math.max(1, Math.round((part.usual * shop.random.int(3, 7)) / 10)) }));
 
 // ─── Through the months ───────────────────────────────────────────────────────
 

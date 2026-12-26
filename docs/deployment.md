@@ -28,6 +28,7 @@
 | [deploy/setup-server.sh](../deploy/setup-server.sh) | เตรียม droplet ครั้งแรก (docker, swap, ufw) |
 | [deploy/docker-compose.local.yml](../deploy/docker-compose.local.yml) | overlay สำหรับ build/ทดสอบ stack production บนเครื่องตัวเอง |
 | [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) | CI/CD: build → push GHCR → deploy ผ่าน SSH |
+| [deploy/demo-data.sh](../deploy/demo-data.sh) | ข้อมูลเดโมบน dev — ดู [demo-data.md](demo-data.md) |
 
 ## ขั้นตอนติดตั้งครั้งแรก
 
