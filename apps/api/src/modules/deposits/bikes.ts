@@ -1,5 +1,6 @@
 import { httpError } from "../../lib/http-error.js";
 import type { Tx } from "../../lib/locks.js";
+import { UNKNOWN_MODEL } from "../bike-cards/match.js";
 
 // Whether a motorcycle is in stock, held for a booking or sold. Always an update
 // that names the state it expects, so two people at once can't both get it.
@@ -20,12 +21,19 @@ export async function claimBike(tx: Tx, id: string, customerIds: string[]): Prom
   });
   if (claimed.count !== 1) throw await unavailable(tx, id);
 
+  const { engineNumber, chassisNumber, model, sellingPrice } = await tx.motorcycle.findUniqueOrThrow({
+    where: { id },
+    select: { engineNumber: true, chassisNumber: true, model: true, sellingPrice: true },
+  });
+  // Its name is on every paper of the sale
+  if (model === UNKNOWN_MODEL) {
+    throw httpError(409, `รถ ${chassisNumber} ยังไม่ทราบรุ่น กรุณาทำ item card ในคลังสินค้าก่อนขาย`);
+  }
+  if (sellingPrice === null) {
+    throw httpError(409, `รถ ${chassisNumber} ยังไม่ตั้งราคาขาย กรุณาตั้งในคลังสินค้าก่อนขาย`);
+  }
   // Contracts and the registration need it. A bike received by scanning gets it
   // from its purchase tax invoice, or from someone who reads it off the bike.
-  const { engineNumber, chassisNumber } = await tx.motorcycle.findUniqueOrThrow({
-    where: { id },
-    select: { engineNumber: true, chassisNumber: true },
-  });
   if (!engineNumber) {
     throw httpError(409, `รถ ${chassisNumber} ยังไม่มีเลขเครื่องยนต์ กรุณาใส่ในคลังสินค้าก่อนขาย`);
   }

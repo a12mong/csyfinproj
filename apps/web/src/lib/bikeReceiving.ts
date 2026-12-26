@@ -1,4 +1,5 @@
 import { apiErrorFrom, API_BASE_URL } from "@/lib/api";
+import type { BikeCardApi } from "@/lib/bikeCards";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
 
@@ -21,8 +22,11 @@ export interface BikeApi {
   model_version: string | null;
   model_code: string | null;
   color: string | null;
+  /** The item card of its SKU, which says brand and model. Not told once the bike is in stock */
+  card: BikeCardApi | null;
+  /** Without a card: the one whose SKU is nearly the same. The photo may have been read wrongly */
+  near_card: BikeCardApi | null;
   year: number | null;
-  selling_price: number | null;
   /** False: it came with the truck but is not on the delivery note */
   on_document: boolean;
   /** Fields read from a photo that nobody has confirmed */

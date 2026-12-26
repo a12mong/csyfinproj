@@ -58,21 +58,16 @@ describe("Receiving motorcycles by scanning", () => {
     expect(submitted.body.data.stage).toBe("submitted");
     expect((await staff("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: submitted.body.data.updated_at })).status).toBe(403);
 
-    // A selling price is needed before a bike can be sold
     const stamp = submitted.body.data.updated_at;
-    const noPrice = await manager("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: stamp });
-    expect(noPrice.status).toBe(409);
-    expect(noPrice.body.error).toContain("ราคาขาย");
-
-    const bikes = submitted.body.data.bikes.map((b: any) => ({ id: b.id, selling_price: 55000, model_version: "xy1200" }));
+    const bikes = submitted.body.data.bikes.map((b: any) => ({ id: b.id, model_version: "xy1200" }));
     const approved = await manager("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: stamp, bikes });
     expect(approved.status).toBe(200);
     expect(approved.body.data.stage).toBe("approved");
 
     const stock = await testPrisma.motorcycle.findMany({ orderBy: { chassisNumber: "asc" } });
-    expect(stock.map((m) => [m.chassisNumber, m.modelVersion, m.status, m.costPrice, m.engineNumber])).toEqual([
-      [frame(1), "XY1200", "in_stock", null, null],
-      [frame(2), "XY1200", "in_stock", null, null],
+    expect(stock.map((m) => [m.chassisNumber, m.modelVersion, m.status, m.costPrice, m.sellingPrice, m.engineNumber])).toEqual([
+      [frame(1), "XY1200", "in_stock", null, null, null],
+      [frame(2), "XY1200", "in_stock", null, null, null],
     ]);
     // Once only
     expect((await manager("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: approved.body.data.updated_at })).status).toBe(409);
@@ -92,7 +87,7 @@ describe("Receiving motorcycles by scanning", () => {
     for (const [i, [, engine]] of rows.entries()) {
       await testPrisma.deliveryNoteBike.update({
         where: { id: bikes[i].id },
-        data: { engineNumber: engine, sellingPrice: 50000, unsure: engine ? ["chassis_number", "engine_number"] : ["chassis_number"] },
+        data: { engineNumber: engine, unsure: engine ? ["chassis_number", "engine_number"] : ["chassis_number"] },
       });
     }
     return { id, bikes: bikes.map((b: any) => b.id) as string[] };
@@ -379,19 +374,15 @@ describe("Receiving motorcycles by scanning", () => {
   it("brings only the bikes that came into stock, and a missing one can come with the next truck", async () => {
     const call = await callerFor();
     const id = await openNote(call, [frame(1), frame(2)]);
-    const note = (await scan(call, id, frame(1))).body.data.note;
-    await call("PATCH", `/bike-receivings/${id}/bikes`, { bikes: [{ id: note.bikes[0].id, selling_price: 50000 }] });
+    await scan(call, id, frame(1));
     const sent = (await call("POST", `/bike-receivings/${id}/submit`, { accept_missing: true })).body.data;
     expect((await call("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: sent.updated_at })).status).toBe(200);
     expect((await testPrisma.motorcycle.findMany()).map((m) => m.chassisNumber)).toEqual([frame(1)]);
 
     const next = await openNote(call);
     expect((await scan(call, next, frame(2))).body.data.scan.result).toBe("added");
-    // Name and price are known from the bike of the same model
-    expect((await call("GET", `/bike-receivings/${next}`)).body.data.bikes[0]).toMatchObject({
-      model: "TESTER 125",
-      selling_price: 50000,
-    });
+    // Its name is known from the bike of the same model
+    expect((await call("GET", `/bike-receivings/${next}`)).body.data.bikes[0].model).toBe("TESTER 125");
   });
 
   it("keeps an engine number that was only read from a photo out of stock", async () => {
@@ -400,10 +391,7 @@ describe("Receiving motorcycles by scanning", () => {
     const [read, typed] = (await call("GET", `/bike-receivings/${id}`)).body.data.bikes;
     await testPrisma.deliveryNoteBike.update({ where: { id: read.id }, data: { engineNumber: "E00AA-000001", unsure: ["engine_number"] } });
     await call("PATCH", `/bike-receivings/${id}/bikes`, {
-      bikes: [
-        { id: read.id, selling_price: 50000 },
-        { id: typed.id, selling_price: 50000, engine_number: "E00AA-000002" },
-      ],
+      bikes: [{ id: typed.id, engine_number: "E00AA-000002" }],
     });
     await scan(call, id, frame(1));
     await scan(call, id, frame(2));
@@ -440,7 +428,7 @@ describe("Receiving motorcycles by scanning", () => {
     await scan(call, id, "ZZZAB12C111000001");
     const sent = (await call("POST", `/bike-receivings/${id}/submit`, {})).body.data;
     expect(sent.bikes.map((b: any) => b.brand)).toEqual(["Honda", "Yamaha"]);
-    const more = { model: "TESTER", selling_price: 70000 };
+    const more = { model: "TESTER" };
     const done = await call("POST", `/bike-receivings/${id}/approve`, {
       expected_updated_at: sent.updated_at,
       bikes: [{ id: sent.bikes[0].id, ...more }, { id: sent.bikes[1].id, brand: "Kawasaki", ...more }],
@@ -474,7 +462,7 @@ describe("Receiving motorcycles by scanning", () => {
 
     await scan(staff, id, frame(2), { add: true });
     await staff("POST", `/bike-receivings/${id}/submit`, {});
-    const bikes = [{ id: sent.bikes[0].id, selling_price: 50000 }];
+    const bikes = [{ id: sent.bikes[0].id, model: "TESTER" }];
     const late = await manager("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: sent.updated_at, bikes });
     expect(late.status).toBe(409);
     expect(late.body.error).toContain("ถูกแก้ไข");

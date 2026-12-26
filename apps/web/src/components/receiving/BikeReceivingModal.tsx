@@ -6,6 +6,7 @@ import FormModal from "@/components/FormModal";
 import { useAuth } from "@/contexts/AuthContext";
 import { ApiError, apiFetch, API_BASE_URL } from "@/lib/api";
 import { codeFits, parseBikeCode } from "@/lib/bike-code";
+import { productCode, splitCode } from "@/lib/bikeCards";
 import {
   BikeApi,
   BikeNoteApi,
@@ -14,7 +15,6 @@ import {
   DocumentReadApi,
   frameUnsure,
   fromThaiKeys,
-  groupBySku,
   messageOf,
   ScanOutcome,
   ScanQuestion,
@@ -578,13 +578,16 @@ function Cell({
   className = "",
 }: {
   bike: BikeApi;
-  field: "chassis_number" | "engine_number" | "model" | "model_version" | "model_code" | "color";
+  field: "chassis_number" | "engine_number" | "model" | "model_code" | "color";
   label: string;
   disabled: boolean;
   save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null>;
   className?: string;
 }) {
-  const stored = bike[field] ?? "";
+  // The paper has one product code: the SKU and the colour code together
+  const isCode = field === "model_code";
+  const stored = (isCode ? productCode(bike) : bike[field]) ?? "";
+  const unsure = bike.unsure.includes(field) || (isCode && bike.unsure.includes("model_version"));
   const [value, setValue] = useState(stored);
   useEffect(() => setValue(stored), [stored]);
   return (
@@ -597,10 +600,10 @@ function Cell({
       onChange={(e) => setValue(e.target.value)}
       onBlur={async () => {
         if (value.trim() === stored) return;
-        if (!(await save(bike, { [field]: value.trim() || null }))) setValue(stored);
+        if (!(await save(bike, isCode ? splitCode(value) : { [field]: value.trim() || null }))) setValue(stored);
       }}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className={`${INPUT} ${bike.unsure.includes(field) ? MARKED : PLAIN} disabled:bg-gray-50 ${className}`}
+      className={`${INPUT} ${unsure ? MARKED : PLAIN} disabled:bg-gray-50 ${className}`}
     />
   );
 }
@@ -853,10 +856,11 @@ function PaperRow({
       <div className={`${open ? "mt-3 grid" : "hidden"} grid-cols-2 items-center gap-2 lg:mt-0 lg:grid lg:grid-cols-12`}>
         <div className="flex items-center gap-2 lg:col-span-2">
           <span className="hidden w-6 shrink-0 text-xs text-gray-400 lg:block">{number}</span>
-          <Cell {...cell} field="model_version" label="SKU (แบบ)" className="uppercase" />
+          <Cell {...cell} field="model_code" label="รหัสสินค้า" className="font-mono uppercase" />
         </div>
+        {/* An item card says this one */}
         <div className="lg:col-span-2">
-          <Cell {...cell} field="model" label="รุ่น" />
+          <Cell {...cell} field="model" label="รุ่น" disabled={cell.disabled || !!bike.card} />
         </div>
         <div className="col-span-2 lg:col-span-1">
           <Cell {...cell} field="color" label="สี" />
@@ -1632,11 +1636,27 @@ function Compare({
 
 // ─── Step 3: the manager checks and approves ──────────────────────────────────
 
-interface GroupForm {
-  brand: string;
-  sku: string;
+/** What the manager types about bikes whose SKU has no item card. All of it can wait. */
+interface CardForm {
+  /** SKU, for a bike without one */
+  code: string;
   model: string;
-  price: string;
+}
+
+/** The bikes by SKU, or by how their frame numbers start while that is unknown. */
+function groupByCard(bikes: BikeApi[]) {
+  const groups = new Map<string, { key: string; known: boolean; rows: BikeApi[] }>();
+  for (const bike of bikes) {
+    // Once in stock there is nothing left to match
+    const known = !!bike.card || (!!bike.motorcycle_id && !!bike.model);
+    const key = known
+      ? `card:${bike.model_version ?? ""}:${bike.model}`
+      : `code:${bike.model_version || bike.chassis_number.slice(0, 8)}`;
+    const group = groups.get(key) ?? { key, known, rows: [] };
+    group.rows.push(bike);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 function Approval({
@@ -1652,7 +1672,10 @@ function Approval({
   change: Change;
   onCancel?: () => void;
 }) {
-  const canInvoice = useAuth().hasAction("receiving", "purchase_invoice");
+  const { hasAction } = useAuth();
+  const canInvoice = hasAction("receiving", "purchase_invoice");
+  const canEditCards = hasAction("inventory", "edit_card");
+  const canPrice = hasAction("inventory", "set_selling_price");
   const received = note.bikes.filter((b) => b.received_at);
   const missing = note.bikes.filter((b) => !b.received_at);
   const extra = oddBikes(note);
@@ -1661,50 +1684,40 @@ function Approval({
   const editable = waiting && canApprove;
   const unchecked = uncheckedFrames(note);
 
-  // Bikes of one SKU share a name and a price, so each is typed once
-  const groups = groupBySku(received, (b) => ({ sku: b.model_version, chassis: b.chassis_number }));
-  const [forms, setForms] = useState<Record<string, Partial<GroupForm>>>({});
-  const formOf = (group: (typeof groups)[number]): GroupForm => {
-    const first = <K extends "model" | "selling_price">(key: K) => group.rows.find((b) => b[key])?.[key];
-    return {
-      brand: group.rows[0]!.brand,
-      sku: group.sku ?? "",
-      model: first("model") ?? "",
-      price: String(first("selling_price") ?? ""),
-      ...forms[group.key],
-    };
+  const groups = groupByCard(received);
+  const [forms, setForms] = useState<Record<string, Partial<CardForm>>>({});
+  const formOf = (group: (typeof groups)[number]): CardForm => {
+    const model = group.rows.find((b) => b.model)?.model ?? "";
+    return { code: group.rows[0]!.model_version ?? "", model, ...forms[group.key] };
   };
-  const edit = (key: string, patch: Partial<GroupForm>) =>
+  const edit = (key: string, patch: Partial<CardForm>) =>
     setForms((all) => ({ ...all, [key]: { ...all[key], ...patch } }));
 
   async function approve() {
     if (unchecked.length > 0) return alertError(`เทียบเลขตัวถังอีก ${unchecked.length} คันกับใบส่งของก่อน (ช่องสีเหลือง)`);
     const bikes: Array<Record<string, unknown>> = [];
-    for (const group of groups) {
+    const cards: Array<Record<string, unknown>> = [];
+    for (const group of groups.filter((g) => !g.known)) {
       const form = formOf(group);
-      const name = form.sku || group.rows[0]!.chassis_number.slice(0, 8);
-      if (!form.model.trim()) return alertError(`กรุณาใส่ชื่อรุ่นของ ${name}`);
-      if (toNum(form.price) <= 0) return alertError(`กรุณาใส่ราคาขายของ ${form.model}`);
-      for (const bike of group.rows) {
-        bikes.push({
-          id: bike.id,
-          brand: form.brand.trim() || undefined,
-          model: form.model.trim(),
-          model_version: form.sku.trim() || null,
-          selling_price: toNum(form.price),
-        });
-      }
+      // Someone may type the whole product code; the colour code is not the same for all of them
+      const { model_version } = splitCode(form.code);
+      const model = form.model.trim();
+      for (const bike of group.rows) bikes.push({ id: bike.id, model: model || null, model_version });
+      if (canEditCards && model_version && model) cards.push({ model_version, brand: group.rows[0]!.brand, model });
     }
     const ok = await confirm({
       title: `อนุมัติรถ ${received.length} คันเข้าสต็อก?`,
-      text: "รถจะขายได้ทันที ส่วนต้นทุนจะมาจากใบกำกับภาษีซื้อที่ทำทีหลัง หลังอนุมัติจะแก้ใบรับไม่ได้",
+      text: "ขายได้เมื่อเจ้าของร้านตั้งราคาขายแล้ว ส่วนต้นทุนมาจากใบกำกับภาษีซื้อ หลังอนุมัติจะแก้ใบรับไม่ได้",
       confirmText: "อนุมัติเข้าสต็อก",
     });
     if (!ok) return;
-    if (await change("POST", `/${note.id}/approve`, { expected_updated_at: note.updated_at, bikes }, "อนุมัติไม่สำเร็จ")) {
+    const body = { expected_updated_at: note.updated_at, ...(bikes.length > 0 && { bikes }), ...(cards.length > 0 && { cards }) };
+    if (await change("POST", `/${note.id}/approve`, body, "อนุมัติไม่สำเร็จ")) {
       toastSuccess(`รถ ${received.length} คันเข้าสต็อกแล้ว`);
     }
   }
+
+  const saveBikes = (changes: Array<Record<string, unknown>>) => change("PATCH", `/${note.id}/bikes`, { bikes: changes });
 
   const [returning, setReturning] = useState(false);
   const [reason, setReason] = useState("");
@@ -1773,9 +1786,7 @@ function Approval({
       )}
 
       <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-gray-900">
-          {editable ? "ตรวจรุ่นและใส่ราคาขาย ทีละ SKU" : "รถที่รับ แยกตาม SKU"}
-        </h3>
+        <h3 className="text-sm font-semibold text-gray-900">รถที่รับ</h3>
         {editable && unchecked.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             <p>เลขตัวถัง {unchecked.length} คันอ่านจากรูป ยังไม่มีใครเทียบ ดูช่องสีเหลืองกับใบส่งของก่อนอนุมัติ</p>
@@ -1786,66 +1797,81 @@ function Approval({
         )}
         {groups.map((group) => {
           const form = formOf(group);
+          const head = group.rows[0]!;
+          const near = head.near_card;
           return (
             <div key={group.key} className="rounded-xl border border-gray-200">
-              <div className="grid grid-cols-2 gap-3 border-b border-gray-100 bg-gray-50 px-4 py-3 lg:grid-cols-6">
-                {editable ? (
-                  <>
-                    <Label text="SKU (แบบ)">
-                      <input
-                        type="text"
-                        value={form.sku}
-                        placeholder="เติมจากใบกำกับได้"
-                        onChange={(e) => edit(group.key, { sku: e.target.value.toUpperCase() })}
-                        className={`${INPUT} ${PLAIN} font-mono placeholder:font-sans`}
-                      />
-                    </Label>
-                    <Label text="ยี่ห้อ">
-                      <input
-                        type="text"
-                        value={form.brand}
-                        onChange={(e) => edit(group.key, { brand: e.target.value })}
-                        className={`${INPUT} ${PLAIN}`}
-                      />
-                    </Label>
-                    <div className="order-1 col-span-2 lg:order-none">
-                      <Label text="รุ่น">
-                        <input
-                          type="text"
-                          value={form.model}
-                          onChange={(e) => edit(group.key, { model: e.target.value })}
-                          className={`${INPUT} ${form.model.trim() ? PLAIN : MARKED}`}
-                        />
-                      </Label>
-                    </div>
-                    <div className="order-1 lg:order-none">
-                      <Label text="ราคาขายต่อคัน (รวม VAT)">
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          min={0}
-                          step={0.01}
-                          value={form.price}
-                          onChange={(e) => edit(group.key, { price: e.target.value })}
-                          className={`${INPUT} ${toNum(form.price) > 0 ? PLAIN : MARKED}`}
-                        />
-                      </Label>
-                    </div>
-                  </>
-                ) : (
-                  <div className="lg:col-span-5">
+              <div className="space-y-3 rounded-t-xl border-b border-gray-100 bg-gray-50 px-4 py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
                     <p className="font-semibold text-gray-900">
-                      {form.brand}{" "}
-                      {group.sku && <span className="mr-2 font-mono">{group.sku}</span>}
-                      {form.model || "ยังไม่ทราบรุ่น"}
+                      {head.brand} {form.model || (group.known ? "" : "ยังไม่ทราบรุ่น")}
                     </p>
-                    <p className="text-sm text-gray-600">ราคาขาย {formatPrice(form.price)}</p>
+                    <p className="text-sm text-gray-600">
+                      {head.model_version && <span className="mr-2 font-mono">{head.model_version}</span>}
+                      {group.rows.length} คัน · {countColors(group.rows.map((b) => b.color))}
+                    </p>
+                  </div>
+                  {editable && (
+                    <span
+                      className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
+                        group.known ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"
+                      }`}
+                    >
+                      {group.known ? "✓ ตรงกับ item card" : "ยังไม่มี item card"}
+                    </span>
+                  )}
+                </div>
+                {editable && !group.known && near && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    <p>
+                      รหัสใกล้กับ <span className="font-mono">{near.model_version}</span> {near.model} อาจอ่านจากรูปผิด
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => saveBikes(group.rows.map((b) => ({ id: b.id, model_version: near.model_version })))}
+                      className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 font-medium text-amber-900"
+                    >
+                      ใช้การ์ดนี้
+                    </button>
                   </div>
                 )}
-                <div className="order-2 self-center text-right text-sm lg:order-none">
-                  <p className="text-lg font-bold text-gray-900">{group.rows.length} คัน</p>
-                  <p className="text-xs text-gray-500">{countColors(group.rows.map((b) => b.color))}</p>
-                </div>
+                {editable && !group.known && (
+                  <div>
+                    <div className="grid gap-3 sm:grid-cols-5">
+                      {!head.model_version && (
+                        <div className="sm:col-span-2">
+                          <Label text="แบบ (SKU)">
+                            <input
+                              type="text"
+                              value={form.code}
+                              placeholder="ถ้ามีบนใบ เติมทีหลังได้"
+                              onChange={(e) => edit(group.key, { code: e.target.value.toUpperCase() })}
+                              className={`${INPUT} ${PLAIN} font-mono placeholder:font-sans`}
+                            />
+                          </Label>
+                        </div>
+                      )}
+                      <div className={head.model_version ? "sm:col-span-5" : "sm:col-span-3"}>
+                        <Label text="รุ่น">
+                          <input
+                            type="text"
+                            value={form.model}
+                            placeholder="เติมทีหลังได้"
+                            onChange={(e) => edit(group.key, { model: e.target.value })}
+                            className={`${INPUT} ${PLAIN}`}
+                          />
+                        </Label>
+                      </div>
+                    </div>
+                    <p className="mt-1.5 text-xs text-gray-600">
+                      {canEditCards
+                        ? "ใส่รุ่นครั้งเดียว ระบบเก็บเป็น item card ให้ คันต่อไปเติมเอง"
+                        : "อนุมัติได้เลย ผู้ที่ทำ item card ได้จะเติมให้ทีหลัง"}
+                    </p>
+                  </div>
+                )}
               </div>
               <ul className="grid gap-x-6 px-4 py-2 sm:grid-cols-2">
                 {group.rows.map((b) => (
@@ -1860,6 +1886,11 @@ function Approval({
                         ) : undefined
                       }
                     />
+                    {editable && !b.color && (
+                      <span className="my-1 w-full">
+                        <Cell bike={b} field="color" label="สี (เติมทีหลังได้)" disabled={busy} save={(bike, changes) => saveBikes([{ id: bike.id, ...changes }])} />
+                      </span>
+                    )}
                     <span className="text-xs text-gray-500">
                       {extra.includes(b) && <span className="mr-1 text-amber-700">นอกใบ</span>}
                       {b.scan_method === "manual" && <span className="mr-1">รับด้วยมือ</span>}
@@ -1883,10 +1914,19 @@ function Approval({
         })}
       </section>
 
-      {note.stage === "approved" && canInvoice && received.some((b) => !b.invoice) && (
-        <Link href={`/purchase-invoices?note=${note.id}`} className={`${PRIMARY} inline-block`}>
-          ทำใบกำกับภาษีซื้อจากใบรับนี้
-        </Link>
+      {note.stage === "approved" && (
+        <div className="flex flex-wrap gap-3">
+          {canInvoice && received.some((b) => !b.invoice) && (
+            <Link href={`/purchase-invoices?note=${note.id}`} className={`${PRIMARY} inline-block`}>
+              ทำใบกำกับภาษีซื้อจากใบรับนี้
+            </Link>
+          )}
+          {canPrice && received.some((b) => b.motorcycle_status !== "sold") && (
+            <Link href="/inventory?prices=1" className={`${SECONDARY} inline-block`}>
+              ตั้งราคาขาย
+            </Link>
+          )}
+        </div>
       )}
 
       {waiting && !canApprove && (
@@ -1924,6 +1964,7 @@ function Approval({
             <button type="button" onClick={approve} disabled={busy} className={APPROVE}>
               อนุมัติเข้าสต็อก {received.length} คัน
             </button>
+            <p className="w-full text-right text-xs text-gray-500">ไม่ต้องใส่ราคา เจ้าของร้านตั้งราคาขายทีละคันในคลังสินค้า</p>
           </div>
         ))}
     </div>

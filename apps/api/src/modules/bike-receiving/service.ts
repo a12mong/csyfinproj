@@ -12,6 +12,8 @@ import {
   TX_OPTIONS,
 } from "../grn/delivery-notes.service.js";
 import { readDocumentFile } from "../grn/document-reader.js";
+import { nearCard, UNKNOWN_COLOR, UNKNOWN_MODEL, type Card } from "../bike-cards/match.js";
+import { addCard, formatCard } from "../bike-cards/service.js";
 import { brandOf, codeFits, engineParts, frameModel, modelOf, parseBikeCode, type BikeCode } from "./bike-code.js";
 import { matchMisread, nearlySame, readAgain } from "./misread.js";
 import type {
@@ -35,11 +37,15 @@ import type {
  *      with the paper once, at the end. Some labels have no frame number in a
  *      barcode, only a short number or the engine number: those find a bike on
  *      the list, and staff choose when they fit none or more than one
- *   3. submit; a manager checks it, sets selling prices and approves, and only
- *      then do the bikes enter stock
+ *   3. submit; a manager checks it and approves, and only then do the bikes
+ *      enter stock
  *
- * Costs are not known yet at that point. They come from the purchase tax
- * invoice (modules/purchase-invoices).
+ * Brand and model come from the item card of the SKU on the paper
+ * (modules/bike-cards); colour and colour code belong to the bike, and not every
+ * bike has a code. A bike without a card enters stock all the same and is
+ * completed when the card is made. Its selling price is set for each bike by the
+ * owner, and its cost comes from the purchase tax invoice
+ * (modules/purchase-invoices).
  */
 
 type Tx = Prisma.TransactionClient;
@@ -58,6 +64,10 @@ const detailInclude = {
         select: {
           status: true,
           brand: true,
+          model: true,
+          color: true,
+          modelVersion: true,
+          modelCode: true,
           purchaseInvoiceItems: {
             where: { activeMotorcycleId: { not: null } },
             select: { purchaseInvoice: { select: { id: true, invoiceNumber: true, status: true } } },
@@ -104,21 +114,52 @@ function countBikes(bikes: Counted[], expected: number | null, misread = 0) {
   return { received, on_paper: target, missing: target - found, extra: target > 0 ? received - found : 0 };
 }
 
-function formatBike(b: BikeDetail) {
+/** What a card settles, whatever was read from the photo */
+const CARD_FIELDS = ["model", "model_version"];
+
+/** The item card of a bike */
+const cardOf = (cards: Card[], b: { modelVersion: string | null }) =>
+  cards.find((c) => c.modelVersion === b.modelVersion) ?? null;
+
+/** Codes, name and colour of a bike: from stock once it is there, before that the name is its item card's. */
+function identify(b: BikeDetail, cards: Card[]) {
+  const stock = b.motorcycle;
+  if (stock) {
+    return {
+      brand: stock.brand,
+      model: stock.model === UNKNOWN_MODEL ? null : stock.model,
+      model_version: stock.modelVersion,
+      model_code: stock.modelCode,
+      color: stock.color === UNKNOWN_COLOR ? null : stock.color,
+      card: null,
+      near_card: null,
+    };
+  }
+  const card = cardOf(cards, b);
+  const near = card ? null : nearCard(cards, b.modelVersion);
+  return {
+    brand: card?.brand ?? brandOf(b.chassisNumber),
+    model: card?.model ?? b.model,
+    model_version: b.modelVersion,
+    model_code: b.modelCode,
+    color: b.color,
+    card: card && formatCard(card),
+    /** Without a card: one whose SKU is nearly the same, for staff to say yes to */
+    near_card: near && formatCard(near),
+  };
+}
+
+function formatBike(b: BikeDetail, cards: Card[]) {
   const invoice = b.motorcycle?.purchaseInvoiceItems[0]?.purchaseInvoice;
+  const identity = identify(b, cards);
   return {
     id: b.id,
     chassis_number: b.chassisNumber,
     engine_number: b.engineNumber,
-    brand: b.motorcycle?.brand ?? brandOf(b.chassisNumber),
-    model: b.model,
-    model_version: b.modelVersion,
-    model_code: b.modelCode,
-    color: b.color,
+    ...identity,
     year: b.year,
-    selling_price: b.sellingPrice?.toNumber() ?? null,
     on_document: b.onDocument,
-    unsure: unsureOf(b),
+    unsure: unsureOf(b).filter((f) => !(identity.card && CARD_FIELDS.includes(f))),
     condition_note: b.conditionNote,
     received_at: b.receivedAt,
     received_by: b.receivedBy,
@@ -129,7 +170,7 @@ function formatBike(b: BikeDetail) {
   };
 }
 
-function formatNote(n: NoteDetail) {
+function formatNote(n: NoteDetail, cards: Card[]) {
   const stage = stageOf(n);
   // Once submitted, staff have said which bikes are the same
   const misread = stage === "receiving" ? misreadOn(n.bikes) : new Map<string, string>();
@@ -153,14 +194,16 @@ function formatNote(n: NoteDetail) {
     created_at: n.createdAt,
     updated_at: n.updatedAt,
     files: n.files.map(formatFile),
-    bikes: n.bikes.map((b) => ({ ...formatBike(b), looks_like: paperOf.get(b.chassisNumber) ?? null })),
+    bikes: n.bikes.map((b) => ({ ...formatBike(b, cards), looks_like: paperOf.get(b.chassisNumber) ?? null })),
   };
 }
 
 export async function getBikeNote(id: string) {
   const note = await prisma.deliveryNote.findFirst({ where: { id, bikeScan: true }, include: detailInclude });
   if (!note) throw httpError(404, "ไม่พบใบรับรถ");
-  return formatNote(note);
+  // Only a note that is still open is compared with the cards
+  const cards = stageOf(note) === "approved" ? [] : await prisma.bikeCard.findMany();
+  return formatNote(note, cards);
 }
 
 // ─── Changing a note ──────────────────────────────────────────────────────────
@@ -268,7 +311,6 @@ export async function updateBikeNote(id: string, input: UpdateBikeNoteInput) {
 interface KnownModel {
   model: string;
   modelVersion: string | null;
-  sellingPrice: Prisma.Decimal;
 }
 
 /** The shop's bikes by how their frame numbers start: the newest of each SKU, newest first. */
@@ -278,10 +320,10 @@ async function knownModels(tx: Tx, chassisNumbers: string[]): Promise<Map<string
     known.set(
       start,
       await tx.motorcycle.findMany({
-        where: { chassisNumber: { startsWith: start } },
+        where: { chassisNumber: { startsWith: start }, model: { not: UNKNOWN_MODEL } },
         distinct: ["modelVersion"],
         orderBy: { createdAt: "desc" },
-        select: { model: true, modelVersion: true, sellingPrice: true },
+        select: { model: true, modelVersion: true },
       })
     );
   }
@@ -333,7 +375,6 @@ async function addRows(tx: Tx, note: { id: string; bikes: BikeRow[] }, rows: New
         // The shop's own name and SKU are surer than what was read from a photo
         model: model?.model ?? row.model,
         modelVersion: model?.modelVersion ?? row.modelVersion,
-        sellingPrice: row.sellingPrice ?? model?.sellingPrice,
         unsure: unsure.filter((f) => !(f === "model" && model) && !(f === "model_version" && model?.modelVersion)),
         deliveryNoteId: note.id,
         sortOrder: start + i,
@@ -444,7 +485,6 @@ export async function addBike(id: string, input: AddBikeInput) {
         modelCode: input.model_code,
         color: input.color,
         year: input.year,
-        sellingPrice: input.selling_price,
         conditionNote: input.condition_note,
         onDocument: true,
         unsure: [],
@@ -462,7 +502,6 @@ const COLUMN: Record<string, keyof Prisma.DeliveryNoteBikeUncheckedUpdateInput> 
   model_code: "modelCode",
   color: "color",
   year: "year",
-  selling_price: "sellingPrice",
   condition_note: "conditionNote",
 };
 
@@ -748,7 +787,7 @@ async function settlePaper(tx: Tx, bikes: BikeRow[], answers: NonNullable<Submit
     const bike = take(id, (b) => !b.onDocument && !!b.receivedAt);
     const paper = paper_id === null ? null : take(paper_id, (b) => b.onDocument && !b.receivedAt);
     if (paper) await tx.deliveryNoteBike.delete({ where: { id: paper.id } });
-    // The SKU on the paper wins, and with it the name and price that belong to it
+    // The SKU on the paper wins, and with it the name that belongs to it
     const kind = paper?.modelVersion && paper.modelVersion !== bike.modelVersion ? paper : bike;
     const data = {
       onDocument: true,
@@ -756,7 +795,6 @@ async function settlePaper(tx: Tx, bikes: BikeRow[], answers: NonNullable<Submit
         sortOrder: paper.sortOrder,
         model: kind.model ?? paper.model,
         modelVersion: kind.modelVersion,
-        sellingPrice: kind.sellingPrice ?? paper.sellingPrice,
         modelCode: bike.modelCode ?? paper.modelCode,
         color: bike.color ?? paper.color,
         year: bike.year ?? paper.year,
@@ -818,7 +856,11 @@ export async function cancelNote(id: string) {
  */
 const engineOf = (bike: BikeRow) => (unsureOf(bike).includes("engine_number") ? null : bike.engineNumber);
 
-/** The manager's approval: the bikes that were ticked off enter stock, without a cost. */
+/**
+ * The manager's approval: the bikes that were ticked off enter stock, without a
+ * cost or a selling price. Nothing about a model holds them up: what is not known
+ * yet is completed later through the item card.
+ */
 export async function approveNote(id: string, input: ApproveInput, userId: string) {
   await changeNote(
     id,
@@ -836,10 +878,6 @@ export async function approveNote(id: string, input: ApproveInput, userId: strin
       if (unread.length > 0) {
         throw httpError(409, `เลขตัวถังของรถ ${unread.length} คันอ่านจากรูป ยังไม่มีใครเทียบกับป้ายหรือใบส่งของ`);
       }
-      const nameless = bikes.filter((b) => !b.model);
-      if (nameless.length > 0) throw httpError(409, `ยังไม่ได้ใส่รุ่นของรถ ${nameless.length} คัน`);
-      const unpriced = bikes.filter((b) => !b.sellingPrice);
-      if (unpriced.length > 0) throw httpError(409, `ยังไม่ได้ใส่ราคาขายของรถ ${unpriced.length} คัน`);
 
       const engines = bikes.flatMap((b) => engineOf(b) ?? []);
       const twice = engines.find((e, i) => engines.indexOf(e) !== i);
@@ -862,19 +900,21 @@ export async function approveNote(id: string, input: ApproveInput, userId: strin
         );
       }
 
-      const stock = bikes.map((b) => ({ bike: b, motorcycleId: randomUUID() }));
+      for (const card of input.cards ?? []) await addCard(tx, card);
+      const cards = await tx.bikeCard.findMany();
+      const stock = bikes.map((bike) => ({ bike, motorcycleId: randomUUID(), card: cardOf(cards, bike) }));
       await tx.motorcycle.createMany({
-        data: stock.map(({ bike, motorcycleId }) => ({
+        data: stock.map(({ bike, motorcycleId, card }) => ({
           id: motorcycleId,
-          brand: brands.get(bike.id) ?? brandOf(bike.chassisNumber),
-          model: bike.model!,
+          brand: card?.brand ?? brands.get(bike.id) ?? brandOf(bike.chassisNumber),
+          model: card?.model ?? bike.model ?? UNKNOWN_MODEL,
           year: bike.year ?? bangkokNow().getUTCFullYear(),
           chassisNumber: bike.chassisNumber,
           engineNumber: engineOf(bike),
           color: bike.color ?? UNKNOWN_COLOR,
           modelVersion: bike.modelVersion,
           modelCode: bike.modelCode,
-          sellingPrice: bike.sellingPrice!,
+          sellingPrice: null,
           status: "in_stock" as const,
         })),
       });
@@ -890,6 +930,3 @@ export async function approveNote(id: string, input: ApproveInput, userId: strin
   );
   return getBikeNote(id);
 }
-
-/** Colour of a bike nobody named one for. The purchase tax invoice fills it in. */
-export const UNKNOWN_COLOR = "ไม่ระบุ";

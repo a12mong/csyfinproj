@@ -301,7 +301,8 @@ model Motorcycle {
   // Before VAT. Null while a received bike waits for its purchase tax invoice
   costPrice     Decimal?         @map("cost_price") @db.Decimal(12, 2)
   costVat       Decimal?         @map("cost_vat") @db.Decimal(12, 2) // null: not recorded
-  sellingPrice  Decimal          @map("selling_price") @db.Decimal(12, 2)
+  // Set for each bike by the shop's owner. Null until then: the bike can't be sold
+  sellingPrice  Decimal?         @map("selling_price") @db.Decimal(12, 2)
   status        MotorcycleStatus @default(in_stock)
   createdAt     DateTime         @default(now()) @map("created_at")
   updatedAt     DateTime         @updatedAt @map("updated_at")
@@ -322,6 +323,21 @@ model Motorcycle {
   @@index([status])
   @@index([modelVersion])
   @@map("motorcycles")
+}
+
+/// Master data of a motorcycle the shop deals in: one card for each SKU, which says
+/// the brand and the model. Unsold bikes of that SKU take both from it. The colour,
+/// its code (not every bike has one) and the prices belong to each bike.
+model BikeCard {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  // The "Version" column of a tax invoice, and the first part of a product code on a delivery note
+  modelVersion String   @unique @map("model_version") @db.VarChar(50)
+  brand        String   @db.VarChar(100)
+  model        String   @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("bike_cards")
 }
 
 model Sale {
@@ -825,7 +841,6 @@ model DeliveryNoteBike {
   modelCode        String?         @map("model_code") @db.VarChar(50)
   color            String?         @db.VarChar(50)
   year             Int?
-  sellingPrice     Decimal?        @map("selling_price") @db.Decimal(12, 2)
   // False: it came with the truck but is not on the paper (or no list was entered)
   onDocument       Boolean         @default(true) @map("on_document")
   // Names of fields read from a photo that nobody has confirmed yet
