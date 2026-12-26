@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUDDHIST_DATES, CE_DATES } from "../../src/lib/dates";
+import { widthOf } from "../../src/lib/text-lines";
 import { asMoments, count, dayOf, money, monthOf, periodText } from "../../src/modules/reports/format";
 import { reportsHtml, splitIntoPages } from "../../src/modules/reports/print";
 import type { Report, Row, Sheet } from "../../src/modules/reports/report";
@@ -115,6 +116,18 @@ describe("reportsHtml", () => {
     expect(new Set(places).size).toBe(1);
     // What closes the report is on the last page only
     expect(pages.map((page) => page.includes("ยอดปิด") && page.includes("หมายเหตุ"))).toEqual(pages.map((_, i) => i === pages.length - 1));
+  });
+
+  it("goes on to the next line with a note wider than the paper, and keeps room for it", () => {
+    const long = "กำไรขั้นต้น = ราคาขายรถรวม VAT หักราคาทุนรวม VAT บวกค่าคอมมิชชันและมัดจำที่ร้านเก็บไว้ หักรายจ่าย ไม่นับเงินเข้าธนาคาร เงินมัดจำและเงินฝากของลูกค้า และเงินคืนลูกค้า";
+    const html = (note: string) => print([report([sheet(lines(1), { footnotes: [note] })])]);
+    const printed = html(long).match(/<p class="note">(.+?)<\/p>/)![1]!.split("<br>");
+    expect(printed.length).toBeGreaterThan(1);
+    expect(printed.join("").replace(/\s/g, "")).toBe(long.replace(/\s/g, ""));
+    // 190 mm between the margins, in letters of 8.5 points
+    for (const text of printed) expect(widthOf(text, { size: 3 })).toBeLessThanOrEqual(190);
+    const closingFrom = (page: string) => Number(page.match(/class="closing" style="top:([\d.]+)mm/)![1]);
+    expect(closingFrom(html("สั้น")) - closingFrom(html(long))).toBeCloseTo((printed.length - 1) * 4.5);
   });
 
   it("escapes names and shows checks on screen only", () => {
