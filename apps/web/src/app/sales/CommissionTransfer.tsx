@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BikeText } from "@/components/Bike";
+import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import { SlipInput } from "@/components/MoneyChannel";
 import { ReceiptLink } from "@/components/ReceiptAction";
@@ -109,7 +110,7 @@ export function CommissionTransfer({ group, onClose, onSaved }: { group: Waiting
             <input type="number" inputMode="decimal" min={0} step="0.01" value={received} placeholder="0" onChange={(e) => setReceived(e.target.value)} className={MONEY} />
           </Field>
           <Field label="วันที่เงินเข้าบัญชี">
-            <input type="date" max={todayLocalISO()} value={date} onChange={(e) => setDate(e.target.value)} className={INPUT} />
+            <DateInput required max={todayLocalISO()} value={date} onChange={setDate} className={INPUT} />
           </Field>
         </div>
 

@@ -137,6 +137,7 @@ async function main() {
   await prisma.sale.deleteMany({});
   await prisma.wholesaleBill.deleteMany({});
   await prisma.motorcycle.deleteMany({});
+  await prisma.bikeCard.deleteMany({});
   await prisma.deliveryNoteItem.deleteMany({});
   await prisma.deliveryNote.deleteMany({});
   await prisma.customer.deleteMany({});
@@ -165,6 +166,9 @@ async function main() {
   }
   staffPerms["inventory.view_cost_price"] = false;
   staffPerms["inventory.view_selling_price"] = true;
+  staffPerms["inventory.edit_cost_price"] = false;
+  staffPerms["inventory.set_selling_price"] = false;
+  staffPerms["inventory.edit_card"] = false;
   staffPerms["receiving.approve"] = false;
   staffPerms["receiving.purchase_invoice"] = false;
   staffPerms["customers.view_pii"] = false;
@@ -184,6 +188,9 @@ async function main() {
   }
   viewerPerms["inventory.view_cost_price"] = false;
   viewerPerms["inventory.view_selling_price"] = true;
+  viewerPerms["inventory.edit_cost_price"] = false;
+  viewerPerms["inventory.set_selling_price"] = false;
+  viewerPerms["inventory.edit_card"] = false;
   viewerPerms["receiving.approve"] = false;
   viewerPerms["receiving.purchase_invoice"] = false;
   viewerPerms["customers.view_pii"] = false;
@@ -200,6 +207,8 @@ async function main() {
   const managerPerms: Record<string, boolean> = {
     ...staffPerms,
     "inventory.view_cost_price": true,
+    "inventory.edit_cost_price": true,
+    "inventory.edit_card": true,
     "customers.view_pii": true,
     "contracts.edit_schedule": true,
     "receiving.approve": true,
@@ -247,7 +256,7 @@ async function main() {
   console.log("Seeding system settings...");
   const settings: Array<[string, string]> = [
     ["line_oa_basic_id", "@400rbdse"],
-    ["date_format", "buddhist"],
+    ["date_format", "gregorian"],
     ["decimal_places", "2"],
     ["audit_retention_days", "365"],
     ["customer_erasure_lock_years", "5"],

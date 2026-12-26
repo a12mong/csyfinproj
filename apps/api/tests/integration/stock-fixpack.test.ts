@@ -134,6 +134,17 @@ describe("Parts, accessories and services", () => {
 });
 
 describe("Costs of users who may not see them", () => {
+  it("lets only those with the right change a cost they see", async () => {
+    const item = await factories.createAddon({ type: "part", costPrice: decimal(80) });
+    const seeing = ["inventory.view", "inventory.edit", "inventory.view_cost_price"];
+    const reader = await withRights(...seeing);
+    expect((await reader("PATCH", `/addons/${item.id}`, { price: 120, cost_price: 5 })).status).toBe(200);
+    expect(await addon(item.id)).toMatchObject({ cost: 80 });
+    const editor = await withRights(...seeing, "inventory.edit_cost_price");
+    await editor("PATCH", `/addons/${item.id}`, { cost_price: 5 });
+    expect(await addon(item.id)).toMatchObject({ cost: 5 });
+  });
+
   it("ignores a cost they send for a part or a motorcycle", async () => {
     const staff = await withRights("inventory.view", "inventory.edit", "inventory.view_selling_price");
     const item = await factories.createAddon({ type: "part", costPrice: decimal(80), costVat: decimal(5.6) });
@@ -300,21 +311,21 @@ describe("Goods receiving", () => {
     expect(data.parts.map((p: any) => p.active)).toEqual([false, true, null]);
   });
 
-  it("does not put a motorcycle on sale without a selling price", async () => {
-    const call = await asAdmin();
-    const items = [bikeItem({ selling_price: undefined })];
-    const waiting = await call("POST", "/delivery-notes", note(items));
-    expect(waiting.status).toBe(201);
-    const path = `/delivery-notes/${waiting.body.data.id}`;
-    expect(await call("PATCH", path, { status: "verified" })).toMatchObject({
-      status: 409,
-      body: { error: "กรุณาใส่ราคาขายของรถทุกคันก่อนตรวจรับ" },
-    });
-    expect((await call("GET", path)).body.data.status).toBe("pending");
+  it("takes a motorcycle into stock without a selling price, which only the owner sets", async () => {
+    const [owner, staff] = [await asAdmin(), await withRights("receiving.view", "receiving.edit")];
+    const stored = async () => {
+      const [bike] = await testPrisma.motorcycle.findMany();
+      return [bike!.sellingPrice && Number(bike!.sellingPrice), bike!.color];
+    };
+    // A price sent by someone who may not set it is left out
+    expect((await staff("POST", "/delivery-notes", note([bikeItem()], { verify_now: true }))).status).toBe(201);
+    expect(await stored()).toEqual([null, "ไม่ระบุ"]);
 
-    expect((await call("PUT", path, note([bikeItem()], { verify_now: true }))).status).toBe(200);
-    const stored = await testPrisma.motorcycle.findFirstOrThrow();
-    expect([Number(stored.sellingPrice), stored.color]).toEqual([60000, "ไม่ระบุ"]);
+    await testPrisma.motorcycle.deleteMany();
+    await testPrisma.deliveryNoteItem.deleteMany();
+    await testPrisma.deliveryNote.deleteMany();
+    expect((await owner("POST", "/delivery-notes", note([bikeItem()], { verify_now: true }))).status).toBe(201);
+    expect(await stored()).toEqual([60000, "ไม่ระบุ"]);
   });
 
   it("adds goods received by name to the item of that name, whatever its type", async () => {

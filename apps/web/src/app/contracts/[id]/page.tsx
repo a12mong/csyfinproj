@@ -9,6 +9,7 @@ import { toastSuccess, alertError, alertInfo, confirm } from "@/lib/swal";
 import { useAuth } from "@/contexts/AuthContext";
 import FormModal from "@/components/FormModal";
 import EditScheduleForm from "@/components/EditScheduleForm";
+import Select from "@/components/Select";
 import StatusBadge from "@/components/StatusBadge";
 import { paymentNoteParts } from "@/lib/paymentNotes";
 import { PAYMENT_STATE_LABELS, paymentState, type PaymentState } from "@/lib/paymentStatus";
@@ -201,7 +202,7 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
     <div className="space-y-3">
       <div>
         <label htmlFor="contract-status" className="block text-sm font-medium text-gray-700 mb-1">สถานะ</label>
-        <select
+        <Select
           id="contract-status"
           value={status}
           onChange={(e) => setStatus(e.target.value as ContractStatus)}
@@ -212,7 +213,7 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
             .map((s) => (
               <option key={s} value={s}>{TH.contractStatus[s]}</option>
             ))}
-        </select>
+        </Select>
         {adminMustCancel && (
           <p className="mt-1 text-xs text-gray-500">สัญญานี้รับเงินแล้ว ยกเลิกได้เฉพาะผู้ดูแลระบบ</p>
         )}

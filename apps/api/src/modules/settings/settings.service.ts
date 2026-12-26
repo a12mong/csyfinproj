@@ -1,3 +1,4 @@
+import { BUDDHIST_DATES, CE_DATES, type DateWriter } from "../../lib/dates.js";
 import { prisma } from "../../lib/prisma.js";
 import { RECEIPT_NUMBER } from "../../lib/doc-number.js";
 import { httpError } from "../../lib/http-error.js";
@@ -25,13 +26,13 @@ export const SETTING_KEYS = {
     description:
       "ใส่เมื่อต้องการให้ระบบนับต่อจากเล่มใบเสร็จเดิม เช่น 69W-1456 (ปี พ.ศ. สองหลัก, W, เลขลำดับ) เว้นว่าง = เริ่มที่ 0001 ปีใหม่เริ่ม 0001 เอง",
   },
+  date_format: {
+    label: "ปีของวันที่ในเอกสาร",
+    description: "ใช้กับเอกสารและรายงานทุกใบ รวมทั้งใบเก่าที่พิมพ์ซ้ำ ส่วนหน้าจออื่นและ LINE เป็น ค.ศ. เสมอ",
+  },
   decimal_places: {
     label: "จำนวนตำแหน่งทศนิยม",
     description: "ไม่มีผลกับหน้าจอแล้ว ยอดเงินแสดงสตางค์เสมอเมื่อมีเศษสตางค์",
-  },
-  date_format: {
-    label: "รูปแบบปีของวันที่",
-    description: "buddhist = พ.ศ. (ค่าเริ่มต้น), gregorian = ค.ศ.",
   },
 } as const;
 
@@ -73,7 +74,7 @@ const SETTING_RULES: Record<SettingKey, { rule: string; parse: (value: string) =
     parse: (value) => (value === "" || RECEIPT_NUMBER.test(value.toUpperCase()) ? value.toUpperCase() : null),
   },
   decimal_places: { rule: "จำนวนตำแหน่งทศนิยมต้องเป็น 0 หรือ 2", parse: oneOf("0", "2") },
-  date_format: { rule: "รูปแบบปีต้องเป็น buddhist (พ.ศ.) หรือ gregorian (ค.ศ.)", parse: oneOf("buddhist", "gregorian") },
+  date_format: { rule: "ปีของวันที่ในเอกสารต้องเป็น gregorian (ค.ศ.) หรือ buddhist (พ.ศ.)", parse: oneOf("gregorian", "buddhist") },
 };
 
 /**
@@ -84,6 +85,11 @@ export async function getSetting(key: SettingKey): Promise<string | null> {
   const row = await prisma.systemSetting.findUnique({ where: { key } });
   if (row && row.value.trim() !== "") return row.value;
   return process.env[key.toUpperCase()] ?? null;
+}
+
+/** How papers and reports write dates */
+export async function getPaperDates(): Promise<DateWriter> {
+  return (await getSetting("date_format")) === "buddhist" ? BUDDHIST_DATES : CE_DATES;
 }
 
 export async function listSettings() {

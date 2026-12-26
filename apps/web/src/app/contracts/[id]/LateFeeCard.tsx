@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { ContractDetail, ContractLateFees, LateFeeLine } from "@csyfinproj/shared";
+import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import LateFeeFields, { fromLateFeeForm, lateFeeError, toLateFeeForm } from "@/components/LateFeeFields";
 import { useAuth } from "@/contexts/AuthContext";
@@ -250,13 +251,7 @@ function TermsForm({
           <label htmlFor="contract-late-fee-from" className="block text-sm text-gray-700 mb-1">
             คิดกับงวดที่ครบกำหนดตั้งแต่ (เว้นว่าง = ทุกงวด)
           </label>
-          <input
-            id="contract-late-fee-from"
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            className={INPUT}
-          />
+          <DateInput id="contract-late-fee-from" value={from} onChange={setFrom} className={INPUT} />
         </div>
       )}
       <p className="text-xs text-gray-500">

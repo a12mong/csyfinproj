@@ -1,5 +1,5 @@
 import { bahtText } from "../../lib/baht-text.js";
-import { formatThaiDate } from "../../lib/dates.js";
+import type { DateWriter } from "../../lib/dates.js";
 import { baht, printPage } from "../../lib/print-page.js";
 import type { Shop } from "../../lib/shop.js";
 import { sumOf } from "../finance/money.js";
@@ -8,7 +8,7 @@ import { linesOf, remainderOf, type FullReceipt } from "./receipts.service.js";
 /** "—" stands for "not known" on finance companies added while selling */
 const known = (value: string | null | undefined) => (value && value !== "—" && value !== "-" ? value : "");
 
-export function printReceipt(receipt: FullReceipt, shop: Shop): string {
+export function printReceipt(receipt: FullReceipt, shop: Shop, dates: DateWriter): string {
   const total = Number(receipt.totalAmount);
   const money = receipt.items.filter((i) => i.payment.paymentChannel !== "deposit");
   const cash = sumOf(money.filter((i) => i.payment.paymentChannel === "cash"), (i) => i.amount);
@@ -20,7 +20,7 @@ export function printReceipt(receipt: FullReceipt, shop: Shop): string {
   let number = 0;
   return printPage(shop, {
     title: "ใบเสร็จรับเงิน",
-    facts: [`เลขที่ ${receipt.receiptNumber}`, `วันที่ ${formatThaiDate(receipt.receivedOn)}`],
+    facts: [`เลขที่ ${receipt.receiptNumber}`, `วันที่ ${dates.date(receipt.receivedOn)}`],
     party: {
       role: "ได้รับเงินจาก",
       name: customer.name,
@@ -45,7 +45,7 @@ export function printReceipt(receipt: FullReceipt, shop: Shop): string {
     sums: [["รับเงินครั้งนี้", total]],
     signatures: [["ผู้จ่ายเงิน"], ["ผู้รับเงิน", receipt.issuedBy.name]],
     stamp: receipt.voidedAt
-      ? { text: ["ยกเลิก"], detail: `${formatThaiDate(receipt.voidedAt)}: ${receipt.voidReason ?? "-"}` }
+      ? { text: ["ยกเลิก"], detail: `${dates.date(receipt.voidedAt)}: ${receipt.voidReason ?? "-"}` }
       : undefined,
   });
 }

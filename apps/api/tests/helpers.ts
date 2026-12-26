@@ -63,6 +63,9 @@ export function todayIso(): string {
   return new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 }
 
+/** 2026-12-26 as people read it: 26/12/2026 */
+export const asRead = (iso: string): string => iso.split("-").reverse().join("/");
+
 /** 1x1 PNG */
 export const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",

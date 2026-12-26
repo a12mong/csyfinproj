@@ -39,7 +39,8 @@ export interface Motorcycle {
   costPrice?: number | null;
   /** null = not recorded */
   costVat?: number | null;
-  sellingPrice: number;
+  /** null = the owner has not set it yet. Left out for users who may not see it. */
+  sellingPrice?: number | null;
   status: "in_stock" | "reserved" | "sold";
   deliveryNoteItemId?: string;
   /** "Version" and "Code" printed on the supplier's invoice */

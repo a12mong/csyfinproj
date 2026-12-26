@@ -112,5 +112,8 @@ bikeReceivingRouter.put(
 
 bikeReceivingRouter.post("/:id/submit", edit, handle(submitSchema, (body, req) => submitNote(id(req), body, userId(req))));
 bikeReceivingRouter.post("/:id/return", approve, handle(returnSchema, (body, req) => returnNote(id(req), body.reason)));
-bikeReceivingRouter.post("/:id/approve", approve, handle(approveSchema, (body, req) => approveNote(id(req), body, userId(req))));
+bikeReceivingRouter.post("/:id/approve", approve, handle(approveSchema, async (body, req) => {
+  if (body.cards?.length && !(await userCan(req, "inventory.edit_card"))) throw httpError(403, "คุณไม่มีสิทธิ์ทำ item card");
+  return approveNote(id(req), body, userId(req));
+}));
 bikeReceivingRouter.post("/:id/cancel", edit, handle(null, (_, req) => cancelNote(id(req))));

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
+import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
@@ -31,6 +32,9 @@ const LIMITS: Record<string, { min: number; max: number; placeholder: string }> 
   customer_erasure_lock_years: { min: 1, max: 30, placeholder: "5" },
 };
 
+/** Chosen from a list, so what applies until someone saves it has to show */
+const DEFAULTS: Record<string, string> = { date_format: "gregorian" };
+
 export default function SystemSettingsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -45,7 +49,7 @@ export default function SystemSettingsPage() {
       .then((res) => {
         const rows = res.data.filter((s) => SYSTEM_KEYS.includes(s.key));
         setSettings(rows);
-        setValues(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+        setValues(Object.fromEntries(rows.map((r) => [r.key, r.value || (DEFAULTS[r.key] ?? "")])));
       })
       .catch((err) => setLoadError(err instanceof Error ? err.message : "โหลดการตั้งค่าไม่สำเร็จ"))
       .finally(() => setLoading(false));
@@ -73,15 +77,15 @@ export default function SystemSettingsPage() {
 
     if (row.key === "date_format") {
       return (
-        <select
+        <Select
           aria-label={row.label}
-          value={v || "buddhist"}
+          value={v}
           onChange={(e) => set(e.target.value)}
           className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none"
         >
-          <option value="buddhist">พ.ศ. (เช่น 20 ก.ค. 2569)</option>
-          <option value="gregorian">ค.ศ. (เช่น 20 ก.ค. 2026)</option>
-        </select>
+          <option value="gregorian">ค.ศ. (เช่น 26/12/2026)</option>
+          <option value="buddhist">พ.ศ. (เช่น 26/12/2569)</option>
+        </Select>
       );
     }
     return (
@@ -111,7 +115,7 @@ export default function SystemSettingsPage() {
             </div>
             <h1 className="text-2xl font-bold text-gray-900">ตั้งค่าระบบ</h1>
             <p className="text-sm text-gray-500 mt-1">
-              ข้อมูลร้าน การขายและใบเสร็จ รูปแบบการแสดงผล และนโยบายการเก็บข้อมูล (PDPA)
+              ข้อมูลร้าน การขายและใบเสร็จ วันที่ในเอกสาร และนโยบายการเก็บข้อมูล (PDPA)
             </p>
           </div>
 
@@ -146,10 +150,7 @@ export default function SystemSettingsPage() {
               ))}
               {!isAdmin && <p className="text-xs text-gray-500">เฉพาะ Admin เท่านั้นที่แก้การตั้งค่าได้</p>}
               <p className="text-sm text-gray-600">ยอดเงินแสดงสตางค์เสมอเมื่อมีเศษสตางค์</p>
-              <p className="text-[11px] text-gray-400">
-                รูปแบบวันที่มีผลหลังรีเฟรชหน้าจอ · audit log
-                เก่ากว่ากำหนดจะถูกลบอัตโนมัติวันละครั้ง
-              </p>
+              <p className="text-[11px] text-gray-400">audit log เก่ากว่ากำหนดจะถูกลบอัตโนมัติวันละครั้ง</p>
             </div>
           )}
         </div>

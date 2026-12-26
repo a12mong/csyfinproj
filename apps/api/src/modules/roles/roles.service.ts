@@ -18,7 +18,8 @@ export const PAGES: PermissionPage[] = [
 // Base actions apply to every page; special actions only where listed
 export const BASE_ACTIONS = ["view", "edit"] as const;
 export const SPECIAL_ACTIONS: Partial<Record<PermissionPage, string[]>> = {
-  inventory: ["view_cost_price", "view_selling_price"],
+  // edit_card: the item cards of motorcycles. set_selling_price: of a motorcycle, the owner's
+  inventory: ["view_cost_price", "edit_cost_price", "view_selling_price", "set_selling_price", "edit_card"],
   receiving: ["approve", "purchase_invoice"],
   customers: ["view_pii"],
   contracts: ["edit_schedule", "import", "late_fee"],

@@ -24,7 +24,7 @@ describe("describeAudit", () => {
     ["commissions of several bikes", "POST", "sales/commission-transfers", { received_total: 1500 }, { batch_id: ID }, "บันทึกเงินโอนค่าคอมหลายคัน"],
     ["new payment", "POST", "payments", {}, { contract: { contractNumber: "CTR-2" } }, "บันทึกการรับชำระ · CTR-2"],
     ["name only in what was sent", "DELETE", `roles/${ID}`, { name: "แคชเชียร์" }, undefined, "ลบบทบาท · แคชเชียร์"],
-    ["setting", "PUT", "settings/date_format", { value: "buddhist" }, { key: "date_format" }, "แก้ไขการตั้งค่า · รูปแบบปีของวันที่"],
+    ["setting", "PUT", "settings/wholesale_credit_days", { value: "45" }, { key: "wholesale_credit_days" }, "แก้ไขการตั้งค่า · วันเครดิตขายส่ง (วัน)"],
     ["user switched off", "DELETE", `users/${ID}`, {}, { name: "พนักงาน หนึ่ง" }, "ปิดใช้งานผู้ใช้ · พนักงาน หนึ่ง"],
   ])("%s", (_, method, path, body, data, expected) => {
     expect(ok(method, path, body, data)).toBe(expected);

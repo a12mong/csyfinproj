@@ -4,7 +4,9 @@ import { Suspense, useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
+import DateInput from "@/components/DateInput";
 import BikeReceivingModal from "@/components/receiving/BikeReceivingModal";
+import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { STAGE_LABELS, STAGE_STYLES } from "@/lib/bikeReceiving";
@@ -282,7 +284,8 @@ function Receiving() {
 
         {/* Filters */}
         <div className="flex flex-wrap gap-3 mb-6">
-          <select
+          <Select
+            aria-label="สถานะ"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
@@ -295,7 +298,7 @@ function Receiving() {
                 {opt.label}
               </option>
             ))}
-          </select>
+          </Select>
 
           <input
             type="text"
@@ -311,21 +314,23 @@ function Receiving() {
           />
 
           <div className="flex items-center gap-2">
-            <input
-              type="date"
+            <DateInput
+              compact
+              aria-label="รับตั้งแต่วันที่"
               value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value);
+              onChange={(day) => {
+                setDateFrom(day);
                 setPage(1);
               }}
               className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
             />
             <span className="text-sm text-gray-400">–</span>
-            <input
-              type="date"
+            <DateInput
+              compact
+              aria-label="รับถึงวันที่"
               value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value);
+              onChange={(day) => {
+                setDateTo(day);
                 setPage(1);
               }}
               className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"

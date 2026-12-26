@@ -195,6 +195,9 @@ export function planSetup(shop: Shop): void {
     await addReportSets(shop);
     await addFinanceCompanies(shop);
     await addDealers(shop);
+    for (const { version, name } of MODELS) {
+      await api.post(team.admin, "/bike-cards", { model_version: version, brand: "Yamaha", model: name });
+    }
     for (const { name, price } of SERVICES) await api.post(team.admin, "/addons", { name, price, type: "service" });
   });
   shop.plan(span.setup, 10 * 60, () => importCards(shop));

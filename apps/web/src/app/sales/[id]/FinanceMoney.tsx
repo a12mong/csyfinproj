@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import { SlipInput } from "@/components/MoneyChannel";
 import { postWithSlip } from "@/lib/api";
@@ -120,7 +121,7 @@ export default function FinanceMoney({
           </div>
         )}
         <Field label="วันที่เงินเข้าบัญชี">
-          <input type="date" max={todayLocalISO()} value={date} onChange={(e) => setDate(e.target.value)} className={INPUT} />
+          <DateInput required max={todayLocalISO()} value={date} onChange={setDate} className={INPUT} />
         </Field>
         <SlipInput file={slip} onChange={setSlip} label="แนบหลักฐานการโอน (ถ้ามี)" />
         <Box>
