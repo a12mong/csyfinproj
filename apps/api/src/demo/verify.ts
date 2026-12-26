@@ -66,7 +66,8 @@ const CONTRADICTIONS: Array<[what: string, sql: string]> = [
   [
     "a purchase invoice whose motorcycles cost something else than it says",
     `SELECT p.id FROM purchase_invoices p JOIN purchase_invoice_items i ON i.purchase_invoice_id = p.id
-     WHERE p.status = 'confirmed' GROUP BY p.id, p.vat_amount HAVING p.vat_amount <> SUM(i.cost_vat)`,
+     WHERE p.status = 'confirmed' AND p.difference_reason IS NULL
+     GROUP BY p.id, p.subtotal, p.vat_amount HAVING p.subtotal <> SUM(i.cost_price) OR p.vat_amount <> SUM(i.cost_vat)`,
   ],
 ];
 

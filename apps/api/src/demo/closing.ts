@@ -167,12 +167,16 @@ async function submitCount(shop: Shop, difference: { amount: number; why: string
 }
 
 async function approveCount(shop: Shop, id: string): Promise<void> {
-  const who = shop.approver("cash_drawer.approve_cash", shop.team.clerk.id);
-  const count = await shop.api.get(who, `/cash-drawer/counts/${id}`);
-  await shop.api.post(who, `/cash-drawer/counts/${id}/decide`, {
+  const { api, team } = shop;
+  const count = await api.get(team.admin, `/cash-drawer/counts/${id}`);
+  const entries = (count.entries as Json[]).filter((e) => e.status === "pending");
+  // Money that the manager gave back to a customer is for the owner to approve
+  const isManagers = entries.some((e) => e.recorded_by?.id === team.manager.id);
+  const who = shop.approver("cash_drawer.approve_cash", isManagers ? team.manager.id : team.clerk.id);
+  await api.post(who, `/cash-drawer/counts/${id}/decide`, {
     approved: true,
     expected: count.expected,
-    entries: (count.entries as Json[]).filter((e) => e.status === "pending").map((e) => ({ id: e.id, updated_at: e.updated_at })),
+    entries: entries.map((e) => ({ id: e.id, updated_at: e.updated_at })),
   });
 }
 

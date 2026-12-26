@@ -3,12 +3,14 @@
  * work are replayed, and must believe that each step happens on its own day.
  */
 const RealDate = globalThis.Date;
+/** Held on to, since some packages write `Date.now = Date.now || …` */
+const systemNow = RealDate.now;
 
 /** Simulated time minus real time */
 let offset = 0;
 
-export const realNow = (): number => RealDate.now();
-const now = (): number => RealDate.now() + offset;
+export const realNow = (): number => systemNow();
+const now = (): number => systemNow() + offset;
 
 /** From here on `new Date()` and `Date.now()` give the simulated time, everywhere in this process. */
 export function installClock(): void {
@@ -17,6 +19,7 @@ export function installClock(): void {
       Reflect.construct(target, args.length === 0 ? [now()] : args, newTarget) as object,
     apply: () => new RealDate(now()).toString(),
     get: (target, key) => (key === "now" ? now : Reflect.get(target, key)),
+    set: (target, key, value) => key === "now" || Reflect.set(target, key, value),
   });
 }
 
@@ -27,7 +30,7 @@ export function uninstallClock(): void {
 
 /** Set the clock. It runs on from there at normal speed. */
 export function setClock(to: number): void {
-  offset = to - RealDate.now();
+  offset = to - systemNow();
 }
 
 // ─── Days of the shop ─────────────────────────────────────────────────────────
