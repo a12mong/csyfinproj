@@ -11,8 +11,21 @@ export const MAX_LABEL_PHOTOS = 4;
 
 const MAX_SIDE = 1600;
 
-export const toJpeg = (canvas: HTMLCanvasElement) =>
+const toJpeg = (canvas: HTMLCanvasElement) =>
   new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+
+/** On a canvas of its own: the camera's is drawn over all the time. Null when the phone can't: the scan counts without it. */
+export async function pictureToJpeg(picture: ImageData): Promise<Blob | null> {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = picture.width;
+    canvas.height = picture.height;
+    canvas.getContext("2d")!.putImageData(picture, 0, 0);
+    return await toJpeg(canvas);
+  } catch {
+    return null;
+  }
+}
 
 /** A photo from the phone's camera is several MB, too much for a weak connection. If it can't be made smaller it goes as it is. */
 export async function smallPhoto(file: Blob): Promise<Blob> {
