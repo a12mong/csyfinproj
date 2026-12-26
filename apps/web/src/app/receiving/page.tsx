@@ -15,6 +15,8 @@ import type { DeliveryNoteHeaderApi } from "@/lib/receiving";
 
 interface DeliveryNoteListItem extends DeliveryNoteHeaderApi {
   item_count: number;
+  /** Only on notes received on the old form, where one line can hold several motorcycles */
+  bike_count?: number;
   expected_count: number | null;
   submitted_at: string | null;
   /** Only on notes whose bikes are scanned */
@@ -81,7 +83,7 @@ function BikeNotes({ notes, onOpen }: { notes: DeliveryNoteListItem[]; onOpen: (
               : note.submitted_at || !progress
                 ? "submitted"
                 : "receiving";
-        const target = Math.max(progress?.listed ?? note.item_count, note.expected_count ?? 0);
+        const target = Math.max(progress?.listed ?? 0, note.expected_count ?? 0);
         const row = (
           <>
             <span className="min-w-0 sm:col-span-4">
@@ -99,7 +101,7 @@ function BikeNotes({ notes, onOpen }: { notes: DeliveryNoteListItem[]; onOpen: (
             </span>
             <span className="justify-self-end text-right text-sm sm:col-span-3 sm:justify-self-start sm:text-left">
               <span className="block font-semibold tabular-nums text-gray-900">
-                {stage === "receiving" && target > 0 ? `สแกนแล้ว ${progress?.received ?? 0}/${target}` : progress?.received ?? note.item_count}{" "}
+                {stage === "receiving" && target > 0 ? `สแกนแล้ว ${progress?.received ?? 0}/${target}` : progress?.received ?? note.bike_count ?? 0}{" "}
                 คัน
               </span>
               {stage === "approved" &&

@@ -750,13 +750,17 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
     }),
     prisma.deliveryNote.count({ where }),
   ]);
-  const progress = await bikeProgress(notes.filter((n) => n.bikeScan).map((n) => n.id));
+  const [progress, bikeCounts] = await Promise.all([
+    bikeProgress(notes.filter((n) => n.bikeScan).map((n) => n.id)),
+    countBikes(notes.filter((n) => !n.bikeScan).map((n) => n.id)),
+  ]);
 
   return {
     data: notes.map((n) => ({
       ...formatNote(n),
       received_by: n.receivedBy,
       item_count: n._count.items,
+      ...(!n.bikeScan && { bike_count: bikeCounts.get(n.id) ?? 0 }),
       ...(n.bikeScan && { bike_progress: progress.get(n.id) ?? EMPTY_PROGRESS }),
     })),
     total,
@@ -764,6 +768,17 @@ export async function listDeliveryNotes(input: ListDeliveryNotesInput) {
     limit,
     totalPages: Math.ceil(total / limit),
   };
+}
+
+/** Per note received on the old form: its motorcycles. One line can hold several of a model. */
+async function countBikes(noteIds: string[]) {
+  if (noteIds.length === 0) return new Map<string, number>();
+  const lines = await prisma.deliveryNoteItem.groupBy({
+    by: ["deliveryNoteId"],
+    where: { deliveryNoteId: { in: noteIds }, itemType: "motorcycle" },
+    _sum: { quantity: true },
+  });
+  return new Map(lines.map((l) => [l.deliveryNoteId, l._sum.quantity ?? 0]));
 }
 
 const EMPTY_PROGRESS = { listed: 0, received: 0, invoiced: 0 };
