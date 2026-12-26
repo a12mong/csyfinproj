@@ -127,6 +127,21 @@ describe("Delivery notes", () => {
     });
   });
 
+  it("lists how many motorcycles a note holds, not how many lines", async () => {
+    const { call } = await setup();
+    const line = bikeNote().items[0]!;
+    const res = await call("POST", "", bikeNote({
+      document_total: undefined,
+      items: [
+        { ...line, quantity: 2, chassis_numbers: ["TESTFRAME00000001", "TESTFRAME00000002"], engine_numbers: ["T3S6E-0000001", "T3S6E-0000002"] },
+        { ...line, color: "Red", chassis_numbers: ["TESTFRAME00000003"], engine_numbers: ["T3S6E-0000003"] },
+      ],
+    }));
+    expect(res.status).toBe(201);
+    const list = await call("GET", "?goods=motorcycle");
+    expect(list.body.data[0]).toMatchObject({ item_count: 2, bike_count: 3 });
+  });
+
   it("adds to an existing part by number and keeps its selling price", async () => {
     const { call } = await setup();
     await factories.createAddon({ name: "Other name", type: "part", sku: "TST-00000-00", stockQty: 3, price: 99 as any });
