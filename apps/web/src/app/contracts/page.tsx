@@ -13,6 +13,7 @@ import LateFeeFields, {
   toLateFeeForm,
   type LateFeeForm,
 } from "@/components/LateFeeFields";
+import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, confirm } from "@/lib/swal";
@@ -565,7 +566,7 @@ function StepTerms({
         <label htmlFor="installment-rounding" className="block text-sm font-medium text-gray-700 mb-1">
           การปัดค่างวด
         </label>
-        <select
+        <Select
           id="installment-rounding"
           value={form.installment_rounding}
           onChange={(e) => set("installment_rounding", e.target.value)}
@@ -574,7 +575,7 @@ function StepTerms({
           {ROUNDING_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {previewError && Object.keys(errors).length === 0 && <p className="text-sm text-red-600">{previewError}</p>}

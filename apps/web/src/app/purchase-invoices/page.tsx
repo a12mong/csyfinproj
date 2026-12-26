@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import PurchaseInvoiceModal from "@/components/purchase-invoices/PurchaseInvoiceModal";
+import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { messageOf } from "@/lib/bikeReceiving";
@@ -122,7 +123,7 @@ function PurchaseInvoices() {
         )}
 
         <div className="mb-5 flex flex-wrap gap-3">
-          <select
+          <Select
             value={status}
             aria-label="สถานะ"
             onChange={(e) => {
@@ -137,7 +138,7 @@ function PurchaseInvoices() {
                 {INVOICE_STATUS_LABELS[value]}
               </option>
             ))}
-          </select>
+          </Select>
           <input
             type="search"
             value={search}

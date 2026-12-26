@@ -4,6 +4,7 @@ import { useEffect, useState, FormEvent } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
+import Select from "@/components/Select";
 import StatusBadge from "@/components/StatusBadge";
 import CostField, {
   EMPTY_COST,
@@ -381,7 +382,8 @@ export default function MotorcycleDetailPage() {
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 สถานะ
               </label>
-              <select
+              <Select
+                aria-label="สถานะ"
                 value={form.status}
                 onChange={(e) =>
                   setForm((f) => ({
@@ -396,7 +398,7 @@ export default function MotorcycleDetailPage() {
                     {opt.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div className="flex gap-2 pt-2">

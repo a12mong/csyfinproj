@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
+import Select from "@/components/Select";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, sumMoney } from "@/lib/format";
 import { alertInfo, confirm, toastSuccess } from "@/lib/swal";
@@ -205,7 +206,7 @@ export function EntryForm({
                   <Label required htmlFor={`cash-category-${line.key}`}>
                     ประเภท
                   </Label>
-                  <select
+                  <Select
                     id={`cash-category-${line.key}`}
                     value={line.category}
                     onChange={(e) => change(line.key, { category: e.target.value })}
@@ -217,7 +218,7 @@ export function EntryForm({
                         {c.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <Label

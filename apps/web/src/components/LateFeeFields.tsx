@@ -1,6 +1,7 @@
 "use client";
 
 import type { LateFeeTerms } from "@csyfinproj/shared";
+import Select from "@/components/Select";
 import { formatPrice } from "@/lib/format";
 import { usePreview } from "@/lib/usePreview";
 
@@ -181,7 +182,7 @@ export default function LateFeeFields({
             </div>
             <div>
               <label htmlFor="late-fee-period" className="block text-sm text-gray-700 mb-1">หน่วย</label>
-              <select
+              <Select
                 id="late-fee-period"
                 value={form.period}
                 onChange={(e) => set({ period: e.target.value as LateFeeForm["period"] })}
@@ -190,7 +191,7 @@ export default function LateFeeFields({
                 {PERIODS[form.type].map((p) => (
                   <option key={p.value} value={p.value}>{p.label}</option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div>
               <label htmlFor="late-fee-grace" className="block text-sm text-gray-700 mb-1">ผ่อนผันให้ (วัน)</label>
@@ -207,7 +208,7 @@ export default function LateFeeFields({
             </div>
             <div>
               <label htmlFor="late-fee-rounding" className="block text-sm text-gray-700 mb-1">การปัดเศษ</label>
-              <select
+              <Select
                 id="late-fee-rounding"
                 value={form.round_down ? "down" : "none"}
                 onChange={(e) => set({ round_down: e.target.value === "down" })}
@@ -215,7 +216,7 @@ export default function LateFeeFields({
               >
                 <option value="down">ปัดลงเป็นบาทเต็ม</option>
                 <option value="none">ไม่ปัด (มีสตางค์)</option>
-              </select>
+              </Select>
             </div>
           </div>
 

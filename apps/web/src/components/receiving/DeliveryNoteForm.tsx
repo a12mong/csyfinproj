@@ -4,6 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { ClipboardEvent, FormEvent, KeyboardEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Select from "@/components/Select";
 import { apiErrorFrom, apiFetch, API_BASE_URL } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
@@ -1153,14 +1154,14 @@ export default function DeliveryNoteForm({ note }: Props) {
             <h2 className="text-sm font-semibold text-gray-900">อะไหล่ / อุปกรณ์</h2>
             <label className="flex items-center gap-2 text-xs text-gray-600">
               ราคาขายของอะไหล่ใหม่
-              <select
+              <Select
                 value={newPartPrice}
                 onChange={(e) => setNewPartPrice(e.target.value as "markup" | "retail")}
                 className="rounded-lg border border-gray-300 px-2 py-1.5 text-xs bg-white"
               >
                 <option value="markup">ทุนรวม VAT + 25%</option>
                 <option value="retail">ราคาบนใบก่อนลด รวม VAT</option>
-              </select>
+              </Select>
             </label>
           </div>
           <div className="overflow-x-auto -mx-5 px-5">
@@ -1254,7 +1255,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                         )}
                       </td>
                       <td className="pb-2 pr-2">
-                        <select
+                        <Select
                           aria-label="item_type"
                           value={part.item_type}
                           disabled={!!part.known?.in_stock}
@@ -1265,7 +1266,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                         >
                           <option value="part">อะไหล่</option>
                           <option value="accessory">อุปกรณ์</option>
-                        </select>
+                        </Select>
                       </td>
                       <td className="pb-2 pr-2">{cell("quantity", { type: "number", min: 1, step: 1 })}</td>
                       <td className="pb-2 pr-2">{cell("list_price", { type: "number", min: 0, step: 0.01 })}</td>

@@ -4,6 +4,7 @@ import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useRef, us
 import Link from "next/link";
 import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
+import Select from "@/components/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { ApiError, apiFetch, API_BASE_URL } from "@/lib/api";
 import { codeFits, parseBikeCode } from "@/lib/bike-code";
@@ -1580,7 +1581,7 @@ function Compare({
               }
             />
             <div className="min-w-0">
-              <select
+              <Select
                 aria-label={`คัน ${bike.chassis_number.slice(-6)} บนใบส่งของคือ`}
                 value={value}
                 onChange={(e) => answer(bike.id, e.target.value)}
@@ -1593,7 +1594,7 @@ function Compare({
                 ))}
                 <option value={UNREAD}>มีในใบ แต่รูปอ่านไม่ได้</option>
                 <option value={NOT_ON_PAPER}>ไม่มีในใบส่งของ</option>
-              </select>
+              </Select>
               {paper && (
                 <span className="mt-1 block text-xs text-gray-500">
                   ในรูป <ReadNumber number={paper.chassis_number} scanned={bike.chassis_number} />
