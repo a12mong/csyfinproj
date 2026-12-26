@@ -42,8 +42,15 @@ const digits = (random: Random, length: number) => Array.from({ length }, () => 
 /** Never the same person twice. */
 export class People {
   private readonly used = new Set<string>();
+  private firstNames: string[] = [];
+  private lastNames: string[] = [];
 
   constructor(private readonly random: Random) {}
+
+  /** Names and numbers of customers who are there already */
+  avoid(values: Iterable<string | null>): void {
+    for (const value of values) if (value) this.used.add(value);
+  }
 
   private once(make: () => string): string {
     for (;;) {
@@ -52,6 +59,13 @@ export class People {
       this.used.add(value);
       return value;
     }
+  }
+
+  /** Each name comes round once before any comes again: no two of the same first name on one page */
+  private name(): string {
+    if (this.firstNames.length === 0) this.firstNames = this.random.shuffle([...FIRST_NAMES]);
+    if (this.lastNames.length === 0) this.lastNames = this.random.shuffle([...LAST_NAMES]);
+    return `${this.firstNames.pop()!} ${this.lastNames.pop()!}`;
   }
 
   phone(): string {
@@ -70,7 +84,7 @@ export class People {
   next(): Person {
     const { random } = this;
     return {
-      name: this.once(() => `${random.pick(FIRST_NAMES)} ${random.pick(LAST_NAMES)}`),
+      name: this.once(() => this.name()),
       phone: this.phone(),
       id_card_number: this.once(() => invalidId(`${random.int(1, 5)}${digits(random, 11)}`)),
       address: this.address(),

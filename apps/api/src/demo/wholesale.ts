@@ -40,8 +40,8 @@ interface Plan {
 const PLANS: Plan[] = [
   { day: 8, dealer: 0, bikes: 3, creditDays: 30, now: 0.3, later: [{ share: 0.7, after: 27 }], taxInvoice: true },
   { day: 22, dealer: 1, bikes: 2, creditDays: 30, later: [{ share: 1, after: 33 }], taxInvoice: true },
-  { day: 37, dealer: 2, bikes: 3, creditDays: 30, now: 0.2, later: [{ share: 0.4, after: 24 }] },
-  { day: 46, dealer: 0, bikes: 2, creditDays: 45, later: [{ share: 0.5, after: 20 }] },
+  { day: 25, dealer: 2, bikes: 3, creditDays: 30, now: 0.2, later: [{ share: 0.4, after: 24 }] },
+  { day: 46, dealer: 0, bikes: 2, creditDays: 45, later: [{ share: 0.5, after: 20 }], taxInvoice: true },
   { day: -26, dealer: 1, bikes: 3, creditDays: 30, now: 0.25, returnsOne: true },
   { day: -9, dealer: 0, bikes: 2, creditDays: 60 },
 ];

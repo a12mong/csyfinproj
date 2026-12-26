@@ -17,14 +17,12 @@ export interface Buyer {
 /** A new customer at the counter, with consent and now and then a photo of the ID card */
 export async function newCustomer(shop: Shop, who = shop.counter("customers.edit")): Promise<Buyer> {
   const person = shop.people.next();
-  const { data, id } = await shop.api
-    .post(who, "/customers", { ...person, type: "personal", consent_accepted: true })
-    .then((answer: Json) => ({ data: answer, id: answer.id as string }));
+  const { id } = (await shop.api.post(who, "/customers", { ...person, type: "personal", consent_accepted: true })) as { id: string };
   if (shop.random.chance(0.25)) {
     await shop.api.sendForm(who, `/customers/${id}/documents`, {}, { field: "id_card_image", image: await idCard() });
   }
   if (shop.random.chance(0.55)) await shop.linkToLine([id]);
-  return { id, name: data.name as string };
+  return { id, name: person.name };
 }
 
 export type Kind = "cash" | "installment" | "finance_company";
@@ -37,7 +35,7 @@ export interface Deal {
   /** Deposits that pay part of it */
   deposits?: Array<{ id: string }>;
   depositTotal?: number;
-  /** Comes back the next day to call it off */
+  /** Comes back in the afternoon to call it off */
   regrets?: boolean;
   habit?: Habit;
 }
@@ -131,7 +129,7 @@ export async function sell(shop: Shop, deal: Deal): Promise<void> {
 
   if (deal.regrets) {
     // Before the money is approved, the customer changes their mind
-    shop.plan(shop.today, 16 * 60 + 40, async () => {
+    shop.plan(shop.today, 14 * 60 + 30, async () => {
       await api.send(shop.team.admin, "PATCH", `/sales/${saleId}`, {
         status: "cancelled",
         cancel_reason: "ลูกค้าเปลี่ยนใจขอยกเลิกในวันเดียวกัน คืนเงินครบแล้ว",
@@ -212,7 +210,6 @@ const NEW_HABITS: Array<{ habit: Habit; weight: number }> = [
   { habit: "good", weight: 74 },
   { habit: "late", weight: 14 },
   { habit: "partial", weight: 8 },
-  { habit: "stops", weight: 0 },
 ];
 
 // ─── The months ───────────────────────────────────────────────────────────────
@@ -236,7 +233,7 @@ export function planSales(shop: Shop): void {
         const day = random.weighted(days, (d) => (isSaturday(d) ? 2 : 1) * (Number(d.slice(8)) <= 5 || Number(d.slice(8)) >= 28 ? 1.4 : 1));
         const calledOff: boolean = kind === "cash" && !regrets && months.size > 1 && day > addDays(span.start, 25);
         regrets ||= calledOff;
-        shop.plan(day, shop.hour(9.2, 16), () => sell(shop, { kind, regrets: calledOff }));
+        shop.plan(day, shop.hour(9.2, calledOff ? 12 : 16), () => sell(shop, { kind, regrets: calledOff }));
       }
     }
   }

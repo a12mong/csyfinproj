@@ -57,6 +57,8 @@ async function load(): Promise<void> {
     const team = await findTeam(prisma, (user) => resolveUserPermissions(user.id, user.role as "admin"));
 
     await clearTables(prisma);
+    const left = Object.entries((await countRows(prisma)).cleared).filter(([, rows]) => rows > 0);
+    if (left.length > 0) throw new Error(`Not everything was cleared: ${left.map(([table]) => table).join(", ")}`);
     say(`Cleared. Replaying ${span.start} to ${span.end}`);
     await prisma.systemSetting.upsert({
       where: { key: "stock_history_since" },
@@ -69,13 +71,20 @@ async function load(): Promise<void> {
         await prisma.customer.update({ where: { id }, data: { isLineLinked: true, lineId: `U${id.replace(/-/g, "")}` } });
       }
     };
-    const linkedBefore = new Set((await prisma.customer.findMany({ where: LINKED_CUSTOMERS, select: { id: true } })).map((c) => c.id));
+    const kept = await prisma.customer.findMany({
+      where: LINKED_CUSTOMERS,
+      select: { id: true, name: true, phone: true, idCardNumber: true },
+    });
     const api = await Api.start(app, secret);
-    const shop = await replay(api, team, span, linkToLine, (day) => {
-      if (day === span.end || isMonday(day)) say(`  ${day}`);
+    const shop = await replay(api, team, span, {
+      linkToLine,
+      taken: kept.flatMap((c) => [c.name, c.phone, c.idCardNumber]),
+      onDay: (day) => {
+        if (day === span.end || isMonday(day)) say(`  ${day}`);
+      },
     });
 
-    await tidyUp(prisma, linkedBefore);
+    await tidyUp(prisma, kept.map((c) => c.id));
     // The audit trail is written after each answer: let the last ones land
     await new Promise((done) => setTimeout(done, 1_500));
     await setAddresses(prisma);
@@ -97,9 +106,9 @@ async function load(): Promise<void> {
 const isMonday = (day: string) => isSunday(addDays(day, -1));
 
 /** Not one of the invented customers may be able to get a message later on. */
-async function tidyUp(prisma: PrismaClient, linkedBefore: Set<string>): Promise<void> {
+async function tidyUp(prisma: PrismaClient, kept: string[]): Promise<void> {
   await prisma.customer.updateMany({
-    where: { isLineLinked: true, id: { notIn: [...linkedBefore] } },
+    where: { isLineLinked: true, id: { notIn: kept } },
     data: { isLineLinked: false, lineId: null },
   });
   // Confirmations to customers without LINE fail for want of an SMS gateway. A screen full of those helps nobody

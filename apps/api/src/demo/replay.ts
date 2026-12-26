@@ -41,8 +41,16 @@ export async function findTeam(prisma: PrismaClient, rightsOf: (user: { id: stri
   return team;
 }
 
-export async function replay(api: Api, team: Team, span: Span, linkToLine: Shop["linkToLine"], report: (day: string) => void): Promise<Shop> {
+interface Options {
+  linkToLine: Shop["linkToLine"];
+  /** Names and numbers of the customers who stay */
+  taken: Array<string | null>;
+  onDay: (day: string) => void;
+}
+
+export async function replay(api: Api, team: Team, span: Span, { linkToLine, taken, onDay }: Options): Promise<Shop> {
   const shop = new Shop(api, team, span, linkToLine);
+  shop.people.avoid(taken);
   planSetup(shop);
   planDays(shop);
   planReceiving(shop);
@@ -57,7 +65,7 @@ export async function replay(api: Api, team: Team, span: Span, linkToLine: Shop[
   await shop.runDay(span.setup);
   for (const day of shop.openDays()) {
     await shop.runDay(day);
-    report(day);
+    onDay(day);
   }
   return shop;
 }

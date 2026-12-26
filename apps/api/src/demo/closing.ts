@@ -131,9 +131,9 @@ const partsTotal = (shop: Shop): Line => {
 const drawerOf = (shop: Shop): Promise<Json> => shop.api.get(shop.team.admin, `/cash-drawer?date=${shop.today}`);
 
 /** Too much cash in the shop goes to the bank; too little for the change is topped up. */
-async function visitBank(shop: Shop): Promise<void> {
+async function visitBank(shop: Shop, isOpen = true): Promise<void> {
   const { expected } = (await drawerOf(shop)).round.statement;
-  if (expected > 22_000) {
+  if (isOpen && expected > 22_000) {
     const amount = Math.floor((expected - FLOAT) / 1000) * 1000;
     await record(shop, [{ category: "bank_deposit", amount, reference: `ใบนำฝาก ${shop.random.int(1000, 9999)}` }]);
   } else if (expected < 2_500) {
@@ -212,7 +212,11 @@ export function planDays(shop: Shop): void {
     const isLastOfMonth = days[i + 1] !== undefined && days[i + 1]!.slice(0, 7) !== day.slice(0, 7);
     if (i === 0) shop.plan(day, 8 * 60 + 35, () => startDrawer(shop));
     shop.plan(day, 12 * 60 + random.int(0, 40), () => record(shop, expensesOf(shop, isLastOfMonth)));
-    if (day === span.end) continue; // Still open: nothing of today is approved or counted yet
+    if (day === span.end) {
+      // Still open: what came in early is approved, the rest waits, and nothing is counted yet
+      shop.plan(day, 10 * 60 + 50, () => approvePayments(shop));
+      continue;
+    }
     shop.plan(day, 14 * 60, () => record(shop, incomeOf(shop)));
     shop.plan(day, 15 * 60 + 30, () => visitBank(shop));
     shop.plan(day, 17 * 60, async () => {
@@ -220,6 +224,8 @@ export function planDays(shop: Shop): void {
       await decidePayouts(shop);
     });
     shop.plan(day, 17 * 60 + 35, () => record(shop, [partsTotal(shop)]));
+    // The bank is closed by now, but the owner can still bring change
+    shop.plan(day, 17 * 60 + 40, () => visitBank(shop, false));
     // Yesterday's count is what the manager approves in front of the shop
     shop.plan(day, 17 * 60 + 45, () => closeDrawer(shop, day !== yesterday));
   }

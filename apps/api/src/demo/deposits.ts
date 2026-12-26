@@ -94,10 +94,6 @@ export function planDeposits(shop: Shop): void {
 
   const endings: Array<(booking: Booking) => Promise<void>> = [
     (b) => pickUp(shop, b, "cash"),
-    (b) => pickUp(shop, b, "installment"),
-    (b) => giveBack(b, "cash"),
-    (b) => pickUp(shop, b, "finance_company"),
-    (b) => pickUp(shop, b, "installment"),
     async (b) => {
       await api.post(shop.who("sales.edit", shop.team.manager), `/deposits/${b.id}/payouts`, {
         kind: "kept",
@@ -106,6 +102,10 @@ export function planDeposits(shop: Shop): void {
       });
       if (b.bike) b.bike.reserved = false;
     },
+    (b) => giveBack(b, "cash"),
+    (b) => pickUp(shop, b, "finance_company"),
+    (b) => pickUp(shop, b, "installment"),
+    (b) => pickUp(shop, b, "installment"),
     (b) => pickUp(shop, b, "cash"),
     (b) => giveBack(b, "bank_transfer"),
   ];
@@ -113,7 +113,7 @@ export function planDeposits(shop: Shop): void {
   let i = 0;
   for (let day = addDays(span.start, 6); day < addDays(span.end, -12); day = addDays(day, random.int(5, 8))) {
     const ending = endings[i % endings.length]!;
-    const isKept = i % endings.length === 5;
+    const isKept = i % endings.length === 1;
     // Every fourth customer wants a model that still has to come
     const wants = i % 4 === 3 ? "model" : "bike";
     i += 1;

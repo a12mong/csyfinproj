@@ -49,7 +49,7 @@ export const CLEARED_TABLES = [
 ] as const;
 
 /** Customers who linked their real LINE account keep their row, without any business */
-const LINKED = "is_line_linked = 1 OR line_id LIKE 'U%'";
+const LINKED = "(is_line_linked = 1 OR COALESCE(line_id, '') LIKE 'U%')";
 export const LINKED_CUSTOMERS = {
   OR: [{ isLineLinked: true }, { lineId: { startsWith: "U" } }],
 } satisfies Prisma.CustomerWhereInput;
@@ -98,7 +98,7 @@ export async function clearTables(prisma: PrismaClient): Promise<void> {
       await tx.$executeRawUnsafe("SET FOREIGN_KEY_CHECKS = 0");
       try {
         for (const table of CLEARED_TABLES) {
-          await tx.$executeRawUnsafe(`DELETE FROM \`${table}\`${table === "customers" ? ` WHERE NOT (${LINKED})` : ""}`);
+          await tx.$executeRawUnsafe(`DELETE FROM \`${table}\`${table === "customers" ? ` WHERE NOT ${LINKED}` : ""}`);
         }
       } finally {
         // The connection goes back to the pool

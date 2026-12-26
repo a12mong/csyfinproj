@@ -153,7 +153,8 @@ async function checkReports(api: Api, { span, team }: Shop, prisma: PrismaClient
     (await api.get(team.admin, `/reports/${key}?from=${from}&to=${to}`)) as Json;
   const totalOf = (report: Json): number[] => {
     const total = (report.sheets[0].rows as Json[]).filter((r) => r.kind === "total").pop();
-    return ((total?.cells ?? []) as string[]).map(printed);
+    // A month in which nothing happened yet has no total
+    return total ? (total.cells as string[]).map(printed) : [0, 0];
   };
 
   for (let month = span.start; month <= span.end; month = addMonths(month, 1)) {
