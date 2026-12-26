@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@/contexts/AuthContext";
 import { ClipboardEvent, FormEvent, KeyboardEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -208,6 +209,7 @@ interface Props {
 
 export default function DeliveryNoteForm({ note }: Props) {
   const router = useRouter();
+  const canPrice = useAuth().hasAction("inventory", "set_selling_price");
   const formRef = useRef<HTMLFormElement>(null);
   const initialRows = useMemo(() => (note ? rowsFromNote(note) : null), [note]);
 
@@ -649,7 +651,6 @@ export default function DeliveryNoteForm({ note }: Props) {
       if (!b.chassis_number.trim() || !b.engine_number.trim()) return `รถ "${name}" ต้องมีทั้งเลขตัวถังและเลขเครื่องยนต์`;
       if (toNum(b.unit_cost) <= 0) return `ยังไม่ได้ใส่ราคาของรถ "${name}"`;
       if (b.selling_price.trim() && toNum(b.selling_price) <= 0) return `ราคาขายของรถ "${name}" ต้องมากกว่า 0`;
-      if (receiveNow && !b.selling_price.trim()) return `กรุณาใส่ราคาขายของรถ "${name}" ก่อนรับเข้าสต็อก`;
     }
     return null;
   }
@@ -1055,11 +1056,11 @@ export default function DeliveryNoteForm({ note }: Props) {
                   <Field label="รหัส (Code)">
                     {cell("model_code", { onBlur: () => completeColor(bike) })}
                   </Field>
+                  <Field label="ปี">{cell("year", { type: "number", min: 1900, max: 2100 })}</Field>
                   <Field label="รุ่น (Model)" required className="col-span-2">
                     {cell("description")}
                   </Field>
                   <Field label="สี">{cell("color")}</Field>
-                  <Field label="ปี">{cell("year", { type: "number", min: 1900, max: 2100 })}</Field>
                   <Field label="เลขตัวถัง" required className="col-span-2 lg:col-span-3">
                     {cell("chassis_number", {
                       className: "font-mono uppercase",
@@ -1103,13 +1104,15 @@ export default function DeliveryNoteForm({ note }: Props) {
                   >
                     {cell("unit_cost", { type: "number", min: 0, step: 0.01 })}
                   </Field>
-                  <Field
-                    label="ราคาขาย (รวม VAT)"
-                    className="lg:col-span-3"
-                    hint={!bike.selling_price && isBikeFilled(bike) ? "ต้องใส่ก่อนรับเข้าสต็อก" : undefined}
-                  >
-                    {cell("selling_price", { type: "number", min: 0, step: 0.01 })}
-                  </Field>
+                  {canPrice && (
+                    <Field
+                      label="ราคาขาย (รวม VAT)"
+                      className="lg:col-span-3"
+                      hint={!bike.selling_price && isBikeFilled(bike) ? "ตั้งทีหลังในคลังสินค้าได้" : undefined}
+                    >
+                      {cell("selling_price", { type: "number", min: 0, step: 0.01 })}
+                    </Field>
+                  )}
                 </div>
               </div>
             );

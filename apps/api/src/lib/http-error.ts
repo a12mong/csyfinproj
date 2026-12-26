@@ -15,6 +15,7 @@ const UNIQUE_LABELS: Array<[RegExp, string]> = [
   [/chassis_?number/i, "เลขตัวถัง"],
   [/engine_?number/i, "เลขเครื่องยนต์"],
   [/sku/i, "รหัสสินค้า"],
+  [/bike_cards/i, "item card ของรหัสนี้"],
   [/users_email|^email$/i, "อีเมล"],
   [/username/i, "ชื่อผู้ใช้"],
   [/roles_name/i, "ชื่อบทบาท"],

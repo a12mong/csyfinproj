@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Customer, Motorcycle, PaginatedResponse } from "@csyfinproj/shared";
 import { apiFetch } from "@/lib/api";
+import { notForSale } from "@/lib/bikeCards";
 import { formatPrice } from "@/lib/format";
 import { shortFrame } from "@/lib/sales";
 import { loadError, useLatest } from "../../payments/helpers";
@@ -163,7 +164,6 @@ function CustomerSearch({ label, onChange }: { label: string; onChange: (custome
 
 // ─── One motorcycle ───────────────────────────────────────────────────────────
 
-const NO_ENGINE = "ยังไม่มีเลขเครื่องยนต์ ใส่ในคลังสินค้าก่อนขาย";
 
 export function BikeSelect({ value, onChange }: { value: Motorcycle | null; onChange: (bike: Motorcycle | null) => void }) {
   if (value) {
@@ -192,7 +192,7 @@ function BikeSearch({ onChange }: { onChange: (bike: Motorcycle) => void }) {
   async function takeOnly() {
     if (!search.trim()) return;
     const rows = await load(search);
-    if (rows.length === 1 && rows[0]!.engineNumber) onChange(rows[0]!);
+    if (rows.length === 1 && !notForSale(rows[0]!)) onChange(rows[0]!);
   }
 
   return (
@@ -224,14 +224,14 @@ function BikeSearch({ onChange }: { onChange: (bike: Motorcycle) => void }) {
               key={m.id}
               title={`${m.brand} ${m.model}`}
               line={
-                m.engineNumber ? (
-                  `${m.color} · ${m.chassisNumber}`
+                notForSale(m) ? (
+                  <span className="text-amber-700">{notForSale(m)}</span>
                 ) : (
-                  <span className="text-amber-700">{NO_ENGINE}</span>
+                  `${m.color} · ${m.chassisNumber}`
                 )
               }
               right={formatPrice(m.sellingPrice)}
-              disabled={!m.engineNumber}
+              disabled={!!notForSale(m)}
               onClick={() => onChange(m)}
             />
           ))}
@@ -275,7 +275,7 @@ export function BikeChecklist({
   async function tickOnly() {
     if (!search.trim()) return;
     const rows = await load(search);
-    if (rows.length !== 1 || !rows[0]!.engineNumber) return;
+    if (rows.length !== 1 || notForSale(rows[0]!)) return;
     onToggle(rows, true);
     setSearch("");
   }
@@ -318,13 +318,13 @@ export function BikeChecklist({
                   <label
                     key={m.id}
                     className={`flex items-center gap-3 border-b border-gray-50 px-3 py-2 last:border-0 ${
-                      m.engineNumber ? "cursor-pointer" : "bg-gray-50"
+                      notForSale(m) ? "bg-gray-50" : "cursor-pointer"
                     } ${chosen.has(m.id) ? "bg-primary-50" : ""}`}
                   >
                     <input
                       type="checkbox"
                       checked={chosen.has(m.id)}
-                      disabled={!m.engineNumber}
+                      disabled={!!notForSale(m)}
                       onChange={(e) => onToggle([m], e.target.checked)}
                       className="h-5 w-5 shrink-0 rounded border-gray-300 accent-primary-600"
                     />
@@ -333,10 +333,10 @@ export function BikeChecklist({
                         {shortFrame(m.chassisNumber)}
                       </span>
                       <span className="block text-xs text-gray-500">
-                        {m.engineNumber ? (
-                          `${m.color} · ${formatPrice(m.sellingPrice)}`
+                        {notForSale(m) ? (
+                          <span className="text-amber-700">{notForSale(m)}</span>
                         ) : (
-                          <span className="text-amber-700">{NO_ENGINE}</span>
+                          `${m.color} · ${formatPrice(m.sellingPrice)}`
                         )}
                       </span>
                     </span>

@@ -29,6 +29,10 @@ export const MODELS: readonly Model[] = [
   { name: "WR155R", letters: "WR5", version: "DM-WR155", price: 110500, colors: ["น้ำเงิน"], popularity: 3 },
 ];
 
+/** Colour code on the supplier's papers: 010A, 010B, … */
+export const colorCodeOf = (model: Model, color: string): string =>
+  `010${String.fromCharCode(65 + model.colors.indexOf(color))}`;
+
 /** What the shop pays for one, before VAT: the dealer's margin is about 6 % */
 export const costOf = (model: Model): number => Math.round((model.price / 1.07) * 0.94 * 100) / 100;
 

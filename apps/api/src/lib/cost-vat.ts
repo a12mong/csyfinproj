@@ -19,14 +19,18 @@ export function assertCostVat(input: { cost_price?: number; cost_vat?: number | 
   }
 }
 
+export const canEditCost = async (req: Request): Promise<boolean> =>
+  (await userCan(req, "inventory.view_cost_price")) && (await userCan(req, "inventory.edit_cost_price"));
+
 /**
- * Request body of a stock item. Costs sent by someone who may not see them are
- * left out: their screen never showed the stored cost, so it can only be wrong.
+ * Request body of a stock item. Costs sent by someone who may not change them are
+ * left out, and so are those of someone who may not see them: their screen never
+ * showed the stored cost, so it can only be wrong.
  */
 export async function bodyWithAllowedCost(req: Request): Promise<unknown> {
   const body: unknown = req.body;
   if (typeof body !== "object" || body === null || Array.isArray(body)) return body;
-  if (await userCan(req, "inventory.view_cost_price")) return body;
+  if (await canEditCost(req)) return body;
   const allowed: Record<string, unknown> = { ...body };
   delete allowed["cost_price"];
   delete allowed["cost_vat"];

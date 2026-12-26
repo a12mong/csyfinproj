@@ -1,9 +1,9 @@
 import type { Json } from "./api.js";
-import { MODELS, PARTS, ACCESSORIES, costOf, type Bike, type Model, type PartLine } from "./catalog.js";
+import { MODELS, PARTS, ACCESSORIES, colorCodeOf, costOf, type Bike, type Model, type PartLine } from "./catalog.js";
 import { addDays } from "./clock.js";
 import { paper } from "./images.js";
 import { ACCESSORY_SUPPLIER, BIKE_SUPPLIER, PARTS_SUPPLIER } from "./people.js";
-import type { Shop } from "./shop.js";
+import type { Shop, StockBike } from "./shop.js";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -63,8 +63,8 @@ export async function unload(shop: Shop, truck: Truck, scanned = truck.bikes.len
     note = await api.post(who, `${path}/bikes`, {
       chassis_number: bike.chassis,
       ...(truck.hasEngines && { engine_number: bike.engine }),
-      model: bike.model.name,
       model_version: bike.model.version,
+      model_code: colorCodeOf(bike.model, bike.color),
       color: bike.color,
       year: bike.year,
       ...(i === 1 && truck.damage && { condition_note: truck.damage }),
@@ -84,26 +84,31 @@ export async function submit(shop: Shop, note: Json, missing = 0): Promise<Json>
   return shop.api.post(who, `/bike-receivings/${note.id as string}/submit`, missing > 0 ? { accept_missing: true } : {});
 }
 
-/** The manager sets the prices and lets the bikes into stock. */
-export async function approve(shop: Shop, note: Json, truck: Truck): Promise<string[]> {
+/** The owner prices bikes one by one: they can be sold from then on. */
+async function setPrices(shop: Shop, bikes: StockBike[]): Promise<void> {
+  if (bikes.length === 0) return;
+  await shop.api.send(shop.team.admin, "PUT", "/motorcycles/prices", {
+    prices: bikes.map((b) => ({ id: b.id, selling_price: b.price })),
+  });
+}
+
+/** The manager lets the bikes into stock, and the owner sets their prices. The last `unpriced` still wait for one. */
+export async function approve(shop: Shop, note: Json, truck: Truck, unpriced = 0): Promise<string[]> {
   const who = shop.who("receiving.approve", shop.team.manager);
   const approved = await shop.api.post(who, `/bike-receivings/${note.id as string}/approve`, {
     expected_updated_at: note.updated_at,
-    bikes: (note.bikes as Json[])
-      .filter((row) => row.received_at)
-      .map((row) => ({
-        id: row.id,
-        selling_price: truck.bikes.find((b) => b.chassis === row.chassis_number)!.model.price,
-      })),
   });
-  const ids: string[] = [];
+  const arrived: StockBike[] = [];
   for (const row of approved.bikes as Json[]) {
     const bike = truck.bikes.find((b) => b.chassis === row.chassis_number);
     if (!bike || !row.motorcycle_id) continue;
-    ids.push(row.motorcycle_id as string);
-    shop.bikes.push({ ...bike, id: row.motorcycle_id as string, price: bike.model.price, ready: truck.hasEngines, reserved: false });
+    arrived.push({ ...bike, id: row.motorcycle_id as string, price: bike.model.price, ready: truck.hasEngines, reserved: false });
   }
-  return ids;
+  const priced = arrived.slice(0, arrived.length - unpriced);
+  shop.wait(8);
+  await setPrices(shop, priced);
+  shop.bikes.push(...priced);
+  return arrived.map((b) => b.id);
 }
 
 // ─── The purchase tax invoice for bikes ───────────────────────────────────────
@@ -136,6 +141,7 @@ export async function invoice(
       price: options.draft ? null : costOf(bike.model),
       engine_number: bike.engine,
       model_version: bike.model.version,
+      model_code: colorCodeOf(bike.model, bike.color),
     })),
     confirm: !options.draft,
   });
@@ -168,8 +174,8 @@ export async function receiveWithInvoice(shop: Shop, bikes: Bike[]): Promise<voi
       description: group[0]!.model.name,
       quantity: group.length,
       unit_cost: costOf(group[0]!.model),
-      selling_price: group[0]!.model.price,
       model_version: group[0]!.model.version,
+      model_code: colorCodeOf(group[0]!.model, group[0]!.color),
       color: group[0]!.color,
       year: group[0]!.year,
       chassis_numbers: group.map((b) => b.chassis),
@@ -177,10 +183,13 @@ export async function receiveWithInvoice(shop: Shop, bikes: Bike[]): Promise<voi
     })),
   });
   // The note answers with its lines; the ids of the bikes are on the stock page
+  const arrived: StockBike[] = [];
   for (const bike of bikes) {
     const found = await shop.api.get(shop.team.admin, `/motorcycles?search=${bike.chassis}`);
-    shop.bikes.push({ ...bike, id: found.data[0].id, price: bike.model.price, ready: true, reserved: false });
+    arrived.push({ ...bike, id: found.data[0].id, price: bike.model.price, ready: true, reserved: false });
   }
+  await setPrices(shop, arrived);
+  shop.bikes.push(...arrived);
 }
 
 // ─── Parts ────────────────────────────────────────────────────────────────────
@@ -334,7 +343,8 @@ export function planOpenReceiving(shop: Shop): void {
   shop.plan(days[days.length - 4]!, 10 * 60, async () => {
     const truck = load(4);
     const note = await submit(shop, await unload(shop, truck));
-    const ids = await approve(shop, note, truck);
+    // Two of them still wait for the owner's price
+    const ids = await approve(shop, note, truck, 2);
     shop.plan(before, 11 * 60, () =>
       invoice(shop, ids.map((id, i) => ({ id, bike: truck.bikes[i]! })), { draft: true })
     );

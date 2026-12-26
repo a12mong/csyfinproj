@@ -31,6 +31,8 @@ export const savePurchaseInvoiceSchema = z.object({
         price: money.nullish(),
         // What the invoice says about the bike; the label on the bike lacks the engine number
         engine_number: code(100),
+        /** Its name on the invoice: used for a bike whose model nobody knew */
+        model: optionalText(255),
         model_version: code(50),
         model_code: code(50),
         color: optionalText(50),
