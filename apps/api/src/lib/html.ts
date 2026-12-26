@@ -17,5 +17,5 @@ export function esc(value: unknown): string {
  * `<body data-print-now>` opens the print dialog by itself.
  */
 export const PRINT_SCRIPT = `document.addEventListener("click", (e) => { if (e.target.closest("[data-print]")) window.print(); });
-if (document.body?.hasAttribute("data-print-now")) window.addEventListener("load", () => window.print());
+if (document.body?.hasAttribute("data-print-now")) window.addEventListener("load", () => document.fonts.ready.then(() => window.print()));
 `;
