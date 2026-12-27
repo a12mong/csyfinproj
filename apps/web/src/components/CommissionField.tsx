@@ -1,6 +1,7 @@
 import { Segments } from "@/components/Tabs";
 import { COMMISSION_STATES, vatOf, type CommissionState } from "@/lib/commission";
 import { formatPrice, toNum } from "@/lib/format";
+import { Input } from "@/components/ui";
 
 /** What is known of a finance company's commission before it comes in. */
 export function CommissionField({
@@ -30,7 +31,7 @@ export function CommissionField({
       {state === "known" && (
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-gray-600">ค่าคอม (รวม VAT ก่อนหักภาษี ณ ที่จ่าย)</span>
-          <input
+          <Input
             type="number"
             inputMode="decimal"
             min={0}
@@ -38,7 +39,7 @@ export function CommissionField({
             value={amount}
             placeholder="0"
             onChange={(e) => onAmount(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-right text-sm font-semibold tabular-nums placeholder-gray-400 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            className="text-right font-semibold tabular-nums"
           />
           {toNum(amount) > 0 && (
             <span className="mt-1 block text-right text-xs tabular-nums text-gray-500">

@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Pills } from "@/components/Tabs";
 import { formatDate, formatPrice } from "@/lib/format";
 import type { BillsResponse, WholesaleBill } from "@/lib/sales";
-import { Badge, cell, ListError, Pager, ROW, SearchInput, Table, usePagedList, useSearchText, type Column } from "./list";
-import { Button } from "@/components/ui";
+import { cell, type Column, PAGE_SIZE, ROW, SearchInput, Table, usePagedList, useSearchText } from "./list";
+import { Badge, Button, Notice, Pager } from "@/components/ui";
 
 const COLUMNS: Column[] = [
   { label: "เลขที่บิล" },
@@ -68,7 +68,7 @@ export function WholesaleList({ version, onOpen }: { version: number; onOpen: (i
         <SearchInput label="ค้นหาบิลขายส่ง" placeholder="ค้นหาเลขที่บิล ชื่อร้าน เลขตัวถัง…" value={typed} onChange={setTyped} />
       </div>
       {error ? (
-        <ListError>{error}</ListError>
+        <Notice tone="error" className="mb-4">{error}</Notice>
       ) : (
         <Table
           columns={COLUMNS}
@@ -104,7 +104,7 @@ export function WholesaleList({ version, onOpen }: { version: number; onOpen: (i
           }
         />
       )}
-      {result && <Pager page={page} total={result.total} onChange={setPage} />}
+      {result && <Pager pageSize={PAGE_SIZE} page={page} total={result.total} onChange={setPage} />}
     </>
   );
 }

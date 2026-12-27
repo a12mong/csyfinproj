@@ -13,7 +13,8 @@ import { receiveMoney } from "@/lib/receive";
 import { DEPOSIT_KINDS, type Deposit, type DepositMovement, type DepositsResponse, type PayoutKind } from "@/lib/sales";
 import { alertError, confirm, promptReason, toastSuccess } from "@/lib/swal";
 import { DepositBike } from "./DepositForm";
-import { Badge, ListError, Pager, SearchInput, usePagedList, useSearchText } from "./list";
+import { PAGE_SIZE, SearchInput, usePagedList, useSearchText } from "./list";
+import { Badge, Button, Notice, Pager } from "@/components/ui";
 
 const VIEWS: Record<string, { label: string; query: Record<string, string> }> = {
   open: { label: "ถืออยู่", query: { state: "open" } },
@@ -68,7 +69,7 @@ export function DepositList({ version, onSell, onChanged }: { version: number; o
           </p>
         )}
       </div>
-      {error && <ListError>{error}</ListError>}
+      {error && <Notice tone="error" className="mb-4">{error}</Notice>}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
         {!result
           ? !error && [0, 1, 2].map((i) => <div key={i} className="h-52 animate-pulse rounded-xl bg-gray-100" />)
@@ -85,15 +86,12 @@ export function DepositList({ version, onSell, onChanged }: { version: number; o
       {result?.data.length === 0 && (
         <p className="rounded-xl border border-gray-200 bg-white px-4 py-12 text-center text-sm text-gray-400">ไม่มีรายการตามเงื่อนไข</p>
       )}
-      {result && <Pager page={page} total={result.total} onChange={setPage} />}
+      {result && <Pager pageSize={PAGE_SIZE} page={page} total={result.total} onChange={setPage} />}
       {doing && <DepositWindow doing={doing} onClose={() => setDoing(null)} onDone={done} />}
     </>
   );
 }
 
-const BUTTON =
-  "flex-1 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50";
-const MAIN_BUTTON = "flex-1 whitespace-nowrap rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-700";
 
 function DepositCard({
   deposit,
@@ -127,9 +125,7 @@ function DepositCard({
           {bike && <BikeText bike={bike} className="mt-0.5" />}
           {!bike && deposit.wanted && <p className="text-sm text-gray-600">รอรถเข้า: {deposit.wanted}</p>}
           {isOpen && isBooking && canTakeMoney && (
-            <button type="button" onClick={() => onDo("bike")} className="text-xs font-semibold text-primary-600 hover:underline">
-              {bike ? "เปลี่ยนคัน" : "เลือกคัน"}
-            </button>
+            <Button onClick={() => onDo("bike")} variant="link" size="sm">{bike ? "เปลี่ยนคัน" : "เลือกคัน"}</Button>
           )}
           {deposit.notes && <p className="text-xs text-gray-500">{deposit.notes}</p>}
         </div>
@@ -159,29 +155,23 @@ function DepositCard({
         <div className="mt-3 flex flex-wrap gap-2">
           {isBooking
             ? canSell && (
-                <button type="button" onClick={onSell} className={MAIN_BUTTON}>
-                  ใช้ขายรถ
-                </button>
+                <Button onClick={onSell} variant="primary" className="flex-1 whitespace-nowrap">ใช้ขายรถ</Button>
               )
             : deposit.balance > 0 && (
-                <button type="button" onClick={() => onDo("fee_paid")} className={MAIN_BUTTON}>
+                <Button onClick={() => onDo("fee_paid")} variant="primary" className="flex-1 whitespace-nowrap">
                   จ่ายค่าโอนเล่ม
-                </button>
+                </Button>
               )}
           {deposit.balance > 0 && (
-            <button type="button" onClick={() => onDo("refund")} className={BUTTON}>
+            <Button onClick={() => onDo("refund")} className="flex-1 whitespace-nowrap">
               {isBooking ? "คืนเงิน" : `คืนส่วนที่เหลือ ${formatPrice(deposit.balance)}`}
-            </button>
+            </Button>
           )}
           {isBooking && deposit.balance > 0 && (
-            <button type="button" onClick={() => onDo("kept")} className={BUTTON}>
-              ริบมัดจำ
-            </button>
+            <Button onClick={() => onDo("kept")} className="flex-1 whitespace-nowrap">ริบมัดจำ</Button>
           )}
           {hasAction("payments", "edit") && (
-            <button type="button" onClick={() => onDo("receive")} className={BUTTON}>
-              รับเพิ่ม
-            </button>
+            <Button onClick={() => onDo("receive")} className="flex-1 whitespace-nowrap">รับเพิ่ม</Button>
           )}
         </div>
       )}
@@ -284,23 +274,11 @@ function Movement({
       </div>
       {(mayApprove || (waitsHere && isOwn)) && (
         <div className="mt-2 flex gap-2">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => decide(false)}
-            className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-          >
+          <Button disabled={saving} onClick={() => decide(false)} variant="dangerPlain" size="sm">
             {isOwn ? "ยกเลิกรายการนี้" : "ปฏิเสธ"}
-          </button>
+          </Button>
           {mayApprove && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => decide(true)}
-              className="flex-1 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
-            >
-              อนุมัติ
-            </button>
+            <Button disabled={saving} onClick={() => decide(true)} variant="success" size="sm" className="flex-1">อนุมัติ</Button>
           )}
         </div>
       )}

@@ -11,7 +11,8 @@ import { apiFetch, postWithSlip } from "@/lib/api";
 import { formatDate, formatPrice } from "@/lib/format";
 import { DEPOSIT_KINDS, type Deposit, type DepositKind, type ReceiptRef } from "@/lib/sales";
 import { alertInfo, toastSuccess } from "@/lib/swal";
-import { BikeSelect, Choice, CustomerSelect, Field, INPUT, LIST } from "./form/pickers";
+import { BikeSelect, Choice, CustomerSelect, Field, LIST } from "./form/pickers";
+import { Button, Input } from "@/components/ui";
 
 type Party = Pick<Customer, "id" | "name" | "phone">;
 type SaleRow = Sale & { motorcycle: Motorcycle };
@@ -75,9 +76,7 @@ export function DepositForm({ onClose, onSaved }: { onClose: () => void; onSaved
             receipt={saved.receipt}
             className="block w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-700"
           />
-          <button type="button" onClick={onClose} className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
-            ปิด
-          </button>
+          <Button onClick={onClose} size="lg" className="w-full">ปิด</Button>
         </div>
       </FormModal>
     );
@@ -123,7 +122,7 @@ export function DepositForm({ onClose, onSaved }: { onClose: () => void; onSaved
               <BikeSelect value={bike} onChange={setBike} />
             ) : (
               <Field label="รุ่นและสีที่ลูกค้าต้องการ">
-                <input type="text" maxLength={255} value={wanted} onChange={(e) => setWanted(e.target.value)} placeholder="เช่น FAZZIO สีชมพู" className={INPUT} />
+                <Input maxLength={255} value={wanted} onChange={(e) => setWanted(e.target.value)} placeholder="เช่น FAZZIO สีชมพู" />
               </Field>
             )}
           </>
@@ -206,23 +205,13 @@ export function DepositBike({ deposit, onSaved }: { deposit: Deposit; onSaved: (
           {error}
         </p>
       )}
-      <button
-        type="button"
-        disabled={!bike || saving}
-        onClick={() => save(bike!.id)}
-        className="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
-      >
+      <Button disabled={!bike || saving} onClick={() => save(bike!.id)} variant="primary" size="lg" className="w-full">
         {saving ? "กำลังบันทึก…" : "จองคันนี้"}
-      </button>
+      </Button>
       {deposit.motorcycle && (
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => save(null)}
-          className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-        >
+        <Button disabled={saving} onClick={() => save(null)} size="lg" className="w-full">
           ปล่อยรถคันเดิม ยังไม่เลือกคันใหม่
-        </button>
+        </Button>
       )}
     </div>
   );
