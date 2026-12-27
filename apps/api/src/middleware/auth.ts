@@ -112,21 +112,11 @@ type PermissionPage =
  * assigned Role (tree with inheritance) and falling back to the legacy enum
  * for users not yet assigned a Role row. Admins always get everything.
  */
-export async function resolveUserPermissions(
-  userId: string,
-  enumRole: "admin" | "staff" | "viewer"
-): Promise<Record<string, boolean>> {
+export async function resolveUserPermissions({ role, roleId }: Pick<AuthPayload, "role" | "roleId">): Promise<Record<string, boolean>> {
   const { getEffectivePermissions, legacyEnumPermissions } = await import(
     "../modules/roles/roles.service.js"
   );
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { roleId: true },
-  });
-  if (user?.roleId) {
-    return getEffectivePermissions(user.roleId);
-  }
-  return legacyEnumPermissions(enumRole);
+  return roleId ? getEffectivePermissions(roleId) : legacyEnumPermissions(role);
 }
 
 /** A role-tree permission, e.g. "payments.view" */
@@ -135,7 +125,7 @@ export type PermissionKey = `${PermissionPage}.${string}`;
 /** Whether the signed-in user has the permission. False when nobody is signed in. */
 export async function userCan(req: Request, key: PermissionKey): Promise<boolean> {
   if (!req.user) return false;
-  const perms = await resolveUserPermissions(req.user.sub, req.user.role);
+  const perms = await resolveUserPermissions(req.user);
   return perms[key] === true;
 }
 
@@ -150,7 +140,7 @@ export function requireAnyPermission(...keys: PermissionKey[]) {
       return;
     }
 
-    resolveUserPermissions(req.user.sub, req.user.role)
+    resolveUserPermissions(req.user)
       .then((perms) => {
         if (!keys.some((key) => perms[key])) {
           res.status(403).json({ error: `${FORBIDDEN} (${keys.join(", ")})` });

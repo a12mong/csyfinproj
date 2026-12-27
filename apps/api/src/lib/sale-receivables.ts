@@ -160,13 +160,20 @@ export async function downPaymentSettled(db: typeof prisma | Tx, saleId: string)
   return !rows.some((r) => r.purpose === "down_payment" && r.approved < r.expected);
 }
 
-/** Payments of a contract; some hang only on an installment. */
-export const ofContract = (contractId: string) => ({ OR: [{ contractId }, { installment: { contractId } }] });
+/**
+ * Payments of a contract; some hang only on an installment. The installments are
+ * looked up first, so that the database finds the payments by their own columns
+ * and doesn't read every payment of the shop.
+ */
+export async function ofContract(db: typeof prisma | Tx, contractId: string) {
+  const installments = await db.installment.findMany({ where: { contractId }, select: { id: true } });
+  return { OR: [{ contractId }, { installmentId: { in: installments.map((i) => i.id) } }] };
+}
 
 /** Money approved on a contract, late fees included. */
 export async function approvedOnContract(db: typeof prisma | Tx, contractId: string): Promise<number> {
   const { _sum } = await db.payment.aggregate({
-    where: { ...ofContract(contractId), verified: true },
+    where: { ...(await ofContract(db, contractId)), verified: true },
     _sum: { amount: true },
   });
   return Number(_sum.amount ?? 0);

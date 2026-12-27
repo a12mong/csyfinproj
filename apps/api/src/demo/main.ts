@@ -54,7 +54,7 @@ async function load(): Promise<void> {
   try {
     const { default: app } = await import("../index.js");
     const { resolveUserPermissions } = await import("../middleware/auth.js");
-    const team = await findTeam(prisma, (user) => resolveUserPermissions(user.id, user.role as "admin"));
+    const team = await findTeam(prisma, resolveUserPermissions);
 
     await clearTables(prisma);
     const left = Object.entries((await countRows(prisma)).cleared).filter(([, rows]) => rows > 0);

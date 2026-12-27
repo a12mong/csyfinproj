@@ -366,8 +366,8 @@ export async function getContractDetail(id: string) {
 }
 
 /** Payments recorded for the contract that nobody approved or rejected yet. */
-const waitingPayments = (contractId: string): Prisma.PaymentWhereInput => ({
-  ...ofContract(contractId),
+const waitingPayments = async (tx: Tx, contractId: string): Promise<Prisma.PaymentWhereInput> => ({
+  ...(await ofContract(tx, contractId)),
   verified: false,
   rejectedAt: null,
 });
@@ -377,7 +377,7 @@ async function assertSettled(tx: Tx, contractId: string) {
   const { contract, outstanding: lateFees } = await assessContract(tx, contractId, todayInBangkok());
   const open = contract.installments.filter((i) => OPEN_INSTALLMENT_STATUSES.includes(i.status));
   const owed = round2(open.reduce((sum, i) => sum + Number(i.amountDue) - Number(i.amountPaid), 0));
-  const waiting = await tx.payment.count({ where: waitingPayments(contractId) });
+  const waiting = await tx.payment.count({ where: await waitingPayments(tx, contractId) });
   if (open.length === 0 && lateFees <= 0 && waiting === 0) return;
   throw httpError(
     409,
@@ -432,7 +432,7 @@ export async function updateContract(id: string, input: UpdateContractInput, use
     // What is left to do by hand: waiting payments to reject, approved money to give back
     return {
       data: updated,
-      pending_payments: await tx.payment.count({ where: waitingPayments(id) }),
+      pending_payments: await tx.payment.count({ where: await waitingPayments(tx, id) }),
       approved_amount: await approvedOnContract(tx, id),
     };
   };
