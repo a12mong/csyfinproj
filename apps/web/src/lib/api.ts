@@ -1,4 +1,4 @@
-import { getUser, removeUser } from "@/lib/auth";
+import { getUser, removeUser } from "./auth";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1";
@@ -100,14 +100,45 @@ function endSession(): void {
 }
 
 /**
- * The error for a response that is not ok, with the end of the session handled.
- * For requests that cannot use apiFetch, such as uploads.
+ * What to say when no answer came: the connection is down, or the server is
+ * starting again. Something that was being saved may have been saved all the same.
  */
-export async function apiErrorFrom(res: Response): Promise<ApiError> {
+export function noAnswerMessage(method = "GET"): string {
+  return method === "GET"
+    ? "ติดต่อระบบไม่ได้ กรุณารอสักครู่แล้วลองใหม่"
+    : "ติดต่อระบบไม่ได้ กรุณาตรวจก่อนว่ารายการนี้บันทึกไปแล้วหรือยัง แล้วค่อยลองใหม่";
+}
+
+/** The web server in front answers with these while the API is starting again */
+const NO_ANSWER = [502, 503, 504];
+
+/** The error for a response that is not ok, with the end of the session handled. */
+export async function apiErrorFrom(res: Response, method?: string): Promise<ApiError> {
   const body = (await res.json().catch(() => ({}))) as { error?: string; details?: ApiErrorDetails };
   if (res.status === 401) endSession();
-  const message = body.error || res.statusText || "เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่";
+  const message =
+    body.error ||
+    (NO_ANSWER.includes(res.status) ? noAnswerMessage(method) : res.statusText) ||
+    "เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่";
   return new ApiError(errorMessage(message, res.status, body.details), res.status, body.details);
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, { ...options, credentials: "include" });
+  } catch (err) {
+    // Called off by the page itself
+    if (options.signal?.aborted) throw err;
+    throw new ApiError(noAnswerMessage(options.method), 0);
+  }
+  if (!res.ok) throw await apiErrorFrom(res, options.method);
+  return res.json();
+}
+
+/** POST a form that carries a file: apiFetch always sends JSON. */
+export function postForm<T>(path: string, form: FormData): Promise<T> {
+  return request<T>(path, { method: "POST", body: form });
 }
 
 /**
@@ -119,25 +150,15 @@ export async function postWithSlip<T>(path: string, data: unknown, slip: File | 
   const form = new FormData();
   form.append("data", JSON.stringify(data));
   form.append("slip_image", slip);
-  const res = await fetch(`${API_BASE_URL}${path}`, { method: "POST", credentials: "include", body: form });
-  if (!res.ok) throw await apiErrorFrom(res);
-  return res.json();
+  return postForm<T>(path, form);
 }
 
-export async function apiFetch<T>(
-  path: string,
-  options?: RequestInit
-): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+export function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+  return request<T>(path, {
     ...options,
-    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...options?.headers,
     },
   });
-
-  if (!res.ok) throw await apiErrorFrom(res);
-
-  return res.json();
 }

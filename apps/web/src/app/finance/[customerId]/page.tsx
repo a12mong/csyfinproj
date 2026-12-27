@@ -86,7 +86,7 @@ export default function CustomerFinancePage() {
 
   return (
     <DashboardLayout>
-      <div className="px-8 py-8">
+      <div className="px-8 py-6">
         {/* Back link */}
         <div className="mb-4">
           <Link

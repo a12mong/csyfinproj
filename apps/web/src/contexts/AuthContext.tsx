@@ -1,9 +1,9 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import type { User } from "@csyfinproj/shared";
 import { getUser, setUser, removeUser } from "@/lib/auth";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 
 // ─── Permission types ──────────────────────────────────────────────────────────
 
@@ -35,6 +35,8 @@ export type ActionsMap = Record<string, boolean>;
 interface AuthState {
   user: User | null;
   isLoading: boolean;
+  /** Still loading because the API doesn't answer. It is asked again by itself */
+  isUnreachable: boolean;
   permissions: PermissionsMap | null;
   actions: ActionsMap | null;
 }
@@ -45,6 +47,11 @@ interface AuthContextValue extends AuthState {
   hasPermission: (page: PermissionPage, action: keyof PagePermission) => boolean;
   hasAction: (page: PermissionPage, action: string) => boolean;
 }
+
+const SIGNED_OUT: AuthState = { user: null, isLoading: false, isUnreachable: false, permissions: null, actions: null };
+
+/** How long to wait before asking an API again that didn't answer */
+const RETRY_MS = 3000;
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -58,6 +65,7 @@ interface MeResponse {
   };
 }
 
+/** What the user may do; null when their session has ended. Throws when the API doesn't answer. */
 async function loadPermissions(): Promise<{
   role: User["role"];
   permissions: PermissionsMap;
@@ -75,8 +83,9 @@ async function loadPermissions(): Promise<{
       };
     }
     return { role: res.data.role, permissions: map, actions: res.data.actions ?? {} };
-  } catch {
-    return null;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return null;
+    throw err;
   }
 }
 
@@ -103,53 +112,64 @@ function clearPageCaches() {
 // ─── Provider ──────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AuthState>({
-    user: null,
-    isLoading: true,
-    permissions: null,
-    actions: null,
-  });
+  const [state, setState] = useState<AuthState>({ ...SIGNED_OUT, isLoading: true });
+  // Goes up with each sign-in and sign-out, so that an answer for the one before is dropped
+  const session = useRef(0);
+
+  /**
+   * Ask the API who this is and what they may do. Only its own "signed out" ends
+   * the session: while it doesn't answer, as when it starts again after an
+   * update, the page waits and asks again.
+   */
+  const openSession = useCallback((user: User) => {
+    const mine = ++session.current;
+    // Nothing is shown before the permissions are known, to avoid a flash of what isn't allowed
+    setState({ ...SIGNED_OUT, user, isLoading: true });
+    const ask = async () => {
+      try {
+        const result = await loadPermissions();
+        if (mine !== session.current) return;
+        if (!result) {
+          removeUser();
+          setState(SIGNED_OUT);
+          return;
+        }
+        const { role, permissions, actions } = result;
+        setState({ user: withRole(user, role), isLoading: false, isUnreachable: false, permissions, actions });
+      } catch {
+        if (mine !== session.current) return;
+        setState((s) => (s.isUnreachable ? s : { ...s, isUnreachable: true }));
+        setTimeout(() => mine === session.current && ask(), RETRY_MS);
+      }
+    };
+    ask();
+  }, []);
 
   // Restore session: user object from localStorage, validate via cookie-based /me call
   useEffect(() => {
     const user = getUser();
-    if (user) {
-      loadPermissions().then((result) => {
-        if (result !== null) {
-          const { role, permissions, actions } = result;
-          setState({ user: withRole(user, role), isLoading: false, permissions, actions });
-        } else {
-          // Cookie expired or invalid — clear stored user
-          removeUser();
-          setState({ user: null, isLoading: false, permissions: null, actions: null });
-        }
-      });
-    } else {
-      setState({ user: null, isLoading: false, permissions: null, actions: null });
-    }
-  }, []);
+    if (user) openSession(user);
+    else setState(SIGNED_OUT);
+    return () => {
+      // The newest one is the one to drop
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      session.current++;
+    };
+  }, [openSession]);
 
   function login(user: User) {
     clearPageCaches();
     setUser(user);
-    // Keep isLoading true while fetching permissions to avoid permission flash
-    setState({ user, isLoading: true, permissions: null, actions: null });
-    loadPermissions().then((result) => {
-      setState({
-        user: result ? withRole(user, result.role) : user,
-        isLoading: false,
-        permissions: result?.permissions ?? null,
-        actions: result?.actions ?? null,
-      });
-    });
+    openSession(user);
   }
 
   function logout() {
     // Clear the HttpOnly cookie server-side
     apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
+    session.current++;
     removeUser();
     clearPageCaches();
-    setState({ user: null, isLoading: false, permissions: null, actions: null });
+    setState(SIGNED_OUT);
   }
 
   function hasPermission(page: PermissionPage, action: keyof PagePermission): boolean {

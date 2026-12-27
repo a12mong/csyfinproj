@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import FormModal from "@/components/FormModal";
-import { API_BASE_URL, ApiError, apiErrorFrom, apiFetch } from "@/lib/api";
+import { API_BASE_URL, ApiError, apiFetch, postForm } from "@/lib/api";
 import { confirm as swalConfirm, toastSuccess, alertError } from "@/lib/swal";
 import { useAuth } from "@/contexts/AuthContext";
 import { formatPrice, formatDate, formatDateTime, saleStatusLabel, TH } from "@/lib/format";
@@ -39,12 +39,7 @@ export default function CustomerDetailPage() {
     try {
       const fd = new FormData();
       fd.append(type === "id_card" ? "id_card_image" : "id_card_selfie", file);
-      const res = await fetch(`${API_BASE_URL}/customers/${params.id}/documents`, {
-        method: "POST",
-        credentials: "include",
-        body: fd,
-      });
-      if (!res.ok) throw await apiErrorFrom(res);
+      await postForm(`/customers/${params.id}/documents`, fd);
       toastSuccess("อัปโหลดรูปเรียบร้อยแล้ว");
       setDocMissing((prev) => ({ ...prev, [type]: false }));
       setDocVersion((v) => v + 1);
@@ -234,7 +229,7 @@ export default function CustomerDetailPage() {
   if (loading) {
     return (
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           <div className="h-8 w-48 bg-gray-100 rounded animate-pulse mb-4" />
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-4">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -249,7 +244,7 @@ export default function CustomerDetailPage() {
   if (error || !customer) {
     return (
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           <Notice tone="error">{error ?? "ไม่พบลูกค้า"}</Notice>
           <Link
             href="/customers"

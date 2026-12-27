@@ -2,6 +2,7 @@
 
 import { useEffect, ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import SessionLoading from "./SessionLoading";
 import { useAuth } from "@/contexts/AuthContext";
 
 interface ProtectedRouteProps {
@@ -18,13 +19,7 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
     }
   }, [user, isLoading, router]);
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <span className="text-sm text-gray-500">Loading…</span>
-      </div>
-    );
-  }
+  if (isLoading) return <SessionLoading />;
 
   if (!user) {
     // Will redirect via useEffect; render nothing to avoid flash

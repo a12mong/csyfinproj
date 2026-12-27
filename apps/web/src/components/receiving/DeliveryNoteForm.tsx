@@ -5,7 +5,7 @@ import { ClipboardEvent, FormEvent, KeyboardEvent, useEffect, useMemo, useRef, u
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Select from "@/components/Select";
-import { apiErrorFrom, apiFetch, API_BASE_URL } from "@/lib/api";
+import { apiFetch, postForm } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { Segments } from "@/components/Tabs";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
@@ -462,13 +462,7 @@ export default function DeliveryNoteForm({ note }: Props) {
       } else {
         const fd = new FormData();
         fd.append("photo", source);
-        const res = await fetch(`${API_BASE_URL}/delivery-notes/read`, {
-          method: "POST",
-          credentials: "include",
-          body: fd,
-        });
-        if (!res.ok) throw await apiErrorFrom(res);
-        doc = ((await res.json()) as { data: ReadDocumentApi }).data;
+        doc = (await postForm<{ data: ReadDocumentApi }>("/delivery-notes/read", fd)).data;
       }
       applyDocument(doc);
       setShowPaste(false);

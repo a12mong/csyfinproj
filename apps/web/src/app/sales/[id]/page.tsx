@@ -73,7 +73,7 @@ export default function SaleDetailPage() {
   if (loading) {
     return (
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           <div className="h-8 w-48 bg-gray-100 rounded animate-pulse mb-4" />
           <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -88,7 +88,7 @@ export default function SaleDetailPage() {
   if (error || !sale) {
     return (
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           <Notice tone="error">{error ?? "ไม่พบรายการขาย"}</Notice>
           <Link
             href="/sales"

@@ -470,7 +470,7 @@ export default function UsersPage() {
   return (
     <PermissionGuard page="settings">
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           {/* Header */}
           <PageHeader title="ผู้ใช้งาน" note={`ทั้งหมด ${total} คน`} trail={[{ href: "/settings", label: "ตั้งค่า" }]}>
             {isAdmin && (

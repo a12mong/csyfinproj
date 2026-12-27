@@ -14,7 +14,7 @@ export default function SettingsPage() {
   return (
     <PermissionGuard page="settings">
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           <PageHeader title="ตั้งค่า" note="ตั้งค่าระบบ ผู้ใช้ และบัญชีของคุณ" className="mb-8" />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

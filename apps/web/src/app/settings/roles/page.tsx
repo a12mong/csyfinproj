@@ -285,7 +285,7 @@ export default function RolesSettingsPage() {
   return (
     <PermissionGuard page="settings">
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           {/* Header */}
           <PageHeader
             title="Role และสิทธิ์การใช้งาน"

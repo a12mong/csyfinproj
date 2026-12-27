@@ -160,7 +160,7 @@ export default function LineSettingsPage() {
   return (
     <PermissionGuard page="settings">
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           {/* Header */}
           <PageHeader
             title="ตั้งค่า LINE"

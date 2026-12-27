@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ContractLateFees } from "@csyfinproj/shared";
 import DateInput from "@/components/DateInput";
 import Select from "@/components/Select";
-import { API_BASE_URL, apiErrorFrom } from "@/lib/api";
+import { postForm } from "@/lib/api";
 import { formatPrice, round2, sumMoney, toNum, todayLocalISO } from "@/lib/format";
 import { receiptFor } from "@/lib/receive";
 import type { ReceiptRef } from "@/lib/sales";
@@ -166,9 +166,7 @@ export function ReceiveForm({
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/payments`, { method: "POST", credentials: "include", body: form });
-      if (!res.ok) throw await apiErrorFrom(res);
-      const { data, warnings = [] } = (await res.json()) as { data: { batchId: string }; warnings?: string[] };
+      const { data, warnings = [] } = await postForm<{ data: { batchId: string }; warnings?: string[] }>("/payments", form);
       const message = `บันทึกรับชำระ ${formatPrice(round2(paid + fee))} จาก ${payerOf(target)} แล้ว รออนุมัติ`;
       let receipt: ReceiptRef | undefined;
       if (withReceipt) {

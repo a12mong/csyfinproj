@@ -45,7 +45,7 @@ export default function ChangePasswordPage() {
 
   return (
     <DashboardLayout>
-      <div className="px-8 py-8 max-w-lg">
+      <div className="px-8 py-6 max-w-lg">
         <PageHeader
           title="เปลี่ยนรหัสผ่าน"
           note={`บัญชี ${user?.email} · เครื่องอื่นที่เข้าสู่ระบบด้วยบัญชีนี้อยู่จะต้องเข้าสู่ระบบใหม่`}
