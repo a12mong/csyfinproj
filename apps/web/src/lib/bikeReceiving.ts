@@ -1,5 +1,5 @@
 import { apiErrorFrom, API_BASE_URL } from "@/lib/api";
-import type { BikeCardApi } from "@/lib/bikeCards";
+import { productCode, splitCode, type BikeCardApi } from "@/lib/bikeCards";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
 
@@ -9,6 +9,22 @@ type Person = { id: string; name: string } | null;
 export interface FileApi {
   id: string;
   mime_type: string;
+}
+
+/** A part of a picture, in parts of its width and height */
+export interface BoxApi {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Where a bike stands on the paper: the cells of its line, on a picture of the table */
+export interface PrintedApi {
+  file: string;
+  /** Width of the picture in heights */
+  ratio: number;
+  place: Partial<Record<"chassis_number" | "engine_number" | "product_code" | "color", BoxApi>>;
 }
 
 export interface BikeApi {
@@ -31,6 +47,9 @@ export interface BikeApi {
   on_document: boolean;
   /** Fields read from a photo that nobody has confirmed */
   unsure: string[];
+  /** Those of them that were not read clearly. What was read clearly needs no look */
+  doubtful: string[];
+  printed: PrintedApi | null;
   condition_note: string | null;
   /** Pictures of the label its numbers were read from, sent by /bike-receivings/:id/files/:file */
   label_photos: FileApi[];
@@ -64,6 +83,8 @@ export interface BikeNoteApi {
   approved_by: Person;
   updated_at: string;
   files: FileApi[];
+  /** Lines of the paper that could not be read, while bikes are missing on the list */
+  unread: PrintedApi[];
   bikes: BikeApi[];
 }
 
@@ -121,6 +142,28 @@ export const DOCUMENT_TYPES = "image/jpeg,image/png,application/pdf";
 
 /** Its frame number was read from a photo, and neither a barcode nor a person has confirmed it */
 export const frameUnsure = (bike: BikeApi) => bike.unsure.includes("chassis_number");
+
+/** Something to look at on the paper: a cell, or for a product code the two fields that are in it */
+export interface Doubt {
+  cell: keyof PrintedApi["place"];
+  label: string;
+  value: string;
+  /** What to save when this text is right */
+  changes: (text: string) => Record<string, string | null>;
+}
+
+/** The cells of a bike that were not read clearly, and nobody has looked at. */
+export function doubtsOf(bike: BikeApi): Doubt[] {
+  const one = (cell: "chassis_number" | "engine_number" | "color", label: string): Doubt[] =>
+    bike.doubtful.includes(cell) ? [{ cell, label, value: bike[cell] ?? "", changes: (text) => ({ [cell]: text || null }) }] : [];
+  const code = bike.doubtful.includes("model_version") || bike.doubtful.includes("model_code");
+  return [
+    ...(code ? [{ cell: "product_code" as const, label: "รหัสสินค้า", value: productCode(bike), changes: splitCode }] : []),
+    ...one("color", "สี"),
+    ...one("chassis_number", "หมายเลขตัวถัง"),
+    ...one("engine_number", "หมายเลขเครื่อง"),
+  ];
+}
 
 export const messageOf = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback;

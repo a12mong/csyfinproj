@@ -5,6 +5,7 @@ import { retryOnDeadlock } from "../../lib/locks.js";
 import { formatFile } from "../../lib/receiving-files.js";
 import { TX_OPTIONS } from "../grn/delivery-notes.service.js";
 import { priceDocument } from "../grn/document-math.js";
+import { kindsInStock, settleRead } from "../grn/bike-kinds.js";
 import { readDocumentFile } from "../grn/document-reader.js";
 import { matchMisread } from "../bike-receiving/misread.js";
 import { UNKNOWN_COLOR, UNKNOWN_MODEL } from "../bike-cards/match.js";
@@ -281,6 +282,9 @@ export async function readPurchaseInvoice(file: Buffer) {
   if (doc.bikes.length === 0) {
     throw httpError(422, "อ่านรายการรถในเอกสารไม่ได้ ลองถ่ายใหม่ให้ตรง เต็มใบ และมีแสงพอ หรือเลือกรถเองจากรายการ");
   }
+
+  const cards = await prisma.bikeCard.findMany({ select: { modelVersion: true } });
+  doc.bikes = settleRead(doc.bikes, await kindsInStock(prisma), cards.map((c) => c.modelVersion));
 
   const read = doc.bikes.map((b) => b.chassis_number);
   const [exact, waiting, listed] = await Promise.all([

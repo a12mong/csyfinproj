@@ -15,8 +15,10 @@ import {
   countColors,
   DOCUMENT_TYPES,
   DocumentReadApi,
+  doubtsOf,
   frameUnsure,
   fromThaiKeys,
+  groupBySku,
   messageOf,
   ScanOutcome,
   ScanQuestion,
@@ -31,20 +33,11 @@ import { alertError, confirm, toastSuccess } from "@/lib/swal";
 import BikeFacts, { describe, Engine, Frame, ModelColor } from "./BikeFacts";
 import BikeScanner, { signal, type TakePicture } from "./BikeScanner";
 import LabelPhotos, { TakePhoto } from "./LabelPhotos";
+import { DoubtField, PaperCell, PaperDoubts, UnreadLine } from "./PaperCheck";
 import ReceivedBike, { type Mark } from "./ReceivedBike";
+import { APPROVE, CONFIRM, INPUT, MARKED, PLAIN, PRIMARY, SECONDARY } from "./styles";
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
-
-const INPUT =
-  "w-full rounded-lg border px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
-const PLAIN = "border-gray-300 bg-white";
-const MARKED = "border-amber-400 bg-amber-50";
-const PRIMARY =
-  "rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50";
-const APPROVE =
-  "rounded-lg bg-green-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-green-700 disabled:opacity-50";
-const SECONDARY =
-  "rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50";
 
 function Label({ text, hint, children }: { text: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -203,6 +196,9 @@ const oddBikes = (note: BikeNoteApi) =>
 /** Received bikes whose frame number is still only what was read from the photo */
 const uncheckedFrames = (note: BikeNoteApi) => note.bikes.filter((b) => b.received_at && frameUnsure(b));
 
+/** Received bikes with other cells of the paper that were not read clearly */
+const unclear = (note: BikeNoteApi) => note.bikes.filter((b) => b.received_at && !frameUnsure(b) && doubtsOf(b).length > 0);
+
 /** Receiving a truckload of motorcycles on one page: delivery note, scanning, approval. */
 export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props) {
   const { hasPermission, hasAction } = useAuth();
@@ -313,7 +309,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
     const asked = newest.current;
     if (!asked) return;
     const { received: got, missing } = asked.counts;
-    if (comparing || oddBikes(asked).length > 0 || uncheckedFrames(asked).length > 0) {
+    if (comparing || oddBikes(asked).length > 0 || uncheckedFrames(asked).length > 0 || unclear(asked).length > 0) {
       if (!comparing) {
         setComparing(true);
         return;
@@ -651,7 +647,7 @@ function Cell({
   // The paper has one product code: the SKU and the colour code together
   const isCode = field === "model_code";
   const stored = (isCode ? productCode(bike) : bike[field]) ?? "";
-  const unsure = bike.unsure.includes(field) || (isCode && bike.unsure.includes("model_version"));
+  const unsure = bike.doubtful.includes(field) || (isCode && bike.doubtful.includes("model_version"));
   const [value, setValue] = useState(stored);
   useEffect(() => setValue(stored), [stored]);
   return (
@@ -730,15 +726,20 @@ function Paper({
     e.preventDefault();
     const chassis = newFrame.trim();
     if (!chassis) return;
-    if (await change("POST", `/${note.id}/bikes`, { chassis_number: chassis }, "เพิ่มรถไม่สำเร็จ")) setNewFrame("");
+    if (await addBike(chassis)) setNewFrame("");
   }
 
-  const count = note.bikes.length;
-  const unchecked = note.bikes.filter(frameUnsure);
+  const [showAll, setShowAll] = useState(false);
+  const listed = note.bikes.filter((b) => b.on_document);
+  const asked = listed.filter((b) => doubtsOf(b).length > 0);
+  const questions = asked.reduce((sum, b) => sum + doubtsOf(b).length, 0) + note.unread.length;
   const wanted = Math.trunc(toNum(expected));
+  const addBike = (chassis: string) =>
+    change("POST", `/${note.id}/bikes`, { chassis_number: chassis }, "เพิ่มรถไม่สำเร็จ");
 
-  return (
-    <div className="space-y-5">
+  const paper = (
+    <section className="space-y-4">
+      {listed.length > 0 && <h3 className="text-sm font-semibold text-gray-900">ใบส่งของ</h3>}
       <div className="flex flex-wrap items-start gap-4">
         <Files note={note} />
         {editable && (
@@ -752,7 +753,6 @@ function Paper({
           </div>
         )}
       </div>
-
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Label
           text="เลขที่ใบส่งของ"
@@ -775,20 +775,7 @@ function Paper({
             className={`${INPUT} ${docNumberRead ? MARKED : PLAIN}`}
           />
         </Label>
-        <Label
-          text="จำนวนคันบนใบส่งของ"
-          hint={
-            wanted > 0 && wanted !== count ? (
-              <span className="text-amber-700">
-                ในรายการมี {count} คัน {wanted > count ? `ขาดอีก ${wanted - count}` : `เกินมา ${count - wanted}`}
-              </span>
-            ) : wanted > 0 ? (
-              <span className="text-green-700">ตรงกับรายการ</span>
-            ) : (
-              "ใส่เพื่อเช็คว่าอ่านครบ"
-            )
-          }
-        >
+        <Label text="จำนวนคันบนใบส่งของ" hint={note.expected_count ? undefined : "ใส่เพื่อเช็คว่าครบ"}>
           <input
             type="number"
             inputMode="numeric"
@@ -830,38 +817,83 @@ function Paper({
           )}
         </div>
       </div>
+    </section>
+  );
+
+  return (
+    <div className="space-y-5">
+      {listed.length === 0 && paper}
+      {listed.length > 0 && <PaperCount listed={listed.length} expected={note.expected_count} questions={questions} fromPhoto={note.files.length > 0} />}
+
+      {editable && questions > 0 && (
+        <section className="space-y-3">
+          <div>
+            <h3 className="text-base font-semibold text-gray-900">ช่วยดู {questions} ช่อง</h3>
+            <p className="text-sm text-gray-600">
+              ข้ามไปสแกนก่อนได้ ป้ายรถจะยืนยันเลขให้
+              {asked.some((b) => b.doubtful.includes("chassis_number") && b.doubtful.includes("model_version")) &&
+                " รุ่นที่ร้านเพิ่งรับครั้งแรก ดูคันเดียว ระบบใช้กับคันอื่นในรุ่นให้"}
+            </p>
+          </div>
+          {note.unread.length > 0 && (
+            <div className="grid gap-3 md:grid-cols-2">
+              {note.unread.map((line) => (
+                <UnreadLine key={`${line.file} ${line.place.chassis_number?.top}`} noteId={note.id} printed={line} busy={busy} add={addBike} />
+              ))}
+            </div>
+          )}
+          <PaperDoubts note={note} bikes={asked} busy={busy} save={saveBike} />
+        </section>
+      )}
 
       <section>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-gray-900">รถในใบส่งของ {count} คัน</h3>
-          {editable && unchecked.length > 0 && (
-            <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} text="เทียบกับใบแล้ว เลขตัวถังตรงทุกคัน" />
-          )}
-        </div>
-        {editable && unchecked.length > 0 && (
-          <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            ช่องสีเหลืองอ่านจากรูป เทียบกับใบส่งของก่อนไปสแกน โดยเฉพาะเลขตัวถังและเลขเครื่อง ถ้าผิดตอนสแกนจะหารถไม่เจอ
-          </p>
+        {listed.length > 0 && (
+          <>
+            <h3 className="mb-2 text-base font-semibold text-gray-900">รถในใบนี้</h3>
+            <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
+              {groupBySku(listed, (b) => ({ sku: b.model_version, chassis: b.chassis_number })).map((group) => (
+                <li key={group.key} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-900">
+                      {group.rows[0]!.brand} {group.rows.find((b) => b.model)?.model ?? "ยังไม่ทราบรุ่น"}
+                      {group.sku && <span className="ml-2 font-mono text-xs font-normal text-gray-500">{group.sku}</span>}
+                    </p>
+                    <p className="text-gray-600">{countColors(group.rows.map((b) => b.color))}</p>
+                  </div>
+                  <p className="shrink-0 font-semibold tabular-nums text-gray-900">{group.rows.length} คัน</p>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setShowAll((v) => !v)}
+              aria-expanded={showAll}
+              className="mt-2 text-sm font-medium text-primary-600 hover:text-primary-700"
+            >
+              {showAll ? "ซ่อนรายการทุกคัน" : editable ? "ดูหรือแก้ทุกคัน" : "ดูทุกคัน"}
+            </button>
+          </>
         )}
-        {count === 0 ? (
-          <p className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
-            ยังไม่มีรายการ ถ่ายรูปใบส่งของ หรือไปสแกนรถได้เลย ระบบจะเพิ่มคันที่สแกนให้เอง
-          </p>
-        ) : (
-          <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
-            {note.bikes.map((bike, i) => (
-              <PaperRow
-                key={bike.id}
-                bike={bike}
-                number={i + 1}
-                editable={editable}
-                save={saveBike}
-                onRemove={() => change("DELETE", `/${note.id}/bikes/${bike.id}`, undefined, "ลบไม่สำเร็จ")}
-              />
-            ))}
-          </ul>
-        )}
-        {editable && (
+        {(showAll || listed.length === 0) &&
+          (note.bikes.length === 0 ? (
+            <p className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
+              ยังไม่มีรายการ ถ่ายรูปใบส่งของ หรือไปสแกนรถได้เลย ระบบจะเพิ่มคันที่สแกนให้เอง
+            </p>
+          ) : (
+            <ul className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-200">
+              {note.bikes.map((bike, i) => (
+                <PaperRow
+                  key={bike.id}
+                  bike={bike}
+                  number={i + 1}
+                  editable={editable}
+                  save={saveBike}
+                  onRemove={() => change("DELETE", `/${note.id}/bikes/${bike.id}`, undefined, "ลบไม่สำเร็จ")}
+                />
+              ))}
+            </ul>
+          ))}
+        {editable && (showAll || listed.length === 0 || (note.expected_count ?? 0) > listed.length) && (
           <form onSubmit={addByHand} className="mt-3 flex gap-2">
             <input
               type="text"
@@ -877,6 +909,30 @@ function Paper({
           </form>
         )}
       </section>
+      {listed.length > 0 && <div className="border-t border-gray-100 pt-4">{paper}</div>}
+    </div>
+  );
+}
+
+/** Whether the list has as many bikes as the paper says */
+function PaperCount({ listed, expected, questions, fromPhoto }: { listed: number; expected: number | null; questions: number; fromPhoto: boolean }) {
+  const full = expected === listed;
+  const read = fromPhoto ? "อ่านได้" : "ในรายการมี";
+  const [title, hint] = full
+    ? [
+        `✓ ${read}ครบ ${listed} คัน ตรงกับจำนวนบนใบ`,
+        !fromPhoto ? "" : questions > 0 ? "ช่องอื่นอ่านชัดแล้ว ไม่ต้องตรวจ" : "อ่านชัดทุกช่อง ไปสแกนรถได้เลย",
+      ]
+    : expected === null
+      ? [`${read} ${listed} คัน`, "ดูว่าครบตามใบไหม หรือใส่จำนวนคันบนใบไว้ด้านล่าง ระบบเช็คให้"]
+      : expected > listed
+        ? [`${read} ${listed} จาก ${expected} คัน ขาดอีก ${expected - listed} คัน`, "เพิ่มคันที่ขาดได้ด้านล่าง หรือไปสแกนเลย ระบบเพิ่มคันที่สแกนให้เอง"]
+        : [`ในรายการมี ${listed} คัน แต่บนใบมี ${expected} คัน`, "ดูว่ามีคันที่เกินมาไหม หรือแก้จำนวนคันบนใบด้านล่าง"];
+  const tone = full ? "border-green-200 bg-green-50 text-green-900" : "border-amber-200 bg-amber-50 text-amber-900";
+  return (
+    <div role="status" className={`rounded-xl border px-4 py-3 ${expected === null ? "border-gray-200 bg-gray-50 text-gray-900" : tone}`}>
+      <p className="font-semibold">{title}</p>
+      {hint && <p className="mt-0.5 text-sm opacity-90">{hint}</p>}
     </div>
   );
 }
@@ -912,8 +968,8 @@ function PaperRow({
         {bike.received_at ? (
           <span className="shrink-0 text-xs text-green-700">✓ สแกนแล้ว</span>
         ) : (
-          <span className={`shrink-0 text-xs ${frameUnsure(bike) && !open ? "font-medium text-amber-700" : "text-gray-500"}`}>
-            {open ? "ปิด" : frameUnsure(bike) ? "ดูและแก้" : "แก้"}
+          <span className={`shrink-0 text-xs ${doubtsOf(bike).length > 0 && !open ? "font-medium text-amber-700" : "text-gray-500"}`}>
+            {open ? "ปิด" : doubtsOf(bike).length > 0 ? "ดูและแก้" : "แก้"}
           </span>
         )}
       </button>
@@ -1209,7 +1265,8 @@ function Scanning({
               </div>
             )}
             {feedback.aside && <p className="mt-1 break-words text-xs text-gray-600">{feedback.aside}</p>}
-            {editable && shown?.received_at && frameUnsure(shown) && (
+            {/* What was read clearly is asked once, before the note is sent */}
+            {editable && shown?.received_at && shown.doubtful.includes("chassis_number") && (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-green-200 pt-2">
                 <p className="text-xs text-gray-700">เลขตัวถังนี้มาจากรูปใบส่งของ ตรงกับบนป้ายไหม</p>
                 <button
@@ -1272,6 +1329,7 @@ function Scanning({
             {rows.map((bike) => (
               <ScanRow
                 key={bike.id}
+                noteId={note.id}
                 bike={bike}
                 differs={listed && !bike.on_document}
                 open={opened === bike.id}
@@ -1410,31 +1468,49 @@ function WhichBike({
   );
 }
 
-/** A frame number read from the photo, to be compared with the bike or the paper */
-function FrameCheck({ bike, save }: { bike: BikeApi; save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null> }) {
+/** A frame number read from the photo, to be compared with the paper beside it or with the bike */
+function FrameCheck({
+  noteId,
+  bike,
+  save,
+}: {
+  noteId: string;
+  bike: BikeApi;
+  save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null>;
+}) {
   return (
-    <span className="flex gap-2">
-      <Cell bike={bike} field="chassis_number" label="เลขตัวถัง" disabled={false} save={save} className="font-mono uppercase" />
-      <button
-        type="button"
-        onClick={() => save(bike, { chassis_number: bike.chassis_number })}
-        className="shrink-0 rounded-lg border border-green-600 bg-white px-3 py-2 text-sm font-medium text-green-700 hover:bg-green-50"
-      >
-        ตรงกัน
-      </button>
+    <span className="block space-y-1.5">
+      <PaperCell noteId={noteId} printed={bike.printed} cell="chassis_number" />
+      <span className="flex max-w-md gap-2">
+        <Cell bike={bike} field="chassis_number" label="เลขตัวถัง" disabled={false} save={save} className="font-mono uppercase" />
+        <button type="button" onClick={() => save(bike, { chassis_number: bike.chassis_number })} className={CONFIRM}>
+          ตรงกัน
+        </button>
+      </span>
     </span>
   );
 }
 
 /** The same on a bike's card, which shows the number already: a field only for one that is wrong */
-function FrameQuestion({ bike, busy, save }: { bike: BikeApi; busy: boolean; save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null> }) {
+function FrameQuestion({
+  noteId,
+  bike,
+  busy,
+  save,
+}: {
+  noteId: string;
+  bike: BikeApi;
+  busy: boolean;
+  save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null>;
+}) {
   const [editing, setEditing] = useState(false);
   const button = "flex-1 rounded-lg border bg-white px-3 py-2 text-sm font-medium disabled:opacity-50";
   return (
     <div className="space-y-2">
       <p className="text-sm text-amber-900">เลขตัวถังอ่านจากรูปใบส่งของ ตรงกับใบจริงหรือบนป้ายไหม</p>
+      {!editing && <PaperCell noteId={noteId} printed={bike.printed} cell="chassis_number" />}
       {editing ? (
-        <FrameCheck bike={bike} save={save} />
+        <FrameCheck noteId={noteId} bike={bike} save={save} />
       ) : (
         <div className="flex gap-2">
           <button type="button" disabled={busy} onClick={() => setEditing(true)} className={`${button} border-gray-300 text-gray-700 hover:bg-gray-50`}>
@@ -1454,35 +1530,36 @@ function FrameQuestion({ bike, busy, save }: { bike: BikeApi; busy: boolean; sav
   );
 }
 
-/** Says of several bikes at once that their frame numbers are right */
+/** Says of several bikes at once that their frame numbers are right. One that was not read clearly is compared by itself. */
 function AllFramesRight({
   note,
   bikes,
   busy,
   change,
-  text,
 }: {
   note: BikeNoteApi;
   bikes: BikeApi[];
   busy: boolean;
   change: Change;
-  text: string;
 }) {
+  const clear = bikes.filter((b) => !b.doubtful.includes("chassis_number"));
+  if (clear.length < 2) return null;
   return (
     <button
       type="button"
       disabled={busy}
       onClick={() =>
-        change("PATCH", `/${note.id}/bikes`, { bikes: bikes.map((b) => ({ id: b.id, chassis_number: b.chassis_number })) })
+        change("PATCH", `/${note.id}/bikes`, { bikes: clear.map((b) => ({ id: b.id, chassis_number: b.chassis_number })) })
       }
       className="text-sm font-medium text-primary-600 hover:text-primary-700 disabled:opacity-50"
     >
-      {text}
+      ตรงกันทั้ง {clear.length} คัน{clear.length < bikes.length && "ที่อ่านชัด"}
     </button>
   );
 }
 
 function ScanRow({
+  noteId,
   bike,
   differs,
   open,
@@ -1493,6 +1570,7 @@ function ScanRow({
   onUndo,
   onSave,
 }: {
+  noteId: string;
   bike: BikeApi;
   /** Its number was not found on the paper */
   differs: boolean;
@@ -1530,7 +1608,7 @@ function ScanRow({
               {bike.scan_method === "manual" && (
                 <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">รับด้วยมือ</span>
               )}
-              {bike.received_at && frameUnsure(bike) && (
+              {bike.received_at && bike.doubtful.includes("chassis_number") && (
                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">เทียบเลขตัวถัง</span>
               )}
             </span>
@@ -1542,7 +1620,7 @@ function ScanRow({
         <div className="space-y-2 bg-gray-50 px-3 py-3">
           {bike.received_at && frameUnsure(bike) && (
             <Label text="เลขตัวถังจากรูปใบส่งของ เทียบกับบนป้าย">
-              <FrameCheck bike={bike} save={(_, changes) => onSave(changes)} />
+              <FrameCheck noteId={noteId} bike={bike} save={(_, changes) => onSave(changes)} />
             </Label>
           )}
           <div className="grid grid-cols-2 gap-2">
@@ -1688,17 +1766,20 @@ function Compare({
       return { ...Object.fromEntries(others), [id]: value };
     });
   const left = rows.filter((row) => row.answer === NOT_ON_PAPER);
-  const unchecked = uncheckedFrames(note);
+  // Those that were not read clearly first
+  const unchecked = [...uncheckedFrames(note)].sort((a, b) => Number(b.doubtful.includes("chassis_number")) - Number(a.doubtful.includes("chassis_number")));
+  const doubted = unclear(note).filter((bike) => !rows.some((row) => row.bike.id === bike.id));
+  const toLook = rows.length + unchecked.length + doubted.length;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold text-gray-900">
-            {rows.length + unchecked.length > 0 ? `ดูใบส่งของอีกครั้ง ${rows.length + unchecked.length} คัน` : "✓ เลขตัวถังตรงทุกคันแล้ว"}
+            {toLook > 0 ? `ดูใบส่งของอีกครั้ง ${toLook} คัน` : "✓ ตรงกับใบส่งของทุกคันแล้ว"}
           </h3>
           <p className="mt-1 text-sm text-gray-600">
-            {agreeing - unchecked.length > 0 && `อีก ${agreeing - unchecked.length} คันตรงกับใบแล้ว `}
+            {agreeing - unchecked.length - doubted.length > 0 && `อีก ${agreeing - unchecked.length - doubted.length} คันตรงกับใบแล้ว `}
             {rows.length > 0 && "ระบบใช้เลขที่สแกนจากป้ายรถ ถ้าจับคู่ให้ถูกแล้วกดส่งได้เลย"}
           </p>
         </div>
@@ -1709,9 +1790,7 @@ function Compare({
         <section className="rounded-xl border border-amber-200 bg-amber-50/50 px-4 py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h4 className="text-sm font-semibold text-gray-900">เลขตัวถังที่อ่านจากรูป {unchecked.length} คัน</h4>
-            {unchecked.length > 1 && (
-              <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} text={`ตรงกันทั้ง ${unchecked.length} คัน`} />
-            )}
+            <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} />
           </div>
           <p className="mb-2 text-xs text-gray-600">
             บาร์โค้ดบนป้ายไม่มีเลขตัวถังเต็ม เทียบกับตัวรถ รูปป้าย หรือใบส่งของ คันที่ยังไม่ได้เทียบ ผู้จัดการจะเห็นตอนอนุมัติ
@@ -1721,13 +1800,28 @@ function Compare({
               <li key={bike.id} className="flex items-start gap-3">
                 <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 sm:grid-cols-[1fr_2fr_1fr] sm:items-center">
                   <ModelColor bike={bike} />
-                  <FrameCheck bike={bike} save={(b, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })} />
+                  <FrameCheck noteId={note.id} bike={bike} save={(b, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })} />
                   <Engine number={bike.engine_number} />
                 </div>
                 <BikePhotos note={note} bike={bike} photos={photos} canAdd />
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {doubted.length > 0 && (
+        <section className="space-y-2">
+          <div>
+            <h4 className="text-sm font-semibold text-gray-900">ช่องที่อ่านจากรูปไม่ชัด</h4>
+            <p className="text-xs text-gray-600">ข้ามได้ เลขเครื่องที่ยังไม่มีใครดู จะไม่เข้าสต็อก รอใบกำกับหรือคนใส่จากตัวรถ</p>
+          </div>
+          <PaperDoubts
+            note={note}
+            bikes={doubted}
+            busy={busy}
+            save={(b, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })}
+          />
         </section>
       )}
 
@@ -1829,11 +1923,15 @@ function groupByCard(bikes: BikeApi[]) {
   return [...groups.values()];
 }
 
+/** What was not read clearly, but for the frame number, which is asked by itself */
+const otherDoubts = (bike: BikeApi) => (bike.received_at ? doubtsOf(bike).filter((d) => d.cell !== "chassis_number") : []);
+
 /** Why a bike is worth a look before it is approved, the most pressing first. Only the first one has to be settled. */
 const REASONS: Array<Mark & { of: (bike: BikeApi, note: BikeNoteApi) => boolean }> = [
   { text: "ยังไม่ได้เทียบเลขตัวถัง", tone: "look", of: frameUnsure },
   { text: "ไม่อยู่ในใบส่งของ", tone: "look", of: (bike, note) => oddBikes(note).includes(bike) },
   { text: "มีตำหนิ", tone: "bad", of: (bike) => !!bike.condition_note },
+  { text: "มีช่องที่อ่านจากรูปไม่ชัด", tone: "look", of: (bike) => otherDoubts(bike).length > 0 },
   { text: "ไม่ระบุสี", tone: "look", of: (bike) => !bike.color },
 ];
 
@@ -1944,7 +2042,8 @@ function Approval({
     const shown = form ? { ...bike, model: form.model.trim() || null, model_version: bike.model_version ?? (splitCode(form.code).model_version || null) } : bike;
     const save = (b: BikeApi, changes: Record<string, unknown>) => saveBikes([{ id: b.id, ...changes }]);
     const askFrame = editable && frameUnsure(bike);
-    const askColor = editable && !bike.color;
+    const doubts = editable ? otherDoubts(bike) : [];
+    const askColor = editable && !bike.color && !doubts.some((d) => d.cell === "color");
     return (
       <ReceivedBike
         key={bike.id}
@@ -1965,9 +2064,12 @@ function Approval({
           />
         }
       >
-        {(askFrame || askColor) && (
+        {(askFrame || askColor || doubts.length > 0) && (
           <div className="mt-3 space-y-3 border-t border-gray-100 pt-3">
-            {askFrame && <FrameQuestion bike={bike} busy={busy} save={save} />}
+            {askFrame && <FrameQuestion noteId={note.id} bike={bike} busy={busy} save={save} />}
+            {doubts.map((doubt) => (
+              <DoubtField key={doubt.cell} noteId={note.id} bike={bike} doubt={doubt} busy={busy} save={save} />
+            ))}
             {askColor && <Cell bike={bike} field="color" label="สี (เติมทีหลังได้)" disabled={busy} save={save} />}
           </div>
         )}
@@ -2027,9 +2129,7 @@ function Approval({
             unchecked.length > 0 && (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                 <p>เลขตัวถัง {unchecked.length} คันอ่านจากรูป ยังไม่มีใครเทียบ ต้องเทียบก่อนจึงอนุมัติได้</p>
-                {unchecked.length > 1 && (
-                  <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} text={`ตรงกันทั้ง ${unchecked.length} คัน`} />
-                )}
+                <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} />
               </div>
             )
           }

@@ -12,7 +12,7 @@ import {
   type PricedDocument,
 } from "./document-math.js";
 import { fillFromCards } from "../bike-cards/service.js";
-import { parseDocumentText } from "./document-parser.js";
+import { parseDocumentText, type ReadBike } from "./document-parser.js";
 import { readDocumentPhoto } from "./document-reader.js";
 import type {
   CreateDeliveryNoteInput,
@@ -966,9 +966,10 @@ export async function lookupItems(query: {
  */
 export async function readDocument(source: { photo: Buffer } | { text: string }) {
   const fromPhoto = "photo" in source;
-  const doc = fromPhoto
+  // This form has no place for the picture of the table
+  const { sheets: _sheets, ...doc } = fromPhoto
     ? await readDocumentPhoto(source.photo)
-    : { ...parseDocumentText(source.text), check: [] as string[] };
+    : { ...parseDocumentText(source.text), check: [] as string[], sheets: [] };
 
   if (doc.parts.length === 0 && doc.bikes.length === 0) {
     throw httpError(
@@ -1005,7 +1006,7 @@ export async function readDocument(source: { photo: Buffer } | { text: string })
         // Not seen before: either a new part or a misread number
         return fromPhoto ? { ...p, check: [...new Set([...p.check, "part_number"])] } : p;
       }),
-      bikes: doc.bikes.map((b) => {
+      bikes: doc.bikes.map(({ seen: _seen, place: _place, ...b }: ReadBike) => {
         if (!fromPhoto) {
           // Pasted characters are exact; only missing values need attention
           return { ...b, check: b.check.filter((c) => !b[c as keyof typeof b]) };

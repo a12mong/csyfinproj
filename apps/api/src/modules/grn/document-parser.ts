@@ -1,4 +1,5 @@
 import { discountedUnitCost, normalizeCode, toSatang, vatOn } from "./document-math.js";
+import type { Place, TableRow } from "./document-table.js";
 
 /**
  * Turns the text of a Yamaha tax invoice (read from a photo, or copied from a
@@ -30,6 +31,23 @@ export interface ParsedBike {
   engine_number: string;
   unit_cost: number | null;
   check: string[];
+  /** Only in the readings of a photo: see SeenBike */
+  frame_text?: string;
+}
+
+/** What one reading of a photo saw of a bike; empty where it saw nothing */
+export type SeenBike = Pick<ParsedBike, "chassis_number" | "engine_number" | "model_version" | "model_code" | "color"> & {
+  /** What stood where the frame number is, when it had too many or too few characters */
+  frame_text?: string;
+};
+
+/** A bike on a photo that was read several times */
+export interface ReadBike extends ParsedBike {
+  /** What each reading saw. Without a photo there is nothing to doubt */
+  seen?: SeenBike[];
+  /** Where it is on the picture of the table, and of which page that is, counted from 0 */
+  place?: Place;
+  sheet?: number;
 }
 
 export interface ParsedDocument {
@@ -460,7 +478,7 @@ function score(doc: ParsedDocument): number {
  * has several SKUs that look alike, so an SKU that is `sure` stays as it is.
  * Without `sure` nothing was misread, and only what is missing is filled in.
  */
-export function settleModels(bikes: ParsedBike[], sure?: (index: number) => boolean): ParsedBike[] {
+export function settleModels<B extends ParsedBike>(bikes: B[], sure?: (index: number) => boolean): B[] {
   const words = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const family = (b: ParsedBike) => b.chassis_number.slice(0, 8);
   const settled = bikes.map((bike, i) => {
@@ -528,7 +546,7 @@ function settleStarts(bikes: ParsedBike[], readings: ParsedBike[][]) {
 }
 
 /** What a code looks like when 6 and G, 8 and B and the like can't be told apart. */
-const lookOf = (code: string) => code.replace(/[A-Z]/g, (c) => LOOKS_LIKE[c] ?? c);
+export const lookOf = (code: string) => code.replace(/[A-Z]/g, (c) => LOOKS_LIKE[c] ?? c);
 
 /** Engine numbers of one model start the same and are equally long: E3S5E-012345. */
 function likeFamily(engine: string, family: string[]): string {
@@ -632,9 +650,13 @@ function sameBikes(readings: ParsedBike[][], rows: ParsedBike[][]): ParsedBike[]
 /**
  * Combine several readings of the same photo: the readings vote on each field,
  * and a field they disagree on is marked for checking. `table` has more readings
- * of each line with a motorcycle.
+ * of each line with a motorcycle; `lost` are the lines of it in which no reading
+ * saw a frame number.
  */
-export function mergeReadings(readings: ParsedDocument[], table: ParsedBike[][] = []): ParsedDocument & { check: string[] } {
+export function mergeReadings(
+  readings: ParsedDocument[],
+  table: TableRow[] = []
+): Omit<ParsedDocument, "bikes"> & { bikes: ReadBike[]; lost: Place[]; check: string[] } {
   const ordered = [...readings].sort((a, b) => score(b) - score(a));
   const best = ordered[0]!;
   const others = ordered.slice(1);
@@ -674,19 +696,35 @@ export function mergeReadings(readings: ParsedDocument[], table: ParsedBike[][] 
   if (others.some((r) => r.parts.length > best.parts.length)) check.push("items");
 
   const agreed: boolean[] = [];
-  const rows = sameBikes(ordered.map((r) => r.bikes), table);
-  merged.bikes = rows.map((all) => {
+  const numbered = table.map((row) => row.bikes.filter((b) => b.chassis_number));
+  const rows = sameBikes(ordered.map((r) => r.bikes), numbered.filter((bikes) => bikes.length > 0));
+  // The line of the table each bike is on. One that only the readings of the
+  // whole page saw is on the line without a number between its neighbours
+  const lineOf = rows.map((row) => numbered.findIndex((bikes) => bikes.length > 0 && row.includes(bikes[0]!)));
+  const lost = new Set(table.flatMap((_, line) => (numbered[line]!.length === 0 ? [line] : [])));
+  lineOf.forEach((line, i) => {
+    if (line >= 0) return;
+    const before = Math.max(-1, ...lineOf.slice(0, i));
+    const after = lineOf.slice(i + 1).find((l) => l > before) ?? table.length;
+    const free = [...lost].find((l) => l > before && l < after);
+    if (free === undefined) return;
+    lineOf[i] = free;
+    lost.delete(free);
+  });
+  const bikes = rows.map((numbers, i): ReadBike => {
+    const line = table[lineOf[i]!];
+    const all = [...numbers, ...(line?.bikes.filter((b) => !b.chassis_number) ?? [])];
     const bike = all[0]!;
     const out = { ...bike, check: [...new Set(all.flatMap((b) => b.check))] };
     for (const key of Object.keys(bike) as Array<keyof ParsedBike>) {
-      if (key === "check") continue;
+      if (key === "check" || key === "frame_text") continue;
       const { value, unanimous } = vote(all.map((b) => b[key] as string | number | null));
       (out as Record<string, unknown>)[key] = value ?? bike[key];
       // Marked by a reading that didn't see it, but another did
       if (value !== null && (key === "color" || key === "unit_cost")) out.check = out.check.filter((c) => c !== key);
       if (!unanimous && !out.check.includes(key)) out.check.push(key);
     }
-    out.chassis_number = voteByCharacter(all.map((b) => b.chassis_number));
+    out.chassis_number = voteByCharacter(numbers.map((b) => b.chassis_number));
     const engines = all.map((b) => b.engine_number).filter(Boolean);
     if (engines.length > 0) {
       const long = vote(engines.map((e) => e.length)).value;
@@ -694,10 +732,18 @@ export function mergeReadings(readings: ParsedDocument[], table: ParsedBike[][] 
     }
     const versions = all.map((b) => b.model_version).filter(Boolean);
     agreed.push(versions.length >= 3 && versions.filter((v) => v === out.model_version).length >= versions.length * 0.6);
-    return out;
+    const seen = all.map(({ chassis_number, engine_number, model_version, model_code, color, frame_text }) => ({
+      chassis_number, engine_number, model_version, model_code, color, ...(frame_text && { frame_text }),
+    }));
+    delete out.frame_text;
+    return { ...out, seen, ...(line && { place: line.place }) };
   });
 
-  settleStarts(merged.bikes, rows);
-  merged.bikes = settleModels(merged.bikes, (i) => agreed[i]!);
-  return { ...merged, check };
+  settleStarts(bikes, rows);
+  return {
+    ...merged,
+    bikes: settleModels(bikes, (i) => agreed[i]!),
+    lost: [...lost].map((line) => table[line]!.place),
+    check,
+  };
 }

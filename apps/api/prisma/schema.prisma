@@ -845,6 +845,10 @@ model DeliveryNoteBike {
   onDocument       Boolean         @default(true) @map("on_document")
   // Names of fields read from a photo that nobody has confirmed yet
   unsure           Json?
+  // Those of them that were not read clearly, for staff to look at. Null: read before this was kept
+  doubtful         Json?
+  // What each reading of the photo saw, and where the bike is on the picture of the table
+  reading          Json?
   conditionNote    String?         @map("condition_note") @db.VarChar(500) // damage seen on arrival
   receivedAt       DateTime?       @map("received_at")
   receivedByUserId String?         @map("received_by_user_id") @db.VarChar(36)
@@ -936,6 +940,10 @@ model ReceivingFile {
   purchaseInvoiceId String?  @map("purchase_invoice_id") @db.VarChar(36)
   // A picture of this bike's label; deliveryNoteId is then its note
   deliveryNoteBikeId String? @map("delivery_note_bike_id") @db.VarChar(36)
+  // Set on a picture made by the system: the table of that page, cut out and laid straight
+  madeFromId        String?  @map("made_from_id") @db.VarChar(36)
+  // On such a picture: where lines are whose frame number could not be read
+  unread            Json?
   fileName          String   @map("file_name") @db.VarChar(255)
   mimeType          String   @map("mime_type") @db.VarChar(100)
   uploadedByUserId  String?  @map("uploaded_by_user_id") @db.VarChar(36)
@@ -944,11 +952,14 @@ model ReceivingFile {
   deliveryNote    DeliveryNote?    @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
   purchaseInvoice PurchaseInvoice? @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
   deliveryNoteBike DeliveryNoteBike? @relation(fields: [deliveryNoteBikeId], references: [id], onDelete: Cascade)
+  madeFrom        ReceivingFile?   @relation("MadeFrom", fields: [madeFromId], references: [id], onDelete: Cascade)
+  madeInto        ReceivingFile[]  @relation("MadeFrom")
   uploadedBy      User?            @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
 
   @@index([deliveryNoteId])
   @@index([purchaseInvoiceId])
   @@index([deliveryNoteBikeId])
+  @@index([madeFromId])
   @@map("receiving_files")
 }
 
