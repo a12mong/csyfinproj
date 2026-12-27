@@ -127,30 +127,14 @@ export default function SaleDetailPage() {
   return (
     <DashboardLayout>
       <div className="px-8 py-6 max-w-4xl">
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
-          <Link href="/sales" className="hover:text-gray-700 transition-colors">
-            รายการขาย
-          </Link>
-          <span>/</span>
-          <span className="text-gray-900 font-medium">
-            {formatDate(sale.saleDate)}
-          </span>
-        </div>
-
-        {/* Header */}
-        <div className="flex items-start justify-between mb-6">
-          <div>
-            <PageHeader title={`${sale.motorcycle.brand} ${sale.motorcycle.model}  ${sale.motorcycle.year}`} className="mb-0" />
-            <div className="flex items-center gap-3 mt-2">
-              <span className="text-sm text-gray-500">
-                {formatDate(sale.saleDate)}
-              </span>
-              <SaleBadge sale={sale} />
-            </div>
-          </div>
+        <PageHeader
+          title={`${sale.motorcycle.brand} ${sale.motorcycle.model} ${sale.motorcycle.year}`}
+          badge={<SaleBadge sale={sale} />}
+          note={`ขายวันที่ ${formatDate(sale.saleDate)}`}
+          trail={[{ href: "/sales", label: "การขาย" }]}
+        >
           <CancelSale sale={sale} onCancelled={fetchSale} />
-        </div>
+        </PageHeader>
 
         {isCancelled && (
           <Notice tone={sale.approvedAmount > 0 ? "error" : "info"} className="mb-6">

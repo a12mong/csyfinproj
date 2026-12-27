@@ -53,18 +53,16 @@ export function WholesaleList({ version, onOpen }: { version: number; onOpen: (i
         ))}
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="max-w-full overflow-x-auto">
-          <Pills
-            tabs={[
-              { value: "open", label: `ค้างชำระ ${summary?.open.count ?? ""}`.trim() },
-              { value: "overdue", label: `เกินกำหนด ${summary?.overdue.count ?? ""}`.trim() },
-              { value: "paid", label: "ชำระครบ" },
-              { value: "all", label: "ทั้งหมด" },
-            ]}
-            value={state}
-            onChange={setState}
-          />
-        </div>
+        <Pills
+          tabs={[
+            { value: "open", label: `ค้างชำระ ${summary?.open.count ?? ""}`.trim() },
+            { value: "overdue", label: `เกินกำหนด ${summary?.overdue.count ?? ""}`.trim() },
+            { value: "paid", label: "ชำระครบ" },
+            { value: "all", label: "ทั้งหมด" },
+          ]}
+          value={state}
+          onChange={setState}
+        />
         <SearchInput label="ค้นหาบิลขายส่ง" placeholder="ค้นหาเลขที่บิล ชื่อร้าน เลขตัวถัง…" value={typed} onChange={setTyped} />
       </div>
       {error ? (

@@ -336,34 +336,24 @@ export default function ContractDetailPage() {
   return (
     <DashboardLayout>
       <div className="px-8 py-6 max-w-7xl">
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
-          <Link href="/contracts" className="hover:text-gray-700 transition-colors">สัญญาเช่าซื้อ</Link>
-          <span>/</span>
-          <span className="font-mono text-gray-700">{contract.contractNumber}</span>
-        </div>
-
-        {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
-          <div>
-            <div className="flex items-center gap-3 mb-1">
-              <PageHeader title={contract.contractNumber} className="mb-0" />
-              <ContractBadge status={contract.status} />
-            </div>
-            <p className="text-sm text-gray-500">
+        <PageHeader
+          title={contract.contractNumber}
+          badge={<ContractBadge status={contract.status} />}
+          note={
+            <>
               ลูกค้า: <span className="font-medium text-gray-700">{contract.customer.name}</span>
               {" · "}
               {contract.customer.phone}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => handlePrint("full")} variant="primary">พิมพ์สัญญาฉบับเต็ม</Button>
-            <Button onClick={() => handlePrint("cover")}>พิมพ์ใบปะหน้า</Button>
-            {canEdit && (
-              <Button onClick={() => setShowActions((v) => !v)}>{showActions ? "ซ่อนเมนูจัดการ" : "จัดการสัญญา"}</Button>
-            )}
-          </div>
-        </div>
+            </>
+          }
+          trail={[{ href: "/contracts", label: "สัญญาเช่าซื้อ" }]}
+        >
+          <Button onClick={() => handlePrint("full")} variant="primary">พิมพ์สัญญาฉบับเต็ม</Button>
+          <Button onClick={() => handlePrint("cover")}>พิมพ์ใบปะหน้า</Button>
+          {canEdit && (
+            <Button onClick={() => setShowActions((v) => !v)}>{showActions ? "ซ่อนเมนูจัดการ" : "จัดการสัญญา"}</Button>
+          )}
+        </PageHeader>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left — main content */}

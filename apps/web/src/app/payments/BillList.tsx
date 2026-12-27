@@ -199,9 +199,7 @@ export function BillList({
         onChange={(value) => value !== tab && show({ tab: value as Tab })}
       />
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="max-w-full overflow-x-auto">
-          <Pills tabs={pills} value={kind} onChange={(value) => value !== kind && show({ kind: value as Kind })} />
-        </div>
+        <Pills tabs={pills} value={kind} onChange={(value) => value !== kind && show({ kind: value as Kind })} />
         <div className="flex flex-wrap items-center gap-3 lg:ml-auto lg:flex-nowrap">
           {day && (
             <div className="flex items-center gap-2 text-xs">

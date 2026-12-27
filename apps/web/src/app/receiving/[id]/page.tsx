@@ -357,16 +357,16 @@ export default function ReceivingDetailPage() {
                         <thead>
                           <HeadRow>
                             <th className="text-left px-3 py-2 font-medium text-gray-500">
-                              รุ่น / ปี
+                              แบบ/รุ่นรถ
                             </th>
                             <th className="text-left px-3 py-2 font-medium text-gray-500">
                               สี
                             </th>
                             <th className="text-left px-3 py-2 font-medium text-gray-500">
-                              เลขตัวถัง
+                              หมายเลขตัวถัง
                             </th>
                             <th className="text-left px-3 py-2 font-medium text-gray-500">
-                              เลขเครื่องยนต์
+                              หมายเลขเครื่อง
                             </th>
                             <th className="text-left px-3 py-2 font-medium text-gray-500">
                               สถานะ
@@ -419,8 +419,8 @@ export default function ReceivingDetailPage() {
                     <ul className="mt-2 space-y-1 text-xs text-gray-600">
                       {item.units.map((u) => (
                         <li key={u.chassis_number}>
-                          {item.description} · {item.color ? `สี${item.color}` : "ไม่ระบุสี"} · เลขตัวถัง{" "}
-                          <span className="font-mono text-gray-900">{u.chassis_number}</span> · เลขเครื่องยนต์{" "}
+                          {item.description} · {item.color ? `สี${item.color}` : "ไม่ระบุสี"} · หมายเลขตัวถัง{" "}
+                          <span className="font-mono text-gray-900">{u.chassis_number}</span> · หมายเลขเครื่อง{" "}
                           <span className="font-mono text-gray-900">{u.engine_number}</span>
                         </li>
                       ))}

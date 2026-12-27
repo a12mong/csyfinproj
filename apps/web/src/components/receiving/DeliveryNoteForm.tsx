@@ -1007,14 +1007,14 @@ export default function DeliveryNoteForm({ note }: Props) {
                     {cell("description")}
                   </Field>
                   <Field label="สี">{cell("color")}</Field>
-                  <Field label="เลขตัวถัง" required className="col-span-2 lg:col-span-3">
+                  <Field label="หมายเลขตัวถัง" required className="col-span-2 lg:col-span-3">
                     {cell("chassis_number", {
                       className: "font-mono uppercase",
                       placeholder: "วางแบบ เลขตัวถัง/เลขเครื่อง ได้ทีเดียว",
                       onPaste: (e) => pasteFrameEngine(e, bike),
                     })}
                   </Field>
-                  <Field label="เลขเครื่องยนต์" required className="col-span-2 lg:col-span-3">
+                  <Field label="หมายเลขเครื่อง" required className="col-span-2 lg:col-span-3">
                     {cell("engine_number", {
                       className: "font-mono uppercase",
                       onPaste: (e) => pasteFrameEngine(e, bike),

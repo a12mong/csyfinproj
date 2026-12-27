@@ -23,7 +23,7 @@ import type {
   ContractInstallment,
   PaginatedResponse,
 } from "@csyfinproj/shared";
-import { Card, Empty, Notice, PageHeader, Stat, Th } from "@/components/ui";
+import { buttonClass, Card, Empty, Notice, PageHeader, Stat, Th } from "@/components/ui";
 
 // The API caps list endpoints at 100 rows per page.
 const CONTRACTS_LIMIT = 100;
@@ -87,15 +87,26 @@ export default function CustomerFinancePage() {
   return (
     <DashboardLayout>
       <div className="px-8 py-6">
-        {/* Back link */}
-        <div className="mb-4">
-          <Link
-            href="/finance"
-            className="text-sm text-primary-600 hover:text-primary-700"
-          >
-            &larr; กลับไปหน้าการเงิน
-          </Link>
-        </div>
+        <PageHeader
+          title={customer?.name ?? "ค่างวดของลูกค้า"}
+          note={
+            customer && (
+              <>
+                {[customer.phone, customer.email].filter(Boolean).join(" · ")}
+                <span className="block text-xs">
+                  เลขบัตรประชาชน <span className="font-mono">{customer.idCardNumber}</span>
+                </span>
+              </>
+            )
+          }
+          trail={[{ href: "/finance", label: "การเงิน" }]}
+        >
+          {customer && (
+            <Link href={`/customers/${customerId}`} className={buttonClass()}>
+              ข้อมูลลูกค้า
+            </Link>
+          )}
+        </PageHeader>
 
         {loading ? (
           <div className="space-y-4">
@@ -110,57 +121,29 @@ export default function CustomerFinancePage() {
           <Notice tone="error">{error}</Notice>
         ) : (
           <>
-            {/* Customer Header */}
             {customer && (
-              <Card className="px-6 py-5 mb-6">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <PageHeader
-                      title={customer.name}
-                      note={<>{customer.phone} {customer.email && ( <span className="ml-2">&middot; {customer.email}</span> )}</>}
-                      className="mb-0"
-                    />
-                    <p className="text-xs text-gray-400 font-mono mt-0.5">
-                      เลขบัตรประชาชน: {customer.idCardNumber}
-                    </p>
-                  </div>
-                  <Link
-                    href={`/customers/${customerId}`}
-                    className="text-sm text-primary-600 hover:text-primary-700 font-medium"
-                  >
-                    ข้อมูลลูกค้า
-                  </Link>
-                </div>
-
-                {/* Summary */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-5 pt-5 border-t border-gray-100">
-                  <Stat
-                    bare
-                    label="ยอดค่างวดคงเหลือ"
-                    value={formatPrice(customer.totalDebt)}
-                    tone={customer.totalDebt > 0 ? "red" : "green"}
-                  />
-                  <Stat
-                    bare
-                    label="ค่าปรับค้าง"
-                    value={formatPrice(customer.late_fee_debt)}
-                    tone={customer.late_fee_debt > 0 ? "red" : "gray"}
-                  />
-                  <Stat
-                    bare
-                    label="เกินกำหนด"
-                    value={`${customer.overdueCount} งวด`}
-                    tone={customer.overdueCount > 0 ? "red" : "gray"}
-                  />
-                  <Stat
-                    bare
-                    label="ชำระครบแล้ว"
-                    value={`${paidCount} / ${liveInstallments.length} งวด`}
-                    tone="green"
-                    note={waitingCount > 0 && <span className="text-amber-700">รออนุมัติอีก {waitingCount} งวด</span>}
-                  />
-                </div>
-              </Card>
+              <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                <Stat dense label="ยอดค่างวดคงเหลือ" value={formatPrice(customer.totalDebt)} />
+                <Stat
+                  dense
+                  label="ค่าปรับค้าง"
+                  value={formatPrice(customer.late_fee_debt)}
+                  tone={customer.late_fee_debt > 0 ? "red" : "gray"}
+                />
+                <Stat
+                  dense
+                  label="เกินกำหนด"
+                  value={`${customer.overdueCount} งวด`}
+                  tone={customer.overdueCount > 0 ? "red" : "gray"}
+                />
+                <Stat
+                  dense
+                  label="ชำระครบแล้ว"
+                  value={`${paidCount} / ${liveInstallments.length} งวด`}
+                  tone="green"
+                  note={waitingCount > 0 && <span className="text-amber-700">รออนุมัติอีก {waitingCount} งวด</span>}
+                />
+              </div>
             )}
 
             {/* Installment Schedule */}
@@ -256,9 +239,7 @@ export default function CustomerFinancePage() {
                                   </td>
                                   <td
                                     className={`px-5 py-3 text-right font-medium ${
-                                      balance > 0
-                                        ? "text-red-600"
-                                        : "text-green-600"
+                                      overdue ? "text-red-600" : balance > 0 ? "text-gray-900" : "text-green-600"
                                     }`}
                                   >
                                     {formatPrice(balance)}

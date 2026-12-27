@@ -321,8 +321,10 @@ export default function CustomersPage() {
                       key={customer.id}
                       className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
                     >
-                      <td className="px-5 py-3 font-medium text-gray-900">
-                        {customer.name}
+                      <td className="px-5 py-3 font-medium">
+                        <Link href={`/customers/${customer.id}`} className="text-primary-600 hover:underline">
+                          {customer.name}
+                        </Link>
                       </td>
                       <td className="px-5 py-3">
                         <Badge tone={customer.type === "finance" ? "indigo" : "gray"}>
