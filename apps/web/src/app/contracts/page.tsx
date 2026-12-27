@@ -34,7 +34,7 @@ import type {
   Schedule,
 } from "@csyfinproj/shared";
 import { loadError } from "../payments/helpers";
-import { Badge, Button, buttonClass, EmptyRow, HeadRow, Input, Label, LoadingRows, Notice, PageHeader, Pager, Textarea, Th, type Tone } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, EmptyRow, HeadRow, Input, Label, LoadingRows, Notice, PageHeader, Pager, Textarea, Th, type Tone } from "@/components/ui";
 
 // ─── Customer type badge ──────────────────────────────────────────────────────
 
@@ -1149,7 +1149,7 @@ function ContractsPageContent() {
         )}
 
         {/* Table */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -1213,7 +1213,7 @@ function ContractsPageContent() {
 
           {/* Pagination */}
           <Pager inCard page={page} pageSize={PAGE_SIZE} total={total} disabled={loading} onChange={setPage} />
-        </div>
+        </Card>
       </div>
 
       {/* New Contract Modal */}

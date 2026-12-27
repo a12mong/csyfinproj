@@ -12,7 +12,7 @@ import { alertError, confirm, toastSuccess } from "@/lib/swal";
 import { formatDate, formatPrice } from "@/lib/format";
 import IncompleteContracts from "./IncompleteContracts";
 import { MISSING_LABELS, type ImportIssue, type ImportPreview, type ImportResult, type PreviewContract } from "./types";
-import { Badge, Button, buttonClass, PageHeader, type Tone } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, PageHeader, type Tone } from "@/components/ui";
 
 async function uploadFile<T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
   const form = new FormData();
@@ -124,7 +124,7 @@ function ContractImport() {
 
       {canImport && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <Card className="p-5">
             <h2 className="text-sm font-semibold text-gray-900">1. ให้ร้านกรอกไฟล์ Excel</h2>
             <p className="text-sm text-gray-500 mt-1 mb-4">กระดาษ 1 ใบ = 1 แถว วิธีกรอกและตัวอย่างอยู่ในไฟล์</p>
             <a
@@ -133,8 +133,8 @@ function ContractImport() {
             >
               ดาวน์โหลดแบบกรอก
             </a>
-          </div>
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          </Card>
+          <Card className="p-5">
             <h2 className="text-sm font-semibold text-gray-900">2. ตรวจไฟล์ที่กรอกแล้ว</h2>
             <p className="text-sm text-gray-500 mt-1 mb-4">ขั้นนี้ยังไม่บันทึกอะไร จะแสดงผลตรวจให้ดูก่อน</p>
             <input
@@ -151,14 +151,14 @@ function ContractImport() {
               {busy === "checking" ? "กำลังตรวจ…" : "เลือกไฟล์"}
             </Button>
             {file && <span className="ml-3 text-sm text-gray-500 break-all">{file.name}</span>}
-          </div>
+          </Card>
         </div>
       )}
 
       {result && <ResultPanel result={result} />}
 
       {preview && (
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm mb-6">
+        <Card className="mb-6">
           <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center gap-3">
             <Pills
               tabs={[
@@ -267,7 +267,7 @@ function ContractImport() {
               </tbody>
             </table>
           </div>
-        </div>
+        </Card>
       )}
 
       <IncompleteContracts key={importedAt} />
@@ -279,7 +279,7 @@ function ResultPanel({ result }: { result: ImportResult }) {
   const imported = result.results.filter((r) => r.status === "imported");
   const failed = result.results.filter((r) => r.status === "failed");
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 mb-6">
+    <Card className="p-5 mb-6">
       <h2 className="text-sm font-semibold text-gray-900">
         นำเข้าแล้ว {result.imported_count} สัญญา
         {result.error_count + result.failed_count > 0 && ` ยังไม่ได้นำเข้า ${result.error_count + result.failed_count} สัญญา`}
@@ -307,6 +307,6 @@ function ResultPanel({ result }: { result: ImportResult }) {
           ))}
         </ul>
       )}
-    </div>
+    </Card>
   );
 }

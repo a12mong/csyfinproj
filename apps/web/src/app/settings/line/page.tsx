@@ -7,7 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, alertInfo } from "@/lib/swal";
 import { TH, formatDateTime } from "@/lib/format";
 import { useAuth } from "@/contexts/AuthContext";
-import { Badge, Button, EmptyRow, HeadRow, Input, LoadingRows, Notice, PageHeader, Pager, Th, type Tone } from "@/components/ui";
+import { Badge, Button, Card, EmptyRow, HeadRow, Input, LoadingRows, Notice, PageHeader, Pager, Th, type Tone } from "@/components/ui";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -170,7 +170,7 @@ export default function LineSettingsPage() {
           />
 
           {/* Connection Status Card */}
-          <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
+          <Card className="p-6 mb-6">
             <h2 className="text-sm font-semibold text-gray-900 mb-4">
               สถานะการเชื่อมต่อ
             </h2>
@@ -302,10 +302,10 @@ export default function LineSettingsPage() {
                 โหลดสถานะการเชื่อมต่อ LINE ไม่สำเร็จ
               </div>
             )}
-          </div>
+          </Card>
 
           {/* LINE OA Basic ID Setting */}
-          <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
+          <Card className="p-6 mb-6">
             <h2 className="text-sm font-semibold text-gray-900 mb-1">
               LINE OA Basic ID
             </h2>
@@ -332,10 +332,10 @@ export default function LineSettingsPage() {
                 ⚠ ยังไม่ได้ตั้งค่า — หน้าลูกค้าจะใช้วิธีเชื่อมต่อแบบ LINE Login (LIFF) แทน
               </p>
             )}
-          </div>
+          </Card>
 
           {/* Send Reminders Section */}
-          <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
+          <Card className="p-6 mb-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-semibold text-gray-900 mb-1">
@@ -352,19 +352,17 @@ export default function LineSettingsPage() {
                 </Button>
               )}
             </div>
-          </div>
+          </Card>
 
           {/* Notification Logs */}
-          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-100">
-              <h2 className="text-sm font-semibold text-gray-900">
-                ประวัติการส่งข้อความ LINE
-              </h2>
+          <Card
+            title="ประวัติการส่งข้อความ LINE"
+            action={
               <p className="text-sm text-gray-500 mt-0.5">
                 {logsTotal} รายการ
               </p>
-            </div>
-
+            }
+          >
             {logsError && (
               <Notice tone="error" className="mx-6 mt-4">{logsError}</Notice>
             )}
@@ -413,7 +411,7 @@ export default function LineSettingsPage() {
 
             {/* Pagination */}
             <Pager inCard page={logsPage} pageSize={PAGE_SIZE} total={logsTotal} disabled={logsLoading} onChange={setLogsPage} />
-          </div>
+          </Card>
         </div>
       </DashboardLayout>
     </PermissionGuard>

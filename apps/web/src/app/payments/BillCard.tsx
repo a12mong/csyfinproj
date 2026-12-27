@@ -19,7 +19,7 @@ import {
 } from "./bills";
 import { isExpected, isWithoutAmount, itemLabel } from "./helpers";
 import type { BillPayment, PaymentBill } from "./types";
-import { Badge, Button, type Tone } from "@/components/ui";
+import { Badge, Button, Card, type Tone } from "@/components/ui";
 
 // Slip images are served by the API host, not the web host
 const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
@@ -75,7 +75,7 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
     : [];
 
   return (
-    <article className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+    <Card as="article" className="overflow-hidden">
       <header className="flex items-start justify-between gap-3 border-b border-gray-100 bg-gray-50 px-4 py-3">
         <div className="min-w-0 text-xs text-gray-600">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -154,7 +154,7 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
           รายการอื่นในบิลนี้: {rest.join(" · ")}
         </p>
       )}
-    </article>
+    </Card>
   );
 }
 

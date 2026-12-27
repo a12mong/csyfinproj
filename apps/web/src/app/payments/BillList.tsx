@@ -11,7 +11,7 @@ import { RejectDialog } from "./RejectDialog";
 import { customerOf, listItems, totalOf } from "./bills";
 import { isExpected, isWithoutAmount, itemLabel, makesInvoice, useLatest } from "./helpers";
 import type { BillPayment, BillsResponse, PaymentBill } from "./types";
-import { Button, Input, Notice, Pager } from "@/components/ui";
+import { Button, Empty, Input, Notice, Pager } from "@/components/ui";
 
 type Tab = "pending" | "approved" | "rejected" | "all";
 type Kind = keyof BillsResponse["counts"];
@@ -256,7 +256,7 @@ export function BillList({
             ))}
       </div>
       {result?.data.length === 0 && !error && (
-        <div className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center text-sm text-gray-400">
+        <Empty>
           {search
             ? `ไม่พบรายการที่ตรงกับ “${search}”`
             : tab === "pending"
@@ -265,7 +265,7 @@ export function BillList({
           {day && date && (
             <Button onClick={() => show({ date: "" })} variant="link" className="mt-2 block w-full">ดูทุกวัน</Button>
           )}
-        </div>
+        </Empty>
       )}
 
       {result && <Pager unit="บิล" page={page} pageSize={PAGE_SIZE} total={result.total} onChange={(page) => show({ page })} />}

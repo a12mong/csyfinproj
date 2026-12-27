@@ -3,7 +3,7 @@ import { Pills } from "@/components/Tabs";
 import { formatDate, formatPrice } from "@/lib/format";
 import type { BillsResponse, WholesaleBill } from "@/lib/sales";
 import { cell, type Column, PAGE_SIZE, ROW, SearchInput, Table, usePagedList, useSearchText } from "./list";
-import { Badge, Button, Notice, Pager } from "@/components/ui";
+import { Badge, Button, Card, Notice, Pager } from "@/components/ui";
 
 const COLUMNS: Column[] = [
   { label: "เลขที่บิล" },
@@ -41,7 +41,7 @@ export function WholesaleList({ version, onOpen }: { version: number; onOpen: (i
     <>
       <div className="mb-4 grid grid-cols-1 gap-3 sm:max-w-3xl sm:grid-cols-3">
         {cards.map(({ label, sum, className }) => (
-          <div key={label} className="flex items-baseline justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm sm:block">
+          <Card key={label} className="flex items-baseline justify-between gap-3 px-4 py-3 sm:block">
             <p className="text-xs text-gray-500">{label}</p>
             <p className={`text-xl font-bold tabular-nums sm:mt-1 ${sum?.amount ? className : "text-gray-400"}`}>
               {sum ? formatPrice(sum.amount) : "…"}
@@ -49,7 +49,7 @@ export function WholesaleList({ version, onOpen }: { version: number; onOpen: (i
                 <span className="block text-right text-xs font-medium text-amber-700 sm:text-left">รออนุมัติ {formatPrice(sum.pending)}</span>
               )}
             </p>
-          </div>
+          </Card>
         ))}
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-3">

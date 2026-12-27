@@ -14,7 +14,7 @@ import { DEPOSIT_KINDS, type Deposit, type DepositMovement, type DepositsRespons
 import { alertError, confirm, promptReason, toastSuccess } from "@/lib/swal";
 import { DepositBike } from "./DepositForm";
 import { PAGE_SIZE, SearchInput, usePagedList, useSearchText } from "./list";
-import { Badge, Button, Notice, Pager } from "@/components/ui";
+import { Badge, Button, Card, Empty, Notice, Pager } from "@/components/ui";
 
 const VIEWS: Record<string, { label: string; query: Record<string, string> }> = {
   open: { label: "ถืออยู่", query: { state: "open" } },
@@ -84,7 +84,7 @@ export function DepositList({ version, onSell, onChanged }: { version: number; o
             ))}
       </div>
       {result?.data.length === 0 && (
-        <p className="rounded-xl border border-gray-200 bg-white px-4 py-12 text-center text-sm text-gray-400">ไม่มีรายการตามเงื่อนไข</p>
+        <Empty>ไม่มีรายการตามเงื่อนไข</Empty>
       )}
       {result && <Pager pageSize={PAGE_SIZE} page={page} total={result.total} onChange={setPage} />}
       {doing && <DepositWindow doing={doing} onClose={() => setDoing(null)} onDone={done} />}
@@ -112,7 +112,7 @@ function DepositCard({
   const { motorcycle: bike } = deposit;
 
   return (
-    <article className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+    <Card as="article" className="p-4">
       <div className="flex items-center justify-between gap-3">
         <Badge tone={isBooking ? "blue" : "amber"}>{DEPOSIT_KINDS[deposit.kind]}</Badge>
         <span className="text-xs text-gray-500">{deposit.deposit_number}</span>
@@ -152,30 +152,31 @@ function DepositCard({
       </ul>
 
       {isOpen && canTakeMoney && (
-        <div className="mt-3 flex flex-wrap gap-2">
+        // Two in a row; one left over takes a row of its own
+        <div className="mt-3 grid grid-cols-2 gap-2 [&>:last-child:nth-child(odd)]:col-span-2">
           {isBooking
             ? canSell && (
-                <Button onClick={onSell} variant="primary" className="flex-1 whitespace-nowrap">ใช้ขายรถ</Button>
+                <Button onClick={onSell} variant="primary" className="whitespace-nowrap">ใช้ขายรถ</Button>
               )
             : deposit.balance > 0 && (
-                <Button onClick={() => onDo("fee_paid")} variant="primary" className="flex-1 whitespace-nowrap">
+                <Button onClick={() => onDo("fee_paid")} variant="primary" className="whitespace-nowrap">
                   จ่ายค่าโอนเล่ม
                 </Button>
               )}
           {deposit.balance > 0 && (
-            <Button onClick={() => onDo("refund")} className="flex-1 whitespace-nowrap">
+            <Button onClick={() => onDo("refund")} className="whitespace-nowrap">
               {isBooking ? "คืนเงิน" : `คืนส่วนที่เหลือ ${formatPrice(deposit.balance)}`}
             </Button>
           )}
           {isBooking && deposit.balance > 0 && (
-            <Button onClick={() => onDo("kept")} className="flex-1 whitespace-nowrap">ริบมัดจำ</Button>
+            <Button onClick={() => onDo("kept")} className="whitespace-nowrap">ริบมัดจำ</Button>
           )}
           {hasAction("payments", "edit") && (
-            <Button onClick={() => onDo("receive")} className="flex-1 whitespace-nowrap">รับเพิ่ม</Button>
+            <Button onClick={() => onDo("receive")} className="whitespace-nowrap">รับเพิ่ม</Button>
           )}
         </div>
       )}
-    </article>
+    </Card>
   );
 }
 

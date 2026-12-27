@@ -1,5 +1,5 @@
 import type { Tone } from "@/components/ui";
-import { apiErrorFrom, API_BASE_URL } from "@/lib/api";
+import { postForm } from "@/lib/api";
 import { productCode, splitCode, type BikeCardApi } from "@/lib/bikeCards";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
@@ -128,23 +128,13 @@ export const STAGE_TONES: Record<BikeNoteStage, Tone> = {
   cancelled: "red",
 };
 
-/** The same as class names, until BikeReceivingModal uses Badge */
-export const STAGE_STYLES: Record<BikeNoteStage, string> = {
-  receiving: "bg-blue-50 text-blue-700",
-  submitted: "bg-amber-50 text-amber-700",
-  approved: "bg-green-50 text-green-700",
-  cancelled: "bg-red-50 text-red-700",
-};
-
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /** POST a file in the field "file". */
 export async function uploadFile<T>(path: string, file: Blob): Promise<T> {
   const form = new FormData();
   form.append("file", file, file instanceof File ? file.name : "photo.jpg");
-  const res = await fetch(`${API_BASE_URL}${path}`, { method: "POST", credentials: "include", body: form });
-  if (!res.ok) throw await apiErrorFrom(res);
-  return ((await res.json()) as { data: T }).data;
+  return (await postForm<{ data: T }>(path, form)).data;
 }
 
 export const DOCUMENT_TYPES = "image/jpeg,image/png,application/pdf";

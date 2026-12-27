@@ -15,7 +15,7 @@ import type {
   UpcomingDue,
 } from "./types";
 import { NavTabs } from "@/components/Tabs";
-import { Button, Notice, PageHeader } from "@/components/ui";
+import { Button, Card, Notice, PageHeader, Stat } from "@/components/ui";
 
 function TabSkeleton() {
   return (
@@ -33,27 +33,6 @@ const ContractsTab = dynamic(() => import("./tabs/ContractsTab"), { loading: Tab
 const BatchesTab = dynamic(() => import("./tabs/BatchesTab"), { loading: TabSkeleton });
 
 type TabKey = "due" | "contracts" | "batches";
-
-interface KpiTileProps {
-  label: string;
-  value: string;
-  sub?: string | string[];
-  cls: string;
-}
-
-function KpiTile({ label, value, sub, cls }: KpiTileProps) {
-  return (
-    <div className={`rounded-xl border p-3 shadow-sm ${cls}`}>
-      <p className="text-[11px] font-semibold tracking-wide opacity-70">{label}</p>
-      <p className="text-lg font-bold mt-0.5 truncate">{value}</p>
-      {[sub ?? []].flat().map((line) => (
-        <p key={line} className="text-[11px] leading-snug opacity-60 mt-0.5">
-          {line}
-        </p>
-      ))}
-    </div>
-  );
-}
 
 export default function FinanceDashboard() {
   const { hasAction } = useAuth();
@@ -171,28 +150,32 @@ export default function FinanceDashboard() {
 
         {/* KPI strip — one compact row */}
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 shrink-0">
-          <KpiTile
+          <Stat
+            dense
             label="ครบกำหนดวันนี้"
             value={upcomingDue ? formatPrice(upcomingDue.summary.today_amount) : "—"}
-            sub={upcomingDue ? `${upcomingDue.summary.today_count} งวด` : undefined}
-            cls="bg-gradient-to-br from-amber-50 to-yellow-50 border-amber-100 text-amber-900"
+            note={upcomingDue ? `${upcomingDue.summary.today_count} งวด` : undefined}
+            tone="amber"
           />
-          <KpiTile
+          <Stat
+            dense
             label="เกินกำหนด"
             value={upcomingDue ? formatPrice(upcomingDue.summary.overdue_amount) : "—"}
-            sub={upcomingDue ? `${upcomingDue.summary.overdue_count} งวดเกินกำหนด` : undefined}
-            cls="bg-gradient-to-br from-red-50 to-pink-50 border-red-100 text-red-900"
+            note={upcomingDue ? `${upcomingDue.summary.overdue_count} งวดเกินกำหนด` : undefined}
+            tone="red"
           />
-          <KpiTile
+          <Stat
+            dense
             label={`ใกล้ครบกำหนด (${upcomingDue?.days ?? dueDays} วัน)`}
             value={upcomingDue ? formatPrice(upcomingDue.summary.upcoming_amount) : "—"}
-            sub={upcomingDue ? `${upcomingDue.summary.upcoming_count} งวด` : undefined}
-            cls="bg-gradient-to-br from-sky-50 to-cyan-50 border-sky-100 text-sky-900"
+            note={upcomingDue ? `${upcomingDue.summary.upcoming_count} งวด` : undefined}
+            tone="blue"
           />
-          <KpiTile
+          <Stat
+            dense
             label="หนี้คงค้างรวม"
             value={overview ? formatPrice(overview.total_outstanding) : "—"}
-            sub={
+            note={
               overview
                 ? [
                     `จากสัญญา ${overview.contracts_count} ฉบับ`,
@@ -205,12 +188,13 @@ export default function FinanceDashboard() {
                   ]
                 : undefined
             }
-            cls="bg-gradient-to-br from-blue-50 to-indigo-50 border-blue-100 text-blue-900"
+            tone="gray"
           />
-          <KpiTile
+          <Stat
+            dense
             label="เก็บเงินวันนี้ (อนุมัติแล้ว)"
             value={dailySummary ? formatPrice(dailySummary.total_collected) : "—"}
-            sub={
+            note={
               dailySummary
                 ? [
                     `รวมค่าปรับ ${formatPrice(dailySummary.late_fees_collected)}`,
@@ -219,12 +203,13 @@ export default function FinanceDashboard() {
                   ]
                 : undefined
             }
-            cls="bg-gradient-to-br from-green-50 to-emerald-50 border-green-100 text-green-950"
+            tone="green"
           />
-          <KpiTile
+          <Stat
+            dense
             label="เก็บเงินเดือนนี้ (อนุมัติแล้ว)"
             value={monthlySummary ? formatPrice(monthlySummary.collected_month) : "—"}
-            sub={
+            note={
               monthlySummary
                 ? [
                     `รวมค่าปรับ ${formatPrice(monthlySummary.late_fees_collected_month)}`,
@@ -233,12 +218,12 @@ export default function FinanceDashboard() {
                   ]
                 : undefined
             }
-            cls="bg-gradient-to-br from-purple-50 to-fuchsia-50 border-purple-100 text-purple-950"
+            tone="green"
           />
         </div>
 
         {/* Tabbed content — fills the rest of the screen, scrolls internally */}
-        <div className="flex-1 min-h-0 flex flex-col bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <Card className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <NavTabs tabs={tabs} value={activeTab} onChange={setActiveTab} className="shrink-0 px-2 pt-1" />
 
           <div className="flex-1 min-h-0">
@@ -263,7 +248,7 @@ export default function FinanceDashboard() {
               <BatchesTab batches={batches} loading={batchesLoading} onRefresh={fetchBatches} />
             )}
           </div>
-        </div>
+        </Card>
       </div>
     </DashboardLayout>
   );

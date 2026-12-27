@@ -8,7 +8,7 @@ import PermissionGuard from "@/components/PermissionGuard";
 import Select from "@/components/Select";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { Button, EmptyRow, filterClass, Input, PageHeader } from "@/components/ui";
+import { Button, Card, EmptyRow, filterClass, Input, PageHeader } from "@/components/ui";
 
 interface AuditLog {
   id: string;
@@ -120,7 +120,7 @@ export default function AuditLogsPage() {
           />
 
           {/* Filters */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4 flex flex-wrap items-end gap-3">
+          <Card className="p-4 mb-4 flex flex-wrap items-end gap-3">
             <div>
               <label className="block text-xs text-gray-500 mb-1">ประเภทข้อมูล</label>
               <Select
@@ -177,10 +177,10 @@ export default function AuditLogsPage() {
               />
             </div>
             <span className="text-xs text-gray-400 ml-auto">{total.toLocaleString()} รายการ</span>
-          </div>
+          </Card>
 
           {/* Table */}
-          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+          <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -281,7 +281,7 @@ export default function AuditLogsPage() {
               </span>
               <Button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages}>ถัดไป</Button>
             </div>
-          </div>
+          </Card>
         </div>
       </DashboardLayout>
     </PermissionGuard>

@@ -56,8 +56,6 @@ describe("Requests of the web app", () => {
         // Asks the web server itself which environment this is
         join("components", "DashboardLayout.tsx"),
         join("lib", "api.ts"),
-        // Goes to postForm together with the receiving screens
-        join("lib", "bikeReceiving.ts"),
       ].sort()
     );
   });

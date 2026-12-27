@@ -14,7 +14,7 @@ import type { Installment } from "@csyfinproj/shared";
 import CancelSale from "./CancelSale";
 import SaleMoneyCard from "./SaleMoneyCard";
 import type { SaleDetail } from "./types";
-import { Badge, Button, buttonClass, HeadRow, Notice, PageHeader, TableCard, Th } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, Facts, HeadRow, Notice, PageHeader, Stat, TableCard, Th } from "@/components/ui";
 
 // ─── installment status badge ─────────────────────────────────────────────────
 
@@ -75,11 +75,11 @@ export default function SaleDetailPage() {
       <DashboardLayout>
         <div className="px-8 py-6">
           <div className="h-8 w-48 bg-gray-100 rounded animate-pulse mb-4" />
-          <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
+          <Card className="p-6 space-y-4">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="h-6 bg-gray-100 rounded animate-pulse" />
             ))}
-          </div>
+          </Card>
         </div>
       </DashboardLayout>
     );
@@ -234,54 +234,33 @@ export default function SaleDetailPage() {
 
         {/* Summary cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            <p className="text-xs text-gray-500 mb-1">ราคารวม</p>
-            <p className="text-lg font-bold text-gray-900">
-              {formatPrice(sale.totalPrice)}
-            </p>
-            {discount > 0 && (
-              <p className="text-xs text-green-700 mt-0.5">
-                ส่วนลด -{formatPrice(discount)}
-              </p>
-            )}
-          </div>
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            <p className="text-xs text-gray-500 mb-1">{isWholePrice ? "ราคาสุทธิ" : "เงินดาวน์"}</p>
-            <p className="text-lg font-bold text-gray-900">
-              {formatPrice(isWholePrice ? toNum(sale.totalPrice) - discount : sale.downPayment)}
-            </p>
-          </div>
-          {!isWholePrice && (
-            <>
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-                <p className="text-xs text-gray-500 mb-1">{financedLabel}</p>
-                <p className="text-lg font-bold text-gray-900">
-                  {formatPrice(sale.financeAmount)}
-                </p>
-              </div>
-              {isInstallment && !isCancelled && (
-                <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-                  <p className="text-xs text-gray-500 mb-1">คงเหลือ</p>
-                  <p
-                    className={`text-lg font-bold ${
-                      remaining > 0 ? "text-gray-900" : "text-green-600"
-                    }`}
-                  >
-                    {formatPrice(Math.max(0, remaining))}
-                  </p>
-                  {totalWaiting > 0 && (
-                    <p className="text-xs text-amber-600 mt-0.5">รออนุมัติ {formatPrice(totalWaiting)}</p>
-                  )}
-                </div>
-              )}
-            </>
+          <Stat
+            dense
+            label="ราคารวม"
+            value={formatPrice(sale.totalPrice)}
+            note={discount > 0 && <span className="text-green-700">ส่วนลด -{formatPrice(discount)}</span>}
+          />
+          <Stat
+            dense
+            label={isWholePrice ? "ราคาสุทธิ" : "เงินดาวน์"}
+            value={formatPrice(isWholePrice ? toNum(sale.totalPrice) - discount : sale.downPayment)}
+          />
+          {!isWholePrice && <Stat dense label={financedLabel} value={formatPrice(sale.financeAmount)} />}
+          {!isWholePrice && isInstallment && !isCancelled && (
+            <Stat
+              dense
+              label="คงเหลือ"
+              value={formatPrice(Math.max(0, remaining))}
+              tone={remaining > 0 ? "gray" : "green"}
+              note={totalWaiting > 0 && <span className="text-amber-600">รออนุมัติ {formatPrice(totalWaiting)}</span>}
+            />
           )}
         </div>
 
         {/* Info sections */}
         <div className="grid sm:grid-cols-2 gap-4 mb-6">
           {/* Customer */}
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
+          <Card className="p-4">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
               ลูกค้า
             </p>
@@ -298,110 +277,104 @@ export default function SaleDetailPage() {
             >
               ดูโปรไฟล์ →
             </Link>
-          </div>
+          </Card>
 
           {/* Motorcycle */}
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
+          <Card className="p-4">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
               รถจักรยานยนต์
             </p>
             <BikeList bike={sale.motorcycle} year={sale.motorcycle.year} />
-          </div>
+          </Card>
         </div>
 
         <SaleMoneyCard sale={sale} onChanged={fetchSale} />
 
         {/* Sale details */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100 mb-6">
-          {[
-            {
-              label: "ประเภทการขาย",
-              value: (
-                <span>
-                  {TH.paymentMethod[sale.paymentMethod] ?? sale.paymentMethod}
-                </span>
-              ),
-            },
-            ...(isFinanceCompany && sale.financeCompanyName
-              ? [{ label: "สถาบันการเงิน", value: sale.financeCompanyName }]
-              : []),
-            ...(isFinanceCompany && sale.financeReferenceNumber
-              ? [{ label: "เลขอ้างอิงไฟแนนซ์", value: sale.financeReferenceNumber }]
-              : []),
-            ...(!isWholePrice
-              ? [{ label: financedLabel, value: formatPrice(sale.financeAmount) }]
-              : []),
-            ...(isFinanceCompany
-              ? [
-                  {
-                    label: "ค่าคอมมิชชัน",
-                    value: sale.commissionAwaited
-                      ? "รอทราบยอด"
-                      : toNum(sale.commissionAmount) > 0
-                        ? formatPrice(sale.commissionAmount)
-                        : "ไม่มีหรือไม่ได้ระบุ",
-                  },
-                ]
-              : []),
-            ...(sale.invoiceCustomer
-              ? [{ label: "ผู้รับใบกำกับ", value: sale.invoiceCustomer.name }]
-              : []),
-            ...(isInstallment
-              ? [
-                  // Terms are agreed on the contract, not on the sale
-                  ...(linkedContract
-                    ? [
-                        { label: "จำนวนงวด", value: `${linkedContract.numInstallments} งวด` },
-                        {
-                          label: "อัตราดอกเบี้ย",
-                          value: interestRateLabel(linkedContract.interestMethod, linkedContract.interestRate),
-                        },
-                      ]
-                    : []),
-                  ...(sale.installments.length > 0
-                    ? [
-                        {
-                          label: "ความคืบหน้า",
-                          value: (
-                            <span>
-                              ชำระแล้ว {paidCount} / {installments.length} งวด
-                              {waitingCount > 0 && (
-                                <span className="ml-2 text-amber-600">(รออนุมัติ {waitingCount} งวด)</span>
-                              )}
-                              {overdueCount > 0 && (
-                                <span className="ml-2 text-red-600">
-                                  (เกินกำหนด {overdueCount} งวด)
-                                </span>
-                              )}
-                            </span>
-                          ),
-                        },
-                      ]
-                    : []),
-                ]
-              : []),
-            ...(sale.addons.length > 0
-              ? [
-                  {
-                    label: "บริการเสริม",
-                    value: sale.addons.map((a) => a.name).join(", "),
-                  },
-                ]
-              : []),
-            ...(sale.soldBy ? [{ label: "ผู้ขาย", value: sale.soldBy.name }] : []),
-            ...(sale.notes
-              ? [{ label: "หมายเหตุ", value: <span className="whitespace-pre-line">{sale.notes}</span> }]
-              : []),
-          ].map(({ label, value }) => (
-            <div
-              key={label}
-              className="flex items-center justify-between gap-6 px-6 py-4"
-            >
-              <span className="text-sm text-gray-500 shrink-0">{label}</span>
-              <span className="text-sm text-gray-900 text-right">{value}</span>
-            </div>
-          ))}
-        </div>
+        <Card className="mb-6">
+          <Facts
+            rows={[
+              {
+                label: "ประเภทการขาย",
+                value: (
+                  <span>
+                    {TH.paymentMethod[sale.paymentMethod] ?? sale.paymentMethod}
+                  </span>
+                ),
+              },
+              ...(isFinanceCompany && sale.financeCompanyName
+                ? [{ label: "สถาบันการเงิน", value: sale.financeCompanyName }]
+                : []),
+              ...(isFinanceCompany && sale.financeReferenceNumber
+                ? [{ label: "เลขอ้างอิงไฟแนนซ์", value: sale.financeReferenceNumber }]
+                : []),
+              ...(!isWholePrice
+                ? [{ label: financedLabel, value: formatPrice(sale.financeAmount) }]
+                : []),
+              ...(isFinanceCompany
+                ? [
+                    {
+                      label: "ค่าคอมมิชชัน",
+                      value: sale.commissionAwaited
+                        ? "รอทราบยอด"
+                        : toNum(sale.commissionAmount) > 0
+                          ? formatPrice(sale.commissionAmount)
+                          : "ไม่มีหรือไม่ได้ระบุ",
+                    },
+                  ]
+                : []),
+              ...(sale.invoiceCustomer
+                ? [{ label: "ผู้รับใบกำกับ", value: sale.invoiceCustomer.name }]
+                : []),
+              ...(isInstallment
+                ? [
+                    // Terms are agreed on the contract, not on the sale
+                    ...(linkedContract
+                      ? [
+                          { label: "จำนวนงวด", value: `${linkedContract.numInstallments} งวด` },
+                          {
+                            label: "อัตราดอกเบี้ย",
+                            value: interestRateLabel(linkedContract.interestMethod, linkedContract.interestRate),
+                          },
+                        ]
+                      : []),
+                    ...(sale.installments.length > 0
+                      ? [
+                          {
+                            label: "ความคืบหน้า",
+                            value: (
+                              <span>
+                                ชำระแล้ว {paidCount} / {installments.length} งวด
+                                {waitingCount > 0 && (
+                                  <span className="ml-2 text-amber-600">(รออนุมัติ {waitingCount} งวด)</span>
+                                )}
+                                {overdueCount > 0 && (
+                                  <span className="ml-2 text-red-600">
+                                    (เกินกำหนด {overdueCount} งวด)
+                                  </span>
+                                )}
+                              </span>
+                            ),
+                          },
+                        ]
+                      : []),
+                  ]
+                : []),
+              ...(sale.addons.length > 0
+                ? [
+                    {
+                      label: "บริการเสริม",
+                      value: sale.addons.map((a) => a.name).join(", "),
+                    },
+                  ]
+                : []),
+              ...(sale.soldBy ? [{ label: "ผู้ขาย", value: sale.soldBy.name }] : []),
+              ...(sale.notes
+                ? [{ label: "หมายเหตุ", value: <span className="whitespace-pre-line">{sale.notes}</span> }]
+                : []),
+            ]}
+          />
+        </Card>
 
         {/* Installment schedule — only for installment payment method */}
         {isInstallment && sale.installments.length > 0 && (
@@ -584,7 +557,7 @@ export default function SaleDetailPage() {
             <h2 className="text-base font-semibold text-gray-900 mb-3">
               พิมพ์ใบกำกับภาษี
             </h2>
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100 overflow-hidden">
+            <Card className="divide-y divide-gray-100 overflow-hidden">
               {sale.taxInvoices.map((inv: any) => (
                 <div key={inv.id} className="flex items-center justify-between px-5 py-4 hover:bg-gray-50 transition-colors">
                   <div>
@@ -605,7 +578,7 @@ export default function SaleDetailPage() {
                   </Button>
                 </div>
               ))}
-            </div>
+            </Card>
           </div>
         )}
 

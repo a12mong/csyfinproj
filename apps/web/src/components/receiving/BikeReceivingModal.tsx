@@ -5,7 +5,8 @@ import Link from "next/link";
 import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import Select from "@/components/Select";
-import { Button } from "@/components/ui";
+import { Segments } from "@/components/Tabs";
+import { Badge, Button, buttonClass, Field, IconButton, Input, inputLook, Notice, Stat } from "@/components/ui";
 import { useAuth } from "@/contexts/AuthContext";
 import { ApiError, apiFetch, API_BASE_URL } from "@/lib/api";
 import { codeFits, parseBikeCode } from "@/lib/bike-code";
@@ -24,7 +25,7 @@ import {
   ScanOutcome,
   ScanQuestion,
   STAGE_LABELS,
-  STAGE_STYLES,
+  STAGE_TONES,
   uploadFile,
 } from "@/lib/bikeReceiving";
 import { formatDate, formatDateTime, formatPrice, todayLocalISO, toNum } from "@/lib/format";
@@ -39,26 +40,8 @@ import ReceivedBike, { type Mark } from "./ReceivedBike";
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
 
-const INPUT =
-  "w-full rounded-lg border px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
-const PLAIN = "border-gray-300 bg-white";
-const MARKED = "border-amber-400 bg-amber-50";
-const PRIMARY =
-  "rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50";
-const APPROVE =
-  "rounded-lg bg-green-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-green-700 disabled:opacity-50";
-const SECONDARY =
-  "rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50";
-
-function Label({ text, hint, children }: { text: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-gray-600">{text}</span>
-      {children}
-      {hint && <span className="mt-1 block text-xs text-gray-500">{hint}</span>}
-    </label>
-  );
-}
+/** A box for a code: capitals, but not its hint */
+const CODE = "font-mono uppercase placeholder:font-sans placeholder:normal-case";
 
 const STEPS = ["ใบส่งของ", "สแกนรับรถ", "อนุมัติเข้าสต็อก"];
 
@@ -92,15 +75,6 @@ function Steps({ current, onChoose }: { current: number; onChoose?: (step: numbe
         );
       })}
     </ol>
-  );
-}
-
-function Tile({ label, value, tone = "" }: { label: string; value: ReactNode; tone?: string }) {
-  return (
-    <div className={`rounded-xl border px-3 py-2 ${tone || "border-gray-200 text-gray-900"}`}>
-      <p className="text-xs opacity-80">{label}</p>
-      <p className="text-xl font-bold tabular-nums">{value}</p>
-    </div>
   );
 }
 
@@ -372,32 +346,32 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
     note && editable ? (
       <div className="flex flex-wrap items-center justify-between gap-2">
         {comparison ? (
-          <button type="button" onClick={() => setComparing(false)} className={SECONDARY}>
+          <Button onClick={() => setComparing(false)} size="lg">
             กลับไปสแกน
-          </button>
+          </Button>
         ) : step === 1 ? (
-          <button type="button" onClick={() => setStep(0)} className={SECONDARY}>
+          <Button onClick={() => setStep(0)} size="lg">
             ← แก้ใบส่งของ
-          </button>
+          </Button>
         ) : (
-          <button type="button" onClick={cancel} disabled={busy} className="text-sm font-medium text-red-600 hover:text-red-700">
+          <Button onClick={cancel} disabled={busy} variant="dangerLink" size="md">
             ยกเลิกใบรับ
-          </button>
+          </Button>
         )}
         {comparison ? (
-          <button type="button" onClick={submit} disabled={busy || received === 0} className={PRIMARY}>
+          <Button onClick={submit} disabled={busy || received === 0} variant="primary" size="lg">
             {comparison.missing > 0 ? `ขาด ${comparison.missing} คัน ส่งเฉพาะ ${received} คัน` : `ส่งให้ผู้จัดการ ${received} คัน`}
-          </button>
+          </Button>
         ) : step === 0 ? (
-          <button type="button" onClick={() => setStep(1)} className={PRIMARY}>
+          <Button onClick={() => setStep(1)} variant="primary" size="lg">
             {received > 0
               ? `สแกนต่อ (รับแล้ว ${received} คัน)`
               : `ไปสแกนรถ${note.bikes.length > 0 ? ` (${note.bikes.length} คัน)` : ""}`}
-          </button>
+          </Button>
         ) : (
-          <button type="button" onClick={submit} disabled={busy || received === 0} className={PRIMARY}>
+          <Button onClick={submit} disabled={busy || received === 0} variant="primary" size="lg">
             สแกนเสร็จแล้ว ส่งให้ผู้จัดการ
-          </button>
+          </Button>
         )}
       </div>
     ) : undefined;
@@ -405,9 +379,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
   return (
     <FormModal open onClose={onClose} title={title} maxWidth="max-w-5xl" fullOnPhone footer={footer}>
       {loadError ? (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {loadError}
-        </p>
+        <Notice tone="error">{loadError}</Notice>
       ) : noteId && !note ? (
         <div className="space-y-3">
           {[0, 1, 2, 3].map((i) => (
@@ -428,9 +400,9 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
             }
           />
           {note?.return_reason && stage === "receiving" && (
-            <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <Notice tone="warning" className="mb-4">
               ผู้จัดการส่งกลับ: {note.return_reason}
-            </p>
+            </Notice>
           )}
           {!note ? (
             <OpenNote
@@ -607,19 +579,18 @@ function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void;
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Label text="ผู้จำหน่าย">
-          <input
+        <Field label="ผู้จำหน่าย">
+          <Input
             type="text"
             value={supplier}
             list="bike-suppliers"
             onChange={(e) => setTyped(e.target.value)}
-            className={`${INPUT} ${PLAIN}`}
           />
           <SupplierNames names={names} />
-        </Label>
-        <Label text="วันที่รับรถ">
-          <DateInput required value={date} onChange={setDate} className={`${INPUT} ${PLAIN}`} />
-        </Label>
+        </Field>
+        <Field label="วันที่รับรถ">
+          <DateInput required value={date} onChange={setDate} />
+        </Field>
       </div>
       <PhotoButton
         label="ถ่ายรูปใบส่งของที่มากับรถ"
@@ -627,14 +598,9 @@ function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void;
         reading={working === "photo"}
         onFile={openNote}
       />
-      <button
-        type="button"
-        disabled={working !== null}
-        onClick={() => openNote()}
-        className="w-full py-2 text-center text-sm font-medium text-gray-600 hover:text-gray-900 disabled:opacity-50"
-      >
+      <Button size="lg" disabled={working !== null} onClick={() => openNote()} className="w-full">
         {working === "blank" ? "กำลังเปิดใบรับ…" : "ไม่มีรูปใบส่งของ เริ่มสแกนเลย"}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -662,7 +628,7 @@ function Cell({
   const [value, setValue] = useState(stored);
   useEffect(() => setValue(stored), [stored]);
   return (
-    <input
+    <Input
       type="text"
       aria-label={`${label} คัน ${bike.chassis_number.slice(-6)}`}
       placeholder={label}
@@ -674,7 +640,8 @@ function Cell({
         if (!(await save(bike, isCode ? splitCode(value) : { [field]: value.trim() || null }))) setValue(stored);
       }}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className={`${INPUT} ${unsure ? MARKED : PLAIN} disabled:bg-gray-50 ${className}`}
+      marked={unsure}
+      className={className}
     />
   );
 }
@@ -765,11 +732,11 @@ function Paper({
         )}
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Label
-          text="เลขที่ใบส่งของ"
+        <Field
+          label="เลขที่ใบส่งของ"
           hint={docNumberRead ? <span className="text-amber-700">อ่านจากรูป เทียบกับกระดาษอีกครั้ง</span> : undefined}
         >
-          <input
+          <Input
             type="text"
             value={docNumber}
             disabled={!editable}
@@ -783,11 +750,11 @@ function Paper({
                 setDocNumber(note.supplier_doc_number ?? "");
               }
             }}
-            className={`${INPUT} ${docNumberRead ? MARKED : PLAIN}`}
+            marked={docNumberRead}
           />
-        </Label>
-        <Label text="จำนวนคันบนใบส่งของ" hint={note.expected_count ? undefined : "ใส่เพื่อเช็คว่าครบ"}>
-          <input
+        </Field>
+        <Field label="จำนวนคันบนใบส่งของ" hint={note.expected_count ? undefined : "ใส่เพื่อเช็คว่าครบ"}>
+          <Input
             type="number"
             inputMode="numeric"
             min={1}
@@ -797,12 +764,11 @@ function Paper({
             onBlur={() => {
               if (wanted !== (note.expected_count ?? 0)) void saveHeader({ expected_count: wanted > 0 ? wanted : null });
             }}
-            className={`${INPUT} ${PLAIN}`}
           />
-        </Label>
+        </Field>
         <div className="col-span-2">
-          <Label text="ผู้จำหน่าย" hint={`รับวันที่ ${formatDate(note.received_date)} โดย ${note.received_by?.name ?? "—"}`}>
-            <input
+          <Field label="ผู้จำหน่าย" hint={`รับวันที่ ${formatDate(note.received_date)} โดย ${note.received_by?.name ?? "—"}`}>
+            <Input
               type="text"
               value={supplier}
               list="bike-suppliers"
@@ -813,18 +779,13 @@ function Paper({
                 if (name === note.supplier_name) return;
                 if (!name || !(await saveHeader({ supplier_name: name }))) setSupplier(note.supplier_name);
               }}
-              className={`${INPUT} ${PLAIN}`}
             />
             <SupplierNames names={names} />
-          </Label>
+          </Field>
           {editable && printed && printed !== note.supplier_name && (
-            <button
-              type="button"
-              onClick={() => saveHeader({ supplier_name: printed })}
-              className="mt-1 text-left text-xs font-medium text-amber-700 hover:underline"
-            >
+            <Button variant="link" size="sm" onClick={() => saveHeader({ supplier_name: printed })} className="mt-1 text-left">
               บนใบเป็น {printed} แตะเพื่อใช้ชื่อนี้
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -901,17 +862,17 @@ function Paper({
           ))}
         {editable && (showAll || listed.length === 0 || (note.expected_count ?? 0) > listed.length) && (
           <form onSubmit={addByHand} className="mt-3 flex gap-2">
-            <input
+            <Input
               type="text"
               aria-label="เลขตัวถังที่จะเพิ่ม"
               placeholder="พิมพ์เลขตัวถังของคันที่ขาด"
               value={newFrame}
               onChange={(e) => setNewFrame(e.target.value)}
-              className={`${INPUT} ${PLAIN} font-mono uppercase placeholder:font-sans placeholder:normal-case sm:max-w-xs`}
+              className={`${CODE} sm:max-w-xs`}
             />
-            <button type="submit" disabled={busy || !newFrame.trim()} className={`${SECONDARY} whitespace-nowrap`}>
+            <Button type="submit" disabled={busy || !newFrame.trim()} size="lg" className="shrink-0">
               เพิ่มรถ
-            </button>
+            </Button>
           </form>
         )}
       </section>
@@ -934,12 +895,11 @@ function PaperCount({ listed, expected, questions, fromPhoto }: { listed: number
       : expected > listed
         ? [`${read} ${listed} จาก ${expected} คัน ขาดอีก ${expected - listed} คัน`, "เพิ่มคันที่ขาดได้ด้านล่าง หรือไปสแกนเลย ระบบเพิ่มคันที่สแกนให้เอง"]
         : [`ในรายการมี ${listed} คัน แต่บนใบมี ${expected} คัน`, "ดูว่ามีคันที่เกินมาไหม หรือแก้จำนวนคันบนใบด้านล่าง"];
-  const tone = full ? "border-green-200 bg-green-50 text-green-900" : "border-amber-200 bg-amber-50 text-amber-900";
   return (
-    <div role="status" className={`rounded-xl border px-4 py-3 ${expected === null ? "border-gray-200 bg-gray-50 text-gray-900" : tone}`}>
+    <Notice role="status" tone={expected === null ? "plain" : full ? "success" : "warning"}>
       <p className="font-semibold">{title}</p>
       {hint && <p className="mt-0.5 text-sm opacity-90">{hint}</p>}
-    </div>
+    </Notice>
   );
 }
 
@@ -1004,14 +964,15 @@ function PaperRow({
           <Cell {...cell} field="engine_number" label="เลขเครื่อง" className="font-mono uppercase" />
         </div>
         {editable && !bike.received_at && (
-          <button
-            type="button"
+          <Button
+            variant="dangerLink"
+            size="sm"
             onClick={onRemove}
             aria-label={`ลบคัน ${bike.chassis_number}`}
-            className="col-span-2 justify-self-end text-xs text-red-500 hover:text-red-700 lg:col-span-1"
+            className="col-span-2 justify-self-end lg:col-span-1"
           >
             ลบ
-          </button>
+          </Button>
         )}
       </div>
     </li>
@@ -1020,11 +981,7 @@ function PaperRow({
 
 // ─── Step 2: scan the bikes ───────────────────────────────────────────────────
 
-const FEEDBACK_STYLES: Record<Feedback["tone"], string> = {
-  ok: "border-green-300 bg-green-50 text-green-900",
-  warn: "border-amber-300 bg-amber-50 text-amber-900",
-  error: "border-red-300 bg-red-50 text-red-900",
-};
+const FEEDBACK_TONES = { ok: "success", warn: "warning", error: "error" } as const;
 
 /** The label's other barcode passes the camera right after the first one */
 const SAME_LABEL_MS = 4000;
@@ -1240,7 +1197,7 @@ function Scanning({
           <>
             <BikeScanner bikes={note.bikes} onCode={(text, picture) => send(text, "camera", undefined, picture)} onOther={tellOther} />
             <form onSubmit={submitTyped} className="flex gap-2">
-              <input
+              <Input
                 ref={field}
                 type="text"
                 value={typed}
@@ -1249,17 +1206,16 @@ function Scanning({
                 placeholder="ยิงบาร์โค้ด หรือพิมพ์เลขท้ายตัวถัง/เครื่อง"
                 autoComplete="off"
                 autoCapitalize="characters"
-                className={`${INPUT} ${PLAIN}`}
               />
-              <button type="submit" disabled={!typed.trim()} className={SECONDARY}>
+              <Button type="submit" disabled={!typed.trim()} size="lg">
                 ตกลง
-              </button>
+              </Button>
             </form>
           </>
         )}
 
         {feedback && (
-          <div role="status" className={`rounded-xl border px-4 py-3 ${FEEDBACK_STYLES[feedback.tone]}`}>
+          <Notice tone={FEEDBACK_TONES[feedback.tone]} role="status">
             <p className="text-base font-semibold">
               {feedback.tone === "ok" && "✓ "}
               {feedback.title}
@@ -1280,15 +1236,15 @@ function Scanning({
                 </Button>
               </div>
             )}
-          </div>
+          </Notice>
         )}
         {photos.unsent.some((p) => p.failed) && (
-          <p role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+          <Notice tone="warning" role="alert" className="flex items-center justify-between gap-3">
             <span>รูปป้าย {photos.unsent.filter((p) => p.failed).length} รูปยังส่งไม่ได้ สแกนต่อได้เลย</span>
-            <button type="button" onClick={photos.retry} className="shrink-0 rounded-lg border border-amber-400 bg-white px-3 py-1.5 font-medium text-amber-900">
+            <Button onClick={photos.retry} className="shrink-0">
               ส่งอีกครั้ง
-            </button>
-          </p>
+            </Button>
+          </Notice>
         )}
         {asking && (
           <WhichBike
@@ -1303,24 +1259,16 @@ function Scanning({
       </div>
 
       <div>
-        <div className="mb-2 flex rounded-lg bg-gray-100 p-1">
-          {(
-            [
-              ["open", listed ? `ยังไม่สแกน ${waiting.length}` : "ยังไม่สแกน"],
-              ["done", `สแกนแล้ว ${done.length}`],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setFilter(value)}
-              className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold transition-colors ${
-                filter === value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="mb-2">
+          <Segments
+            label="รถที่แสดง"
+            options={[
+              { value: "open", label: listed ? `ยังไม่สแกน ${waiting.length}` : "ยังไม่สแกน" },
+              { value: "done", label: `สแกนแล้ว ${done.length}` },
+            ]}
+            value={filter}
+            onChange={setFilter}
+          />
         </div>
         {rows.length === 0 ? (
           <p className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
@@ -1414,7 +1362,7 @@ function WhichBike({
   };
 
   return (
-    <div role="alert" className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+    <Notice tone="warning" role="alert" className="space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-base font-semibold text-amber-900">
@@ -1424,23 +1372,23 @@ function WhichBike({
             ป้ายรถ: {engine ? "เลขเครื่อง" : "เลขตัวถัง"} <span className="font-mono font-semibold">{number}</span>
           </p>
         </div>
-        <button type="button" onClick={onClose} aria-label="ปิดคำถาม" className="-mr-1 shrink-0 px-1 text-gray-500 hover:text-gray-700">
+        <IconButton label="ปิดคำถาม" onClick={onClose} className="-mr-1">
           ✕
-        </button>
+        </IconButton>
       </div>
       {likely.length > 0 && <ul className="space-y-2">{likely.map(choice)}</ul>}
       {rest.length > 0 &&
         (others ? (
           <ul className="max-h-60 space-y-2 overflow-y-auto">{rest.map(choice)}</ul>
         ) : (
-          <button type="button" onClick={() => setOthers(true)} className="text-sm font-medium text-primary-600 hover:text-primary-700">
+          <Button onClick={() => setOthers(true)} variant="link" size="md">
             เลือกจากคันอื่นในใบ {rest.length} คัน
-          </button>
+          </Button>
         ))}
       {whole ? (
-        <button type="button" onClick={() => onNew(number)} className={`${SECONDARY} w-full`}>
+        <Button onClick={() => onNew(number)} size="lg" className="w-full">
           เป็นอีกคัน รับเพิ่ม
-        </button>
+        </Button>
       ) : (
         <form
           onSubmit={(e) => {
@@ -1448,25 +1396,25 @@ function WhichBike({
             if (chassis.trim()) onNew(chassis.trim());
           }}
         >
-          <Label text={`ไม่มีในใบ ${question.chassis_number ? "ดูว่าเลขตัวถังตรงกับบนป้าย" : "พิมพ์เลขตัวถังจากป้าย"} แล้วเพิ่มรถ`}>
+          <Field label={`ไม่มีในใบ ${question.chassis_number ? "ดูว่าเลขตัวถังตรงกับบนป้าย" : "พิมพ์เลขตัวถังจากป้าย"} แล้วเพิ่มรถ`}>
             <span className="flex gap-2">
-              <input
+              <Input
                 type="text"
                 value={chassis}
                 placeholder="เลขตัวถัง 17 หลัก"
                 autoCapitalize="characters"
                 autoComplete="off"
                 onChange={(e) => setChassis(e.target.value)}
-                className={`${INPUT} ${PLAIN} font-mono uppercase placeholder:font-sans placeholder:normal-case`}
+                className={CODE}
               />
-              <button type="submit" disabled={!chassis.trim()} className={`${SECONDARY} whitespace-nowrap`}>
+              <Button type="submit" disabled={!chassis.trim()} size="lg" className="shrink-0">
                 เพิ่มรถ
-              </button>
+              </Button>
             </span>
-          </Label>
+          </Field>
         </form>
       )}
-    </div>
+    </Notice>
   );
 }
 
@@ -1546,16 +1494,17 @@ function AllFramesRight({
   const clear = bikes.filter((b) => !b.doubtful.includes("chassis_number"));
   if (clear.length < 2) return null;
   return (
-    <button
-      type="button"
+    <Button
+     
       disabled={busy}
       onClick={() =>
         change("PATCH", `/${note.id}/bikes`, { bikes: clear.map((b) => ({ id: b.id, chassis_number: b.chassis_number })) })
       }
-      className="text-sm font-medium text-primary-600 hover:text-primary-700 disabled:opacity-50"
+      variant="link"
+      size="md"
     >
       ตรงกันทั้ง {clear.length} คัน{clear.length < bikes.length && "ที่อ่านชัด"}
-    </button>
+    </Button>
   );
 }
 
@@ -1605,13 +1554,9 @@ function ScanRow({
             {bike.condition_note && <span className="block text-xs text-red-600">ตำหนิ: {bike.condition_note}</span>}
             {/* Under the numbers: beside them they would cover them on a phone */}
             <span className="flex flex-wrap gap-1">
-              {differs && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">ไม่ตรงกับรูป</span>}
-              {bike.scan_method === "manual" && (
-                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">รับด้วยมือ</span>
-              )}
-              {bike.received_at && bike.doubtful.includes("chassis_number") && (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">เทียบเลขตัวถัง</span>
-              )}
+              {differs && <Badge>ไม่ตรงกับรูป</Badge>}
+              {bike.scan_method === "manual" && <Badge>รับด้วยมือ</Badge>}
+              {bike.received_at && bike.doubtful.includes("chassis_number") && <Badge tone="amber">เทียบเลขตัวถัง</Badge>}
             </span>
           </span>
         </button>
@@ -1620,34 +1565,34 @@ function ScanRow({
       {open && editable && (
         <div className="space-y-2 bg-gray-50 px-3 py-3">
           {bike.received_at && frameUnsure(bike) && (
-            <Label text="เลขตัวถังจากรูปใบส่งของ เทียบกับบนป้าย">
+            <Field label="เลขตัวถังจากรูปใบส่งของ เทียบกับบนป้าย">
               <FrameCheck noteId={noteId} bike={bike} save={(_, changes) => onSave(changes)} />
-            </Label>
+            </Field>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <Label text="สี">
+            <Field label="สี">
               <Cell bike={bike} field="color" label="สี" disabled={false} save={(_, changes) => onSave(changes)} />
-            </Label>
-            <Label text="เลขเครื่อง (ถ้ามี)">
+            </Field>
+            <Field label="เลขเครื่อง (ถ้ามี)">
               <Cell
                 bike={bike}
                 field="engine_number"
                 label="เติมจากใบกำกับทีหลังได้"
                 disabled={false}
                 save={(_, changes) => onSave(changes)}
-                className="font-mono uppercase placeholder:font-sans placeholder:normal-case"
+                className={CODE}
               />
-            </Label>
+            </Field>
           </div>
           <ConditionNote bike={bike} onSave={onSave} />
           {bike.received_at ? (
-            <button type="button" onClick={onUndo} className="text-sm font-medium text-red-600 hover:text-red-700">
+            <Button onClick={onUndo} variant="dangerLink" size="md">
               ยกเลิกการรับคันนี้
-            </button>
+            </Button>
           ) : (
-            <button type="button" onClick={onReceive} className={`${SECONDARY} w-full`}>
+            <Button onClick={onReceive} size="lg" className="w-full">
               บาร์โค้ดอ่านไม่ได้ รับคันนี้ด้วยมือ
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -1666,8 +1611,8 @@ function ConditionNote({
   const [value, setValue] = useState(stored);
   useEffect(() => setValue(stored), [stored]);
   return (
-    <Label text="ตำหนิหรือของไม่ครบ">
-      <input
+    <Field label="ตำหนิหรือของไม่ครบ">
+      <Input
         type="text"
         value={value}
         placeholder="เช่น รอยขีดที่ฝาข้างซ้าย"
@@ -1675,9 +1620,8 @@ function ConditionNote({
         onChange={(e) => setValue(e.target.value)}
         onBlur={() => value.trim() !== stored && void onSave({ condition_note: value.trim() || null })}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => e.key === "Enter" && e.currentTarget.blur()}
-        className={`${INPUT} ${PLAIN}`}
       />
-    </Label>
+    </Field>
   );
 }
 
@@ -1788,7 +1732,7 @@ function Compare({
       </div>
 
       {unchecked.length > 0 && (
-        <section className="rounded-xl border border-amber-200 bg-amber-50/50 px-4 py-3">
+        <Notice tone="warning">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h4 className="text-sm font-semibold text-gray-900">เลขตัวถังที่อ่านจากรูป {unchecked.length} คัน</h4>
             <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} />
@@ -1808,7 +1752,7 @@ function Compare({
               </li>
             ))}
           </ul>
-        </section>
+        </Notice>
       )}
 
       {doubted.length > 0 && (
@@ -1848,7 +1792,7 @@ function Compare({
                 aria-label={`คัน ${bike.chassis_number.slice(-6)} บนใบส่งของคือ`}
                 value={value}
                 onChange={(e) => answer(bike.id, e.target.value)}
-                className={`${INPUT} ${value === NOT_ON_PAPER ? MARKED : PLAIN}`}
+                className={inputLook({ marked: value === NOT_ON_PAPER })}
               >
                 {papers.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -1868,13 +1812,13 @@ function Compare({
         ))}
       </ul>}
       {left.length > 1 && (
-        <button
-          type="button"
+        <Button
+         
           onClick={() => onAnswer((all) => ({ ...all, ...Object.fromEntries(left.map((row) => [row.bike.id, UNREAD])) }))}
-          className="text-sm font-medium text-primary-600 hover:text-primary-700"
+          variant="link" size="md"
         >
           ทั้ง {left.length} คันที่เหลือมีในใบส่งของ
-        </button>
+        </Button>
       )}
 
       {open.length > 0 && (
@@ -1891,9 +1835,9 @@ function Compare({
       )}
 
       <div className="grid grid-cols-3 gap-3">
-        <Tile label="รับแล้ว" value={`${note.counts.received} คัน`} tone="border-green-200 bg-green-50 text-green-800" />
-        <Tile label="ขาดจากใบ" value={`${missing} คัน`} tone={missing > 0 ? "border-red-200 bg-red-50 text-red-700" : ""} />
-        <Tile label="เกินจากใบ" value={`${extra} คัน`} tone={extra > 0 ? "border-amber-200 bg-amber-50 text-amber-800" : ""} />
+        <Stat dense label="รับแล้ว" value={`${note.counts.received} คัน`} tone="green" />
+        <Stat dense label="ขาดจากใบ" value={`${missing} คัน`} tone={missing > 0 ? "red" : "gray"} />
+        <Stat dense label="เกินจากใบ" value={`${extra} คัน`} tone={extra > 0 ? "amber" : "gray"} />
       </div>
     </div>
   );
@@ -2082,9 +2026,7 @@ function Approval({
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="text-sm text-gray-600">
-          <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${STAGE_STYLES[note.stage]}`}>
-            {STAGE_LABELS[note.stage]}
-          </span>
+          <Badge tone={STAGE_TONES[note.stage]}>{STAGE_LABELS[note.stage]}</Badge>
           <p className="mt-2 text-gray-900">{note.supplier_name}</p>
           <p>
             ใบส่งของ {note.supplier_doc_number ?? "ไม่ได้ระบุเลขที่"} · รับวันที่ {formatDate(note.received_date)}
@@ -2104,21 +2046,23 @@ function Approval({
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Tile label="รับแล้ว" value={`${received.length} คัน`} tone="border-green-200 bg-green-50 text-green-800" />
-        <Tile
+        <Stat dense label="รับแล้ว" value={`${received.length} คัน`} tone="green" />
+        <Stat
+          dense
           label="ขาดจากใบส่งของ"
           value={`${note.counts.missing} คัน`}
-          tone={note.counts.missing > 0 ? "border-red-200 bg-red-50 text-red-700" : ""}
+          tone={note.counts.missing > 0 ? "red" : "gray"}
         />
-        <Tile label="เกินจากใบส่งของ" value={`${note.counts.extra} คัน`} tone={note.counts.extra > 0 ? "border-amber-200 bg-amber-50 text-amber-800" : ""} />
+        <Stat dense label="เกินจากใบส่งของ" value={`${note.counts.extra} คัน`} tone={note.counts.extra > 0 ? "amber" : "gray"} />
         {note.stage === "approved" ? (
-          <Tile
+          <Stat
+            dense
             label="มีใบกำกับแล้ว"
             value={`${invoiced} / ${received.length}`}
-            tone={invoiced < received.length ? "border-amber-200 bg-amber-50 text-amber-800" : "border-green-200 bg-green-50 text-green-800"}
+            tone={invoiced < received.length ? "amber" : "green"}
           />
         ) : (
-          <Tile label="มีตำหนิ" value={`${damaged.length} คัน`} tone={damaged.length > 0 ? "border-red-200 bg-red-50 text-red-700" : ""} />
+          <Stat dense label="มีตำหนิ" value={`${damaged.length} คัน`} tone={damaged.length > 0 ? "red" : "gray"} />
         )}
       </div>
 
@@ -2128,10 +2072,10 @@ function Approval({
           hint={
             editable &&
             unchecked.length > 0 && (
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <Notice tone="warning" className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <p>เลขตัวถัง {unchecked.length} คันอ่านจากรูป ยังไม่มีใครเทียบ ต้องเทียบก่อนจึงอนุมัติได้</p>
                 <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} />
-              </div>
+              </Notice>
             )
           }
         >
@@ -2178,46 +2122,43 @@ function Approval({
                   </div>
                 </div>
                 {editable && !group.known && near && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  <Notice tone="warning" className="flex flex-wrap items-center justify-between gap-2">
                     <p>
                       รหัสใกล้กับ <span className="font-mono">{near.model_version}</span> {near.model} อาจอ่านจากรูปผิด
                     </p>
-                    <button
-                      type="button"
+                    <Button
                       disabled={busy}
                       onClick={() => saveBikes(group.rows.map((b) => ({ id: b.id, model_version: near.model_version })))}
-                      className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 font-medium text-amber-900"
                     >
                       ใช้การ์ดนี้
-                    </button>
-                  </div>
+                    </Button>
+                  </Notice>
                 )}
                 {editable && !group.known && (
                   <div>
                     <div className="grid gap-3 sm:grid-cols-5">
                       {!head.model_version && (
                         <div className="sm:col-span-2">
-                          <Label text="แบบ (SKU)">
-                            <input
+                          <Field label="แบบ (SKU)">
+                            <Input
                               type="text"
                               value={form.code}
                               placeholder="ถ้ามีบนใบ เติมทีหลังได้"
                               onChange={(e) => edit(group.key, { code: e.target.value.toUpperCase() })}
-                              className={`${INPUT} ${PLAIN} font-mono placeholder:font-sans`}
+                              className="font-mono placeholder:font-sans"
                             />
-                          </Label>
+                          </Field>
                         </div>
                       )}
                       <div className={head.model_version ? "sm:col-span-5" : "sm:col-span-3"}>
-                        <Label text="รุ่น">
-                          <input
+                        <Field label="รุ่น">
+                          <Input
                             type="text"
                             value={form.model}
                             placeholder="เติมทีหลังได้"
                             onChange={(e) => edit(group.key, { model: e.target.value })}
-                            className={`${INPUT} ${PLAIN}`}
                           />
-                        </Label>
+                        </Field>
                       </div>
                     </div>
                     <p className="mt-1.5 text-xs text-gray-600">
@@ -2240,12 +2181,12 @@ function Approval({
       {note.stage === "approved" && (
         <div className="flex flex-wrap gap-3">
           {canInvoice && received.some((b) => !b.invoice) && (
-            <Link href={`/purchase-invoices?note=${note.id}`} className={`${PRIMARY} inline-block`}>
+            <Link href={`/purchase-invoices?note=${note.id}`} className={buttonClass({ variant: "primary", size: "lg" })}>
               ทำใบกำกับภาษีซื้อจากใบรับนี้
             </Link>
           )}
           {canPrice && received.some((b) => b.motorcycle_status !== "sold") && (
-            <Link href="/inventory?prices=1" className={`${SECONDARY} inline-block`}>
+            <Link href="/inventory?prices=1" className={buttonClass({ size: "lg" })}>
               ตั้งราคาขาย
             </Link>
           )}
@@ -2253,40 +2194,38 @@ function Approval({
       )}
 
       {waiting && !canApprove && (
-        <p className="rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
-          รอผู้จัดการตรวจและอนุมัติ รถจะเข้าสต็อกหลังจากนั้น
-        </p>
+        <Notice tone="warning">รอผู้จัดการตรวจและอนุมัติ รถจะเข้าสต็อกหลังจากนั้น</Notice>
       )}
       {editable &&
         (returning ? (
           <form onSubmit={sendBack} className="space-y-2 rounded-xl border border-gray-200 p-4">
-            <Label text="บอกพนักงานว่าต้องตรวจอะไรใหม่">
-              <input type="text" autoFocus value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} className={`${INPUT} ${PLAIN}`} />
-            </Label>
+            <Field label="บอกพนักงานว่าต้องตรวจอะไรใหม่">
+              <Input type="text" autoFocus value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+            </Field>
             <div className="flex gap-2">
-              <button type="submit" disabled={busy || !reason.trim()} className={PRIMARY}>
+              <Button type="submit" disabled={busy || !reason.trim()} variant="primary" size="lg">
                 ส่งกลับ
-              </button>
-              <button type="button" onClick={() => setReturning(false)} className={SECONDARY}>
+              </Button>
+              <Button onClick={() => setReturning(false)} size="lg">
                 ไม่ส่งกลับ
-              </button>
+              </Button>
             </div>
           </form>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-4">
-            <div className="flex gap-4 whitespace-nowrap text-sm font-medium">
-              <button type="button" onClick={() => setReturning(true)} disabled={busy} className="text-gray-700 hover:text-gray-900">
+            <div className="flex flex-wrap items-center gap-4">
+              <Button size="lg" onClick={() => setReturning(true)} disabled={busy}>
                 ส่งกลับให้ตรวจใหม่
-              </button>
+              </Button>
               {onCancel && (
-                <button type="button" onClick={onCancel} disabled={busy} className="text-red-600 hover:text-red-700">
+                <Button variant="dangerLink" size="md" onClick={onCancel} disabled={busy}>
                   ยกเลิกใบรับ
-                </button>
+                </Button>
               )}
             </div>
-            <button type="button" onClick={approve} disabled={busy} className={APPROVE}>
+            <Button onClick={approve} disabled={busy} variant="success" size="lg">
               อนุมัติเข้าสต็อก {received.length} คัน
-            </button>
+            </Button>
             <p className="w-full text-right text-xs text-gray-500">ไม่ต้องใส่ราคา เจ้าของร้านตั้งราคาขายทีละคันในคลังสินค้า</p>
           </div>
         ))}

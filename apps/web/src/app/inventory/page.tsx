@@ -25,7 +25,7 @@ import { NavTabs, Pills } from "@/components/Tabs";
 import CardList from "@/components/bike-cards/CardList";
 import PricesModal from "@/components/bike-cards/PricesModal";
 import type { Motorcycle, PaginatedResponse, Addon } from "@csyfinproj/shared";
-import { Badge, Button, EmptyRow, filterClass, HeadRow, IconButton, Input, Label, LoadingRows, Notice, PageHeader, Pager, TableCard, Textarea, Th } from "@/components/ui";
+import { Badge, Button, Card, EmptyRow, filterClass, HeadRow, IconButton, Input, Label, LoadingRows, Notice, PageHeader, Pager, TableCard, Textarea, Th } from "@/components/ui";
 
 type Tab = "motorcycles" | "cards" | "addons" | "services";
 const TABS: Array<{ value: Tab; label: string }> = [
@@ -828,7 +828,7 @@ export default function InventoryPage() {
             )}
 
             {/* Table */}
-            <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
+            <Card className="overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -885,7 +885,7 @@ export default function InventoryPage() {
 
               {/* Pagination */}
               <Pager inCard unit="คัน" page={motoPage} pageSize={PAGE_SIZE} total={totalMotorcycles} disabled={motoLoading} onChange={setMotoPage} />
-            </div>
+            </Card>
           </>
         )}
 

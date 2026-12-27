@@ -3,7 +3,7 @@ import { forwardRef, type InputHTMLAttributes, type ReactNode, type TextareaHTML
 const LOOK =
   "rounded-lg border text-sm placeholder-gray-400 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
 const PLAIN = "border-gray-300 bg-white";
-const DISABLED = "disabled:bg-gray-50 disabled:text-gray-400";
+const DISABLED = "disabled:bg-gray-50 disabled:text-gray-600";
 
 /** As wide as its form. Select and DateInput look like this by themselves */
 export const inputClass = `w-full px-3 py-2 ${LOOK} ${PLAIN} ${DISABLED}`;

@@ -95,7 +95,7 @@ export default function Select({ id, "aria-label": label, className = inputClass
         disabled={rest.disabled}
         onClick={() => open()}
         onKeyDown={handleKeyDown}
-        className={`${className} relative col-start-1 row-start-1 truncate pr-8 text-left disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
+        className={`${className} relative col-start-1 row-start-1 truncate pr-8 text-left disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-600`}
       >
         {options.find((o) => o.value === value)?.text ?? "เลือก…"}
         <svg

@@ -10,7 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, toNum, todayLocalISO } from "@/lib/format";
 import { alertError, toastSuccess } from "@/lib/swal";
-import { Button, Input, Label } from "@/components/ui";
+import { Button, Card, Input, Label } from "@/components/ui";
 
 /**
  * What the API adds for the card. Optional: an API that is still on the version
@@ -69,14 +69,14 @@ export default function LateFeeCard({ contract, onChanged }: { contract: Contrac
   }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-      <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-gray-900">ค่าปรับชำระล่าช้า</h2>
-        {canManage && fees && (
+    <Card
+      title="ค่าปรับชำระล่าช้า"
+      action={
+        canManage && fees && (
           <Button onClick={() => setEditing(true)} size="sm">{fees.terms ? "แก้เงื่อนไขค่าปรับ" : "ตั้งค่าปรับ"}</Button>
-        )}
-      </div>
-
+        )
+      }
+    >
       <div className="px-5 py-4 text-sm space-y-3">
         {error && <p className="text-red-600">{error}</p>}
         {fees && (
@@ -185,7 +185,7 @@ export default function LateFeeCard({ contract, onChanged }: { contract: Contrac
           <WaiveForm contractId={contract.id} line={waiving} onSaved={saved} />
         </FormModal>
       )}
-    </div>
+    </Card>
   );
 }
 

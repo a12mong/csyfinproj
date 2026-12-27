@@ -6,7 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { newPasswordError } from "./rules";
 import { toastSuccess } from "@/lib/swal";
-import { Button, Input, Label, Notice, PageHeader } from "@/components/ui";
+import { Button, Card, Input, Label, Notice, PageHeader } from "@/components/ui";
 
 const EMPTY = { current: "", next: "", repeat: "" };
 
@@ -52,27 +52,29 @@ export default function ChangePasswordPage() {
           trail={hasPermission("settings", "canView") ? [{ href: "/settings", label: "ตั้งค่า" }] : []}
         />
 
-        <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
-          {FIELDS.map(({ key, label, autoComplete }) => (
-            <div key={key}>
-              <Label htmlFor={`password-${key}`}>{label}</Label>
-              <Input
-                id={`password-${key}`}
-                type="password"
-                required
-                autoComplete={autoComplete}
-                value={form[key]}
-                onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
-              />
-            </div>
-          ))}
+        <Card>
+          <form onSubmit={handleSubmit} className="space-y-4 p-5">
+            {FIELDS.map(({ key, label, autoComplete }) => (
+              <div key={key}>
+                <Label htmlFor={`password-${key}`}>{label}</Label>
+                <Input
+                  id={`password-${key}`}
+                  type="password"
+                  required
+                  autoComplete={autoComplete}
+                  value={form[key]}
+                  onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
+                />
+              </div>
+            ))}
 
-          {error && (
-            <Notice tone="error">{error}</Notice>
-          )}
+            {error && (
+              <Notice tone="error">{error}</Notice>
+            )}
 
-          <Button type="submit" disabled={submitting} variant="primary">{submitting ? "กำลังบันทึก…" : "เปลี่ยนรหัสผ่าน"}</Button>
-        </form>
+            <Button type="submit" disabled={submitting} variant="primary">{submitting ? "กำลังบันทึก…" : "เปลี่ยนรหัสผ่าน"}</Button>
+          </form>
+        </Card>
       </div>
     </DashboardLayout>
   );

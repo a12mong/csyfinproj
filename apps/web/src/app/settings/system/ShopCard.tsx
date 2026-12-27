@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
 import { alertError, toastSuccess } from "@/lib/swal";
-import { Button, Input, Notice } from "@/components/ui";
+import { Button, Card, Input, Notice } from "@/components/ui";
 
 type Shop = Record<"name" | "short_name" | "branch" | "tax_id" | "address" | "phone", string>;
 type Field = keyof Shop;
@@ -51,50 +51,51 @@ export function ShopCard({ canEdit }: { canEdit: boolean }) {
   }
 
   return (
-    <form onSubmit={save} className="bg-white rounded-xl border border-gray-200 p-5 mb-4">
-      <h2 className="text-sm font-semibold text-gray-900">ข้อมูลร้าน</h2>
-      <p className="text-xs text-gray-500 mt-0.5">
-        พิมพ์บนใบกำกับภาษีและสัญญา รวมถึงใบเดิมที่พิมพ์ซ้ำ
-      </p>
-      {error ? (
-        <p className="mt-4 text-sm text-red-700">{error}</p>
-      ) : !shop ? (
-        <p className="mt-4 text-sm text-gray-400">กำลังโหลด…</p>
-      ) : (
-        <>
-          {samples.length > 0 && (
-            <Notice role="status" tone="warning" className="mt-4">
-              ยังเป็นข้อมูลตัวอย่าง:{" "}
-              {FIELDS.filter((f) => samples.includes(f.key))
-                .map((f) => f.label)
-                .join(", ")}{" "}
-              กรุณาแก้เป็นข้อมูลจริงก่อนออกใบกำกับภาษีให้ลูกค้า
-            </Notice>
-          )}
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {FIELDS.map((f) => (
-              <label key={f.key} className={`block ${f.wide ? "sm:col-span-2" : ""}`}>
-                <span className="block text-xs font-medium text-gray-700 mb-1">{f.label}</span>
-                <Input
-                  required
-                  maxLength={f.maxLength}
-                  inputMode={f.key === "tax_id" ? "numeric" : undefined}
-                  disabled={!canEdit}
-                  value={shop[f.key]}
-                  onChange={(e) => setShop({ ...shop, [f.key]: e.target.value })}
-                  className="disabled:text-gray-600"
-                />
-                {f.hint && <span className="block text-[11px] text-gray-500 mt-1">{f.hint}</span>}
-              </label>
-            ))}
-          </div>
-          {canEdit && (
-            <div className="mt-4 flex justify-end">
-              <Button type="submit" disabled={saving} variant="primary">{saving ? "กำลังบันทึก…" : "บันทึกข้อมูลร้าน"}</Button>
+    <Card className="mb-4">
+      <form onSubmit={save} className="p-5">
+        <h2 className="text-sm font-semibold text-gray-900">ข้อมูลร้าน</h2>
+        <p className="text-xs text-gray-500 mt-0.5">
+          พิมพ์บนใบกำกับภาษีและสัญญา รวมถึงใบเดิมที่พิมพ์ซ้ำ
+        </p>
+        {error ? (
+          <p className="mt-4 text-sm text-red-700">{error}</p>
+        ) : !shop ? (
+          <p className="mt-4 text-sm text-gray-400">กำลังโหลด…</p>
+        ) : (
+          <>
+            {samples.length > 0 && (
+              <Notice role="status" tone="warning" className="mt-4">
+                ยังเป็นข้อมูลตัวอย่าง:{" "}
+                {FIELDS.filter((f) => samples.includes(f.key))
+                  .map((f) => f.label)
+                  .join(", ")}{" "}
+                กรุณาแก้เป็นข้อมูลจริงก่อนออกใบกำกับภาษีให้ลูกค้า
+              </Notice>
+            )}
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {FIELDS.map((f) => (
+                <label key={f.key} className={`block ${f.wide ? "sm:col-span-2" : ""}`}>
+                  <span className="block text-xs font-medium text-gray-700 mb-1">{f.label}</span>
+                  <Input
+                    required
+                    maxLength={f.maxLength}
+                    inputMode={f.key === "tax_id" ? "numeric" : undefined}
+                    disabled={!canEdit}
+                    value={shop[f.key]}
+                    onChange={(e) => setShop({ ...shop, [f.key]: e.target.value })}
+                  />
+                  {f.hint && <span className="block text-[11px] text-gray-500 mt-1">{f.hint}</span>}
+                </label>
+              ))}
             </div>
-          )}
-        </>
-      )}
-    </form>
+            {canEdit && (
+              <div className="mt-4 flex justify-end">
+                <Button type="submit" disabled={saving} variant="primary">{saving ? "กำลังบันทึก…" : "บันทึกข้อมูลร้าน"}</Button>
+              </div>
+            )}
+          </>
+        )}
+      </form>
+    </Card>
   );
 }

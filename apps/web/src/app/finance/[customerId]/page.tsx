@@ -23,7 +23,7 @@ import type {
   ContractInstallment,
   PaginatedResponse,
 } from "@csyfinproj/shared";
-import { Notice, PageHeader, Th } from "@/components/ui";
+import { Card, Empty, Notice, PageHeader, Stat, Th } from "@/components/ui";
 
 // The API caps list endpoints at 100 rows per page.
 const CONTRACTS_LIMIT = 100;
@@ -112,7 +112,7 @@ export default function CustomerFinancePage() {
           <>
             {/* Customer Header */}
             {customer && (
-              <div className="bg-white rounded-xl border border-gray-200 px-6 py-5 mb-6">
+              <Card className="px-6 py-5 mb-6">
                 <div className="flex items-start justify-between">
                   <div>
                     <PageHeader
@@ -134,60 +134,46 @@ export default function CustomerFinancePage() {
 
                 {/* Summary */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-5 pt-5 border-t border-gray-100">
-                  <div>
-                    <p className="text-xs text-gray-500">ยอดค่างวดคงเหลือ</p>
-                    <p
-                      className={`text-xl font-bold mt-0.5 ${
-                        customer.totalDebt > 0 ? "text-red-600" : "text-green-600"
-                      }`}
-                    >
-                      {formatPrice(customer.totalDebt)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-500">ค่าปรับค้าง</p>
-                    <p
-                      className={`text-xl font-bold mt-0.5 ${
-                        customer.late_fee_debt > 0 ? "text-red-600" : "text-gray-900"
-                      }`}
-                    >
-                      {formatPrice(customer.late_fee_debt)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-500">เกินกำหนด</p>
-                    <p
-                      className={`text-xl font-bold mt-0.5 ${
-                        customer.overdueCount > 0 ? "text-red-600" : "text-gray-900"
-                      }`}
-                    >
-                      {customer.overdueCount} งวด
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-500">ชำระครบแล้ว</p>
-                    <p className="text-xl font-bold text-green-600 mt-0.5">
-                      {paidCount} / {liveInstallments.length} งวด
-                    </p>
-                    {waitingCount > 0 && (
-                      <p className="text-xs text-yellow-700">รออนุมัติอีก {waitingCount} งวด</p>
-                    )}
-                  </div>
+                  <Stat
+                    bare
+                    label="ยอดค่างวดคงเหลือ"
+                    value={formatPrice(customer.totalDebt)}
+                    tone={customer.totalDebt > 0 ? "red" : "green"}
+                  />
+                  <Stat
+                    bare
+                    label="ค่าปรับค้าง"
+                    value={formatPrice(customer.late_fee_debt)}
+                    tone={customer.late_fee_debt > 0 ? "red" : "gray"}
+                  />
+                  <Stat
+                    bare
+                    label="เกินกำหนด"
+                    value={`${customer.overdueCount} งวด`}
+                    tone={customer.overdueCount > 0 ? "red" : "gray"}
+                  />
+                  <Stat
+                    bare
+                    label="ชำระครบแล้ว"
+                    value={`${paidCount} / ${liveInstallments.length} งวด`}
+                    tone="green"
+                    note={waitingCount > 0 && <span className="text-amber-700">รออนุมัติอีก {waitingCount} งวด</span>}
+                  />
                 </div>
-              </div>
+              </Card>
             )}
 
             {/* Installment Schedule */}
             {contracts.length === 0 ? (
-              <div className="bg-white rounded-xl border border-gray-200 px-5 py-12 text-center text-sm text-gray-400">
+              <Empty>
                 ลูกค้ารายนี้ยังไม่มีสัญญาผ่อน
-              </div>
+              </Empty>
             ) : (
               <div className="space-y-6">
                 {contracts.map((contract) => (
-                  <div
+                  <Card
                     key={contract.id}
-                    className="bg-white rounded-xl border border-gray-200 overflow-hidden"
+                    className="overflow-hidden"
                   >
                     {/* Contract header */}
                     <div className="px-6 py-4 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
@@ -300,7 +286,7 @@ export default function CustomerFinancePage() {
                         </tbody>
                       </table>
                     </div>
-                  </div>
+                  </Card>
                 ))}
               </div>
             )}

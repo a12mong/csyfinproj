@@ -16,7 +16,7 @@ import {
   type PurchaseInvoiceRowApi,
 } from "@/lib/purchaseInvoices";
 import { amountText } from "@/lib/receiving";
-import { Badge, Button, filterClass, Input, Notice, PageHeader, Pager } from "@/components/ui";
+import { Badge, Button, Card, filterClass, Input, Notice, PageHeader, Pager } from "@/components/ui";
 
 const PAGE_SIZE = 20;
 
@@ -144,7 +144,7 @@ function PurchaseInvoices() {
           <Notice tone="error" className="mb-4">{error}</Notice>
         )}
 
-        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <Card className="overflow-hidden">
           {!list ? (
             !error && (
               <div className="space-y-3 p-5">
@@ -189,7 +189,7 @@ function PurchaseInvoices() {
             </ul>
           )}
           {list && <Pager inCard page={page} pageSize={PAGE_SIZE} total={list.total} onChange={setPage} />}
-        </div>
+        </Card>
       </div>
       {opened && (
         <PurchaseInvoiceModal

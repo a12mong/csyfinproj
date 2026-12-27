@@ -10,7 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { formatDate, todayLocalISO } from "@/lib/format";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
-import { Button, filterClass, Label, PageHeader } from "@/components/ui";
+import { Button, Card, filterClass, Label, PageHeader } from "@/components/ui";
 
 interface DefaultLateFee {
   terms: SavedLateFeeTerms | null;
@@ -92,18 +92,18 @@ export default function LateFeeSettingsPage() {
           />
 
           {!saved ? (
-            <div className="bg-white rounded-xl border border-gray-200 p-6 text-sm text-gray-400">กำลังโหลด…</div>
+            <Card className="p-6 text-sm text-gray-400">กำลังโหลด…</Card>
           ) : (
             <div className="space-y-4">
-              <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
+              <Card className="p-5 space-y-4">
                 <LateFeeFields form={form} onChange={setForm} />
                 <Button onClick={save} disabled={!canManage || busy || error !== null || !unsaved} variant="primary">
                   บันทึก
                 </Button>
                 {!canManage && <p className="text-xs text-gray-500">บัญชีนี้ไม่มีสิทธิ์ตั้งค่าปรับ</p>}
-              </div>
+              </Card>
 
-              <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
+              <Card className="p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-gray-900">สัญญาเดิมที่ยังไม่มีค่าปรับ</h2>
                 <p className="text-sm text-gray-600">
                   มี {saved.contracts_without} สัญญาที่กำลังผ่อนอยู่และยังไม่ได้ตั้งค่าปรับ (ไม่รวมสัญญาที่กำหนดว่าไม่คิดค่าปรับ)
@@ -121,7 +121,7 @@ export default function LateFeeSettingsPage() {
                     ใช้ค่าที่บันทึกไว้กับสัญญาเหล่านี้
                   </Button>
                 </div>
-              </div>
+              </Card>
             </div>
           )}
         </div>

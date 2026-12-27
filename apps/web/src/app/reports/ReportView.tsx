@@ -1,4 +1,5 @@
 import type { ReportColumn, ReportRow, ReportSheet } from "./types";
+import { Card } from "@/components/ui";
 
 const ALIGN = { left: "text-left", right: "text-right", center: "text-center" } as const;
 /** Side padding: narrower where there are many columns */
@@ -119,7 +120,7 @@ export default function ReportView({ sheet }: { sheet: ReportSheet }) {
   // A sheet with many columns fits a laptop only in the smaller size
   const size = columns.length > 8 ? "text-xs" : "text-sm";
   return (
-    <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+    <Card className="overflow-hidden">
       <header className="flex flex-wrap items-baseline gap-x-6 gap-y-1 px-4 py-2.5 border-b border-gray-100 text-sm">
         <h2 className="font-semibold text-gray-900">{period}</h2>
         {summary.map(({ label, value }) => (
@@ -152,6 +153,6 @@ export default function ReportView({ sheet }: { sheet: ReportSheet }) {
           ))}
         </footer>
       )}
-    </section>
+    </Card>
   );
 }
