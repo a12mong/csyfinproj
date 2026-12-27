@@ -10,7 +10,7 @@ import { toastSuccess } from "@/lib/swal";
 import { formatDate, formatPrice } from "@/lib/format";
 import { confirmIdCard } from "@/lib/idCard";
 import { MISSING_LABELS, type IncompleteContract } from "./types";
-import { Button, Input, Notice, Th } from "@/components/ui";
+import { Button, Card, Input, Notice, Th } from "@/components/ui";
 
 /** Imported contracts whose card didn't have everything, and the form to fill the gaps. */
 export default function IncompleteContracts() {
@@ -40,7 +40,7 @@ export default function IncompleteContracts() {
   const shown = contracts.filter((c) => !q || c.contract_number.toLowerCase().includes(q) || c.customer_name.toLowerCase().includes(q));
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+    <Card className="overflow-hidden">
       <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center gap-3">
         <div>
           <h2 className="text-sm font-semibold text-gray-900">สัญญานำเข้าที่ข้อมูลยังไม่ครบ ({contracts.length})</h2>
@@ -108,7 +108,7 @@ export default function IncompleteContracts() {
           />
         )}
       </FormModal>
-    </div>
+    </Card>
   );
 }
 

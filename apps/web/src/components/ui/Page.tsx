@@ -51,9 +51,22 @@ export function PageHeader({
 }
 
 /** A white box. `title` gives it a grey head, with `action` at its right end */
-export function Card({ title, action, className = "", children }: { title?: ReactNode; action?: ReactNode; className?: string; children: ReactNode }) {
+export function Card({
+  as: Tag = "section",
+  title,
+  action,
+  className = "",
+  children,
+}: {
+  /** "article" for one of many things that each stand alone, such as a bill */
+  as?: "section" | "article";
+  title?: ReactNode;
+  action?: ReactNode;
+  className?: string;
+  children?: ReactNode;
+}) {
   return (
-    <section className={`rounded-xl border border-gray-200 bg-white shadow-sm ${title ? "overflow-hidden" : ""} ${className}`.trimEnd()}>
+    <Tag className={`rounded-xl border border-gray-200 bg-white shadow-sm ${title ? "overflow-hidden" : ""} ${className}`.trimEnd()}>
       {title && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50 px-5 py-3">
           <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
@@ -61,6 +74,11 @@ export function Card({ title, action, className = "", children }: { title?: Reac
         </div>
       )}
       {children}
-    </section>
+    </Tag>
   );
+}
+
+/** Instead of a list, when there is nothing in it */
+export function Empty({ children }: { children: ReactNode }) {
+  return <Card className="px-5 py-12 text-center text-sm text-gray-400">{children}</Card>;
 }

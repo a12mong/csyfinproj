@@ -1,17 +1,13 @@
 import type { ReactNode } from "react";
+import { Badge } from "@/components/ui";
 import type { BikeApi } from "@/lib/bikeReceiving";
 import { BikeFields } from "./BikeFacts";
 
-const MARK_STYLES = {
-  look: "bg-amber-100 text-amber-900",
-  bad: "bg-red-100 text-red-800",
-  good: "bg-green-100 text-green-800",
-  plain: "bg-gray-100 text-gray-700",
-} as const;
+const MARK_TONES = { look: "amber", bad: "red", good: "green", plain: "gray" } as const;
 
 export interface Mark {
   text: string;
-  tone: keyof typeof MARK_STYLES;
+  tone: keyof typeof MARK_TONES;
 }
 
 /** One motorcycle of a receiving note: what is particular about it, its four facts and the picture of its label. */
@@ -35,9 +31,9 @@ export default function ReceivedBike({
       {marks.length > 0 && (
         <p className="mb-2 flex flex-wrap gap-1.5">
           {marks.map((mark) => (
-            <span key={mark.text} className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${MARK_STYLES[mark.tone]}`}>
+            <Badge key={mark.text} tone={MARK_TONES[mark.tone]}>
               {mark.text}
-            </span>
+            </Badge>
           ))}
         </p>
       )}

@@ -17,7 +17,7 @@ import { isPaidUnapproved, paymentState } from "@/lib/paymentStatus";
 import LateFeeCard from "./LateFeeCard";
 import { formatPrice, formatDate, TH, interestRateLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
 import type { ContractDetail, ContractLateFees, ContractParty, ContractPayment } from "@csyfinproj/shared";
-import { Badge, Button, HeadRow, Label, Notice, PageHeader, Textarea, Th, type Tone } from "@/components/ui";
+import { Badge, Button, Card, Facts, HeadRow, Label, Notice, PageHeader, Textarea, Th, type Tone } from "@/components/ui";
 
 // ─── Status configs ────────────────────────────────────────────────────────────
 
@@ -58,15 +58,6 @@ const CONTRACT_PARTY_ROLE_TONES: Record<ContractParty["role"], Tone> = {
 };
 
 // ─── Info Row component ────────────────────────────────────────────────────────
-
-function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex justify-between py-1.5">
-      <span className="text-sm text-gray-500">{label}</span>
-      <span className="text-sm font-medium text-gray-900 text-right max-w-[60%]">{value}</span>
-    </div>
-  );
-}
 
 // ─── Update Status Modal ───────────────────────────────────────────────────────
 
@@ -378,64 +369,38 @@ export default function ContractDetailPage() {
           {/* Left — main content */}
           <div className="lg:col-span-2 space-y-6">
             {/* Contract Summary */}
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100">
-              <div className="px-5 py-4">
-                <h2 className="text-sm font-semibold text-gray-900">สรุปสัญญา</h2>
-              </div>
-              <div className="px-5 py-4 divide-y divide-gray-50">
-                {downPayment > 0 && (
-                  <>
-                    <InfoRow label="ราคาเช่าซื้อ (รวมดาวน์)" value={formatPrice(round2(totalAmount + downPayment))} />
-                    <InfoRow label="เงินดาวน์" value={formatPrice(downPayment)} />
-                  </>
-                )}
-                <InfoRow label="ยอดจัด" value={formatPrice(contract.totalPrincipal)} />
-                <InfoRow label="อัตราดอกเบี้ย" value={interestRateLabel(contract.interestMethod, contract.interestRate)} />
-                <InfoRow label="ดอกเบี้ยรวม" value={formatPrice(contract.totalInterest)} />
-                <InfoRow
-                  label="ยอดผ่อนรวม"
-                  value={
-                    <span className="font-semibold text-gray-900">
-                      {formatPrice(contract.totalAmount)}
-                    </span>
-                  }
-                />
-                <InfoRow label="จำนวนงวด" value={`${contract.numInstallments} งวด`} />
-                <InfoRow label="วันที่เริ่มสัญญา" value={formatDate(contract.startDate)} />
-                <InfoRow
-                  label="ชำระแล้วรวม (อนุมัติแล้ว)"
-                  value={
-                    <span className={totalPaid >= totalAmount ? "text-green-700" : ""}>
-                      {formatPrice(totalPaid)}
-                    </span>
-                  }
-                />
-                {totalWaiting > 0 && (
-                  <InfoRow
-                    label="รออนุมัติ"
-                    value={<span className="text-amber-600">{formatPrice(totalWaiting)}</span>}
-                  />
-                )}
-                <InfoRow
-                  label={totalWaiting > 0 && !isCancelled ? "คงเหลือ (ยังไม่หักยอดรออนุมัติ)" : "คงเหลือ"}
-                  value={formatPrice(remainingAmount)}
-                />
-                {contract.notes && <InfoRow label="หมายเหตุ" value={<span className="whitespace-pre-line">{contract.notes}</span>} />}
-                <InfoRow
-                  label="สร้างโดย"
-                  value={contract.createdBy?.name ?? "—"}
-                />
-              </div>
-            </div>
+            <Card title="สรุปสัญญา">
+              <Facts
+                rows={[
+                  downPayment > 0 && { label: "ราคาเช่าซื้อ (รวมดาวน์)", value: formatPrice(round2(totalAmount + downPayment)) },
+                  downPayment > 0 && { label: "เงินดาวน์", value: formatPrice(downPayment) },
+                  { label: "ยอดจัด", value: formatPrice(contract.totalPrincipal) },
+                  { label: "อัตราดอกเบี้ย", value: interestRateLabel(contract.interestMethod, contract.interestRate) },
+                  { label: "ดอกเบี้ยรวม", value: formatPrice(contract.totalInterest) },
+                  { label: "ยอดผ่อนรวม", value: <span className="font-semibold">{formatPrice(contract.totalAmount)}</span> },
+                  { label: "จำนวนงวด", value: `${contract.numInstallments} งวด` },
+                  { label: "วันที่เริ่มสัญญา", value: formatDate(contract.startDate) },
+                  {
+                    label: "ชำระแล้วรวม (อนุมัติแล้ว)",
+                    value: <span className={totalPaid >= totalAmount ? "text-green-700" : ""}>{formatPrice(totalPaid)}</span>,
+                  },
+                  totalWaiting > 0 && {
+                    label: "รออนุมัติ",
+                    value: <span className="text-amber-600">{formatPrice(totalWaiting)}</span>,
+                  },
+                  {
+                    label: totalWaiting > 0 && !isCancelled ? "คงเหลือ (ยังไม่หักยอดรออนุมัติ)" : "คงเหลือ",
+                    value: formatPrice(remainingAmount),
+                  },
+                  !!contract.notes && { label: "หมายเหตุ", value: <span className="whitespace-pre-line">{contract.notes}</span> },
+                  { label: "สร้างโดย", value: contract.createdBy?.name ?? "—" },
+                ]}
+              />
+            </Card>
 
             {/* Contract Parties (3-party display) */}
             {contractParties.length > 0 && (
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-gray-100">
-                  <h2 className="text-sm font-semibold text-gray-900">
-                    คู่สัญญา ({contractParties.length})
-                  </h2>
-                </div>
+              <Card title={`คู่สัญญา (${contractParties.length})`}>
                 <div className="divide-y divide-gray-100">
                   {contractParties.map((party) => (
                     <div key={party.id} className="px-5 py-3 flex items-center justify-between">
@@ -451,17 +416,12 @@ export default function ContractDetailPage() {
                     </div>
                   ))}
                 </div>
-              </div>
+              </Card>
             )}
 
             {/* Linked Sales */}
             {contract.contractSales.length > 0 && (
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-gray-100">
-                  <h2 className="text-sm font-semibold text-gray-900">
-                    รายการขายที่เชื่อมโยง ({contract.contractSales.length})
-                  </h2>
-                </div>
+              <Card title={`รายการขายที่เชื่อมโยง (${contract.contractSales.length})`}>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
@@ -496,14 +456,14 @@ export default function ContractDetailPage() {
                     </tbody>
                   </table>
                 </div>
-              </div>
+              </Card>
             )}
           </div>
 
           {/* Right — sidebar */}
           <div className="space-y-6">
             {/* Customer Card */}
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4">
+            <Card className="px-5 py-4">
               <h2 className="text-sm font-semibold text-gray-900 mb-3">ลูกค้า</h2>
               <p className="text-sm font-medium text-gray-900">{contract.customer.name}</p>
               <p className="text-xs text-gray-500 mt-0.5">{contract.customer.phone}</p>
@@ -516,10 +476,10 @@ export default function ContractDetailPage() {
               >
                 ดูโปรไฟล์ลูกค้า →
               </Link>
-            </div>
+            </Card>
 
             {/* Progress */}
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4">
+            <Card className="px-5 py-4">
               <h2 className="text-sm font-semibold text-gray-900 mb-3">ความคืบหน้าการชำระ</h2>
               {contract.installments.length > 0 ? (
                 <>
@@ -542,13 +502,16 @@ export default function ContractDetailPage() {
               ) : (
                 <p className="text-xs text-gray-400">ยังไม่มีงวดผ่อนชำระ</p>
               )}
-            </div>
+            </Card>
 
             {/* Actions */}
             {showActions && canEdit && (
-              <div ref={actionsRef} className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4">
-                <h2 className="text-sm font-semibold text-gray-900 mb-3">อัปเดตสัญญา</h2>
-                <UpdateStatusPanel key={contract.updatedAt} contract={contract} onUpdated={refreshContract} />
+              <div ref={actionsRef}>
+                <Card title="อัปเดตสัญญา">
+                  <div className="px-5 py-4">
+                    <UpdateStatusPanel key={contract.updatedAt} contract={contract} onUpdated={refreshContract} />
+                  </div>
+                </Card>
               </div>
             )}
           </div>
@@ -557,11 +520,9 @@ export default function ContractDetailPage() {
         {/* Full width: the schedule has nine columns */}
         <div className="space-y-6 mt-6">
           {/* Installment Schedule */}
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-gray-900">
-                ตารางผ่อนชำระ
-              </h2>
+          <Card
+            title="ตารางผ่อนชำระ"
+            action={
               <div className="flex items-center gap-3">
                 <span className="text-xs text-gray-500">
                   ชำระแล้ว {paidInstallments} / {contract.installments.length} งวด
@@ -574,7 +535,8 @@ export default function ContractDetailPage() {
                     <Button onClick={openScheduleEdit} size="sm">แก้ตารางค่างวด</Button>
                   ))}
               </div>
-            </div>
+            }
+          >
             {contract.installments.length === 0 ? (
               <div className="px-5 py-8 text-center text-sm text-gray-400">
                 ยังไม่มีการสร้างงวดผ่อนชำระ
@@ -728,17 +690,12 @@ export default function ContractDetailPage() {
                 </table>
               </div>
             )}
-          </div>
+          </Card>
 
           <LateFeeCard contract={contract} onChanged={refreshContract} />
 
           {/* Payment History */}
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100">
-              <h2 className="text-sm font-semibold text-gray-900">
-                ประวัติการชำระเงิน ({contract.payments.length})
-              </h2>
-            </div>
+          <Card title={`ประวัติการชำระเงิน (${contract.payments.length})`}>
             {contract.payments.length === 0 ? (
               <div className="px-5 py-8 text-center text-sm text-gray-400">
                 ยังไม่มีการบันทึกการชำระเงิน
@@ -785,7 +742,7 @@ export default function ContractDetailPage() {
                 </table>
               </div>
             )}
-          </div>
+          </Card>
         </div>
       </div>
       <FormModal

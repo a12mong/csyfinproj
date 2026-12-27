@@ -2,6 +2,7 @@
 
 import { ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { Button } from "@/components/ui";
 import type { BikeLike } from "@/lib/bike";
 import type { FileApi } from "@/lib/bikeReceiving";
 import { smallPhoto, type UnsentPhoto } from "@/lib/labelPhotos";
@@ -127,7 +128,6 @@ function Viewer({
     if ((await onDelete!(id)) && last) onClose();
   }
 
-  const button = "rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50";
   // On the page itself: inside the form it could not cover the whole screen
   return createPortal(
     <div
@@ -149,18 +149,18 @@ function Viewer({
           <BikeFields bike={bike} />
           <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
             {pictures.length > 1 && (
-              <button type="button" onClick={() => setAt((at + 1) % pictures.length)} className={button}>
+              <Button onClick={() => setAt((at + 1) % pictures.length)}>
                 รูปถัดไป ({Math.min(at, pictures.length - 1) + 1}/{pictures.length})
-              </button>
+              </Button>
             )}
             {onDelete && shown.id && (
-              <button type="button" onClick={() => remove(shown.id!)} className="px-2 py-2 text-sm font-medium text-red-600 hover:text-red-700">
+              <Button variant="dangerLink" size="md" onClick={() => remove(shown.id!)} className="px-2 py-2">
                 ลบรูปนี้
-              </button>
+              </Button>
             )}
-            <button type="button" autoFocus onClick={onClose} className={`${button} ml-auto`}>
+            <Button autoFocus onClick={onClose} className="ml-auto">
               ปิด
-            </button>
+            </Button>
           </div>
         </div>
       </div>

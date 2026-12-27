@@ -12,7 +12,7 @@ import { printUrl } from "@/lib/sales";
 import { CommissionStateModal } from "../CommissionStateModal";
 import FinanceMoney from "./FinanceMoney";
 import type { Receivable, SaleDetail, SalePayment } from "./types";
-import { Button, buttonClass, HeadRow, Notice, Th } from "@/components/ui";
+import { Button, buttonClass, Card, HeadRow, Notice, Th } from "@/components/ui";
 
 function receiveUrl(saleId: string, row: Receivable): string {
   const params = new URLSearchParams({ saleId, purpose: row.purpose });
@@ -116,7 +116,7 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
           }}
         />
       )}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+      <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -222,7 +222,7 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
             })}
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

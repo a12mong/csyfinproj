@@ -7,7 +7,7 @@ import PermissionGuard from "@/components/PermissionGuard";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
-import { Button, Input, Label, Notice, PageHeader } from "@/components/ui";
+import { Button, Card, Input, Label, Notice, PageHeader } from "@/components/ui";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -300,10 +300,7 @@ export default function RolesSettingsPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Role tree */}
-            <div className="bg-white rounded-xl border border-gray-200 overflow-hidden self-start">
-              <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
-                <h2 className="text-sm font-semibold text-gray-900">โครงสร้าง Role</h2>
-              </div>
+            <Card className="self-start" title="โครงสร้าง Role">
               {loading ? (
                 <div className="px-5 py-6 text-sm text-gray-400">กำลังโหลด…</div>
               ) : (
@@ -354,21 +351,20 @@ export default function RolesSettingsPage() {
                   ))}
                 </ul>
               )}
-            </div>
+            </Card>
 
             {/* Permission matrix */}
-            <div className="lg:col-span-2 bg-white rounded-xl border border-gray-200 overflow-hidden self-start">
-              <div className="px-5 py-3 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-gray-900">
-                  {selectedRole ? `สิทธิ์ของ "${selectedRole.name}"` : "เลือก role เพื่อกำหนดสิทธิ์"}
-                </h2>
-                {isAdmin && selectedRole && !selectedRole.isSystem && (
+            <Card
+              className="lg:col-span-2 self-start"
+              title={selectedRole ? `สิทธิ์ของ "${selectedRole.name}"` : "เลือก role เพื่อกำหนดสิทธิ์"}
+              action={
+                isAdmin && selectedRole && !selectedRole.isSystem && (
                   <Button onClick={handleSaveMatrix} disabled={saving || !matrix} variant="primary" size="sm">
                     {saving ? "กำลังบันทึก…" : "บันทึกสิทธิ์"}
                   </Button>
-                )}
-              </div>
-
+                )
+              }
+            >
               {!selectedRole ? (
                 <div className="px-5 py-12 text-center text-sm text-gray-400">
                   คลิกเลือกบทบาทจากรายการ
@@ -458,7 +454,7 @@ export default function RolesSettingsPage() {
                   </div>
                 </div>
               )}
-            </div>
+            </Card>
           </div>
         </div>
 

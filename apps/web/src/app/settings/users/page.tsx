@@ -11,7 +11,7 @@ import { apiFetch } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { toastSuccess, alertError, confirm } from "@/lib/swal";
 import { newPasswordError } from "../password/rules";
-import { Badge, Button, EmptyRow, filterClass, HeadRow, Input, Label, LoadingRows, Notice, PageHeader, Pager, Th, type Tone } from "@/components/ui";
+import { Badge, Button, Card, EmptyRow, filterClass, HeadRow, Input, Label, LoadingRows, Notice, PageHeader, Pager, Th, type Tone } from "@/components/ui";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -529,7 +529,7 @@ export default function UsersPage() {
           )}
 
           {/* Table */}
-          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+          <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -605,7 +605,7 @@ export default function UsersPage() {
 
             {/* Pagination */}
             <Pager inCard page={page} pageSize={PAGE_SIZE} total={total} disabled={loading} onChange={setPage} />
-          </div>
+          </Card>
         </div>
 
         {/* Create User Modal */}

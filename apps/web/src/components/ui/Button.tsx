@@ -2,15 +2,15 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 
 const VARIANTS = {
   /** What the screen is for */
-  primary: "bg-primary-600 text-white hover:bg-primary-700",
+  primary: "border border-transparent bg-primary-600 text-white hover:bg-primary-700",
   /** Everything else */
   plain: "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50",
   /** Approve: money or stock moves */
-  success: "bg-green-600 text-white hover:bg-green-700",
+  success: "border border-transparent bg-green-600 text-white hover:bg-green-700",
   /** Says of something that it is right */
   successPlain: "border border-green-600 bg-white text-green-700 hover:bg-green-50",
   /** Can't be taken back */
-  danger: "bg-red-600 text-white hover:bg-red-700",
+  danger: "border border-transparent bg-red-600 text-white hover:bg-red-700",
   /** Asks first, then takes something back */
   dangerPlain: "border border-red-300 bg-white text-red-700 hover:bg-red-50",
   /** The next four read as a link in a text, a row or a card. Without a size they take that of the text around them */

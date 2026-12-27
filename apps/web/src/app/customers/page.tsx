@@ -12,7 +12,7 @@ import { TH } from "@/lib/format";
 import { confirmIdCard } from "@/lib/idCard";
 import type { Customer, PaginatedResponse } from "@csyfinproj/shared";
 import { NavTabs } from "@/components/Tabs";
-import { Badge, Button, EmptyRow, HeadRow, Input, Label, LoadingRows, Notice, PageHeader, Pager, Textarea, Th } from "@/components/ui";
+import { Badge, Button, Card, EmptyRow, HeadRow, Input, Label, LoadingRows, Notice, PageHeader, Pager, Textarea, Th } from "@/components/ui";
 
 const PAGE_SIZE = 20;
 
@@ -294,7 +294,7 @@ export default function CustomersPage() {
         )}
 
         {/* Table */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -355,7 +355,7 @@ export default function CustomersPage() {
 
           {/* Pagination */}
           <Pager inCard page={page} pageSize={PAGE_SIZE} total={total} disabled={loading} onChange={setPage} />
-        </div>
+        </Card>
       </div>
 
       {/* Add Customer Modal */}

@@ -7,7 +7,7 @@ import { formatDate, formatPrice, sumMoney } from "@/lib/format";
 import { useLatest } from "../payments/helpers";
 import { CommissionStateModal } from "./CommissionStateModal";
 import { CommissionTransfer } from "./CommissionTransfer";
-import { Button, Notice } from "@/components/ui";
+import { Button, Card, Empty, Notice } from "@/components/ui";
 
 /** Commissions that finance companies still have to pay, read again when `version` changes. */
 export function useCommissions(isWanted: boolean, version: number) {
@@ -44,10 +44,10 @@ export function CommissionList({ waiting, error, reload }: ReturnType<typeof use
       {error && <Notice tone="error" className="mb-4">{error}</Notice>}
       {!waiting && !error && <div className="h-56 animate-pulse rounded-xl bg-gray-100" />}
       {waiting?.total === 0 && (
-        <p className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center text-sm text-gray-400">ไม่มีรถที่รอค่าคอม</p>
+        <Empty>ไม่มีรถที่รอค่าคอม</Empty>
       )}
       {waiting?.data.map((group) => (
-        <section key={group.company.id} className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <Card key={group.company.id} className="overflow-hidden">
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50 px-4 py-3">
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-gray-900">{group.company.name}</h2>
@@ -82,7 +82,7 @@ export function CommissionList({ waiting, error, reload }: ReturnType<typeof use
               </li>
             ))}
           </ul>
-        </section>
+        </Card>
       ))}
       {stating && (
         <CommissionStateModal

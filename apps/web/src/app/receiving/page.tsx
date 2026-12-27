@@ -13,7 +13,7 @@ import { STAGE_LABELS, STAGE_TONES } from "@/lib/bikeReceiving";
 import { formatDate, formatPrice, TH } from "@/lib/format";
 import type { DeliveryNoteHeaderApi } from "@/lib/receiving";
 import { Segments } from "@/components/Tabs";
-import { Badge, Button, buttonClass, EmptyRow, filterClass, HeadRow, Input, LoadingRows, Notice, PageHeader, Pager, Th, type Tone } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, EmptyRow, filterClass, HeadRow, Input, LoadingRows, Notice, PageHeader, Pager, Th, type Tone } from "@/components/ui";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
 
@@ -318,7 +318,7 @@ function Receiving() {
         )}
 
         {/* Table */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <Card className="overflow-hidden">
           {goods === "motorcycle" ? (
             loading && notes.length === 0 ? (
               <div className="space-y-3 p-5">
@@ -420,7 +420,7 @@ function Receiving() {
 
           {/* Pagination */}
           <Pager inCard page={page} pageSize={PAGE_SIZE} total={total} disabled={loading} onChange={setPage} />
-        </div>
+        </Card>
       </div>
       {opened && (
         <BikeReceivingModal

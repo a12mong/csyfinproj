@@ -8,7 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { ApiError, apiFetch } from "@/lib/api";
 import { TH, formatPrice, formatDate, formatDateTime } from "@/lib/format";
 import { paymentState } from "@/lib/paymentStatus";
-import { Button, Notice, PageHeader } from "@/components/ui";
+import { Button, Card, Notice, PageHeader, Stat } from "@/components/ui";
 
 interface DashboardSummary {
   generated_at: string;
@@ -83,23 +83,6 @@ function clearCache(userId: string) {
   }
 }
 
-interface StatCardProps {
-  title: string;
-  value: number | string;
-  sub?: string;
-  accent?: string;
-}
-
-function StatCard({ title, value, sub, accent = "text-gray-900" }: StatCardProps) {
-  return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5 flex flex-col gap-1.5">
-      <span className="text-sm font-medium text-gray-500">{title}</span>
-      <span className={`text-2xl font-bold ${accent}`}>{value}</span>
-      {sub && <span className="text-xs text-gray-400">{sub}</span>}
-    </div>
-  );
-}
-
 export default function DashboardPage() {
   const { user } = useAuth();
   const userId = user?.id;
@@ -164,9 +147,9 @@ export default function DashboardPage() {
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {Array.from({ length: 8 }).map((_, i) => (
-              <div
+              <Card
                 key={i}
-                className="bg-white rounded-xl border border-gray-200 p-6 h-28 animate-pulse"
+                className="h-24 animate-pulse"
               />
             ))}
           </div>
@@ -178,29 +161,29 @@ export default function DashboardPage() {
                 การเงินวันนี้
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                <StatCard
-                  title="เก็บเงินวันนี้ (อนุมัติแล้ว)"
+                <Stat
+                  label="เก็บเงินวันนี้ (อนุมัติแล้ว)"
                   value={formatPrice(fin?.collected_today ?? 0)}
-                  sub={`${fin?.payments_today_count ?? 0} รายการ · รออนุมัติ ${formatPrice(fin?.pending_approval_today ?? 0)}`}
-                  accent="text-green-600"
+                  note={`${fin?.payments_today_count ?? 0} รายการ · รออนุมัติ ${formatPrice(fin?.pending_approval_today ?? 0)}`}
+                  tone="green"
                 />
-                <StatCard
-                  title="เก็บเงินเดือนนี้ (อนุมัติแล้ว)"
+                <Stat
+                  label="เก็บเงินเดือนนี้ (อนุมัติแล้ว)"
                   value={formatPrice(fin?.collected_month ?? 0)}
-                  sub={`เป้าค่างวด (ไม่รวมค่าปรับ) ${formatPrice(fin?.expected_month ?? 0)}`}
-                  accent="text-primary-700"
+                  note={`เป้าค่างวด (ไม่รวมค่าปรับ) ${formatPrice(fin?.expected_month ?? 0)}`}
+                  tone="green"
                 />
-                <StatCard
-                  title="ครบกำหนดวันนี้"
+                <Stat
+                  label="ครบกำหนดวันนี้"
                   value={formatPrice(fin?.due_today_amount ?? 0)}
-                  sub={`${fin?.due_today_count ?? 0} งวดครบกำหนดวันนี้`}
-                  accent="text-amber-600"
+                  note={`${fin?.due_today_count ?? 0} งวดครบกำหนดวันนี้`}
+                  tone="amber"
                 />
-                <StatCard
-                  title="ยอดเกินกำหนด"
+                <Stat
+                  label="ยอดเกินกำหนด"
                   value={formatPrice(fin?.overdue_amount ?? 0)}
-                  sub={`${fin?.overdue_count ?? 0} งวดเกินกำหนดชำระ`}
-                  accent={(fin?.overdue_count ?? 0) > 0 ? "text-red-600" : "text-gray-900"}
+                  note={`${fin?.overdue_count ?? 0} งวดเกินกำหนดชำระ`}
+                  tone={(fin?.overdue_count ?? 0) > 0 ? "red" : "gray"}
                 />
               </div>
             </div>
@@ -211,40 +194,41 @@ export default function DashboardPage() {
                 คลังสินค้าและธุรกิจ
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-                <StatCard title="รถทั้งหมด" value={summary?.inventory.total ?? 0} />
-                <StatCard
-                  title={TH.motorcycleStatus.in_stock ?? "พร้อมขาย"}
+                <Stat label="รถทั้งหมด" value={summary?.inventory.total ?? 0} />
+                <Stat
+                  label={TH.motorcycleStatus.in_stock ?? "พร้อมขาย"}
                   value={summary?.inventory.in_stock ?? 0}
-                  accent="text-green-600"
+                  tone="green"
                 />
-                <StatCard
-                  title={TH.motorcycleStatus.reserved ?? "จองแล้ว"}
+                <Stat
+                  label={TH.motorcycleStatus.reserved ?? "จองแล้ว"}
                   value={summary?.inventory.reserved ?? 0}
-                  accent="text-yellow-600"
+                  tone="amber"
                 />
-                <StatCard
-                  title={TH.motorcycleStatus.sold ?? "ขายแล้ว"}
+                <Stat
+                  label={TH.motorcycleStatus.sold ?? "ขายแล้ว"}
                   value={summary?.inventory.sold ?? 0}
-                  accent="text-red-600"
+                  tone="gray"
                 />
-                <StatCard
-                  title="สัญญากำลังผ่อน"
+                <Stat
+                  label="สัญญากำลังผ่อน"
                   value={fin?.active_contracts ?? 0}
-                  accent="text-primary-700"
+                  tone="blue"
                 />
-                <StatCard title="ลูกค้าทั้งหมด" value={summary?.customers.total ?? 0} />
+                <Stat label="ลูกค้าทั้งหมด" value={summary?.customers.total ?? 0} />
               </div>
             </div>
 
             {/* Two panels: upcoming due + recent payments */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-gray-900">งวดใกล้ครบกำหนด</h3>
+              <Card
+                title="งวดใกล้ครบกำหนด"
+                action={
                   <Link href="/finance" className="text-xs text-primary-600 hover:underline font-medium">
                     ดูทั้งหมด →
                   </Link>
-                </div>
+                }
+              >
                 {summary && summary.upcoming_installments.length > 0 ? (
                   <ul className="divide-y divide-gray-100">
                     {summary.upcoming_installments.map((inst) => (
@@ -282,15 +266,16 @@ export default function DashboardPage() {
                     ไม่มีงวดใกล้ครบกำหนด 🎉
                   </p>
                 )}
-              </div>
+              </Card>
 
-              <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-gray-900">การชำระเงินล่าสุด</h3>
+              <Card
+                title="การชำระเงินล่าสุด"
+                action={
                   <Link href="/payments" className="text-xs text-primary-600 hover:underline font-medium">
                     ดูทั้งหมด →
                   </Link>
-                </div>
+                }
+              >
                 {summary && summary.recent_payments.length > 0 ? (
                   <ul className="divide-y divide-gray-100">
                     {summary.recent_payments.map((p) => (
@@ -325,7 +310,7 @@ export default function DashboardPage() {
                     ยังไม่มีการชำระเงิน
                   </p>
                 )}
-              </div>
+              </Card>
             </div>
 
             {/* Quick links */}

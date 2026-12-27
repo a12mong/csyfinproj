@@ -15,6 +15,7 @@ import CostField, {
   costPayload,
   type CostInput,
 } from "@/components/CostField";
+import { Button, Card, Facts, Field, Input, Notice, PageHeader } from "@/components/ui";
 import { useAuth } from "@/contexts/AuthContext";
 import LabelPhotos from "@/components/receiving/LabelPhotos";
 import { apiFetch, API_BASE_URL } from "@/lib/api";
@@ -51,9 +52,6 @@ interface EditForm {
   selling_price: string;
   status: MotorcycleStatus;
 }
-
-const INPUT =
-  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:bg-gray-100 disabled:text-gray-500";
 
 const formOf = (moto: Motorcycle): EditForm => ({
   model_version: moto.modelVersion ?? "",
@@ -187,11 +185,11 @@ export default function MotorcycleDetailPage() {
       <DashboardLayout>
         <div className="px-8 py-6">
           <div className="h-8 w-48 bg-gray-100 rounded animate-pulse mb-4" />
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-4">
+          <Card className="space-y-4 p-6">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="h-6 bg-gray-100 rounded animate-pulse" />
             ))}
-          </div>
+          </Card>
         </div>
       </DashboardLayout>
     );
@@ -201,9 +199,7 @@ export default function MotorcycleDetailPage() {
     return (
       <DashboardLayout>
         <div className="px-8 py-6">
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error ?? "ไม่พบข้อมูลรถ"}
-          </div>
+          <Notice tone="error">{error ?? "ไม่พบข้อมูลรถ"}</Notice>
           <Link
             href="/inventory"
             className="mt-4 inline-block text-sm text-primary-600 hover:underline"
@@ -218,338 +214,265 @@ export default function MotorcycleDetailPage() {
   return (
     <DashboardLayout>
       <div className="px-8 py-6 max-w-2xl">
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
-          <Link href="/inventory" className="hover:text-gray-700 transition-colors">
-            คลังสินค้า
-          </Link>
-          <span>/</span>
-          <span className="text-gray-900 font-medium">
-            {moto.brand} {moto.model}
-          </span>
-        </div>
-
-        {/* Header */}
-        <div className="flex items-start justify-between mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">
-              {moto.brand} {moto.model}
-            </h1>
-            <div className="flex items-center gap-3 mt-2">
-              <span className="text-sm text-gray-500">{moto.year}</span>
-              <StatusBadge status={moto.status} />
-            </div>
-          </div>
-          {!editing && canEdit && (
-            <button
-              onClick={startEditing}
-              className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              แก้ไข
-            </button>
-          )}
-        </div>
+        <PageHeader
+          title={`${moto.brand} ${moto.model}`}
+          badge={<StatusBadge status={moto.status} />}
+          note={`ปี ${moto.year}`}
+          trail={[{ href: "/inventory", label: "คลังสินค้า" }]}
+        >
+          {!editing && canEdit && <Button onClick={startEditing}>แก้ไข</Button>}
+        </PageHeader>
 
         {editing ? (
           /* Edit form */
-          <form
-            onSubmit={handleSave}
-            className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5"
-          >
-            <h2 className="text-sm font-semibold text-gray-700">
-              แก้ไขข้อมูลรถ
-            </h2>
+          <form onSubmit={handleSave}>
+            <Card className="space-y-5 p-6">
+              <h2 className="text-sm font-semibold text-gray-700">แก้ไขข้อมูลรถ</h2>
 
-            {saveError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                {saveError}
-              </div>
-            )}
+              {saveError && <Notice tone="error">{saveError}</Notice>}
 
-            <label className="block text-sm font-medium text-gray-700">
-              แบบ (SKU)
-              <input
-                type="text"
-                value={form.model_version}
-                onChange={(e) => setForm((f) => ({ ...f, model_version: e.target.value }))}
-                className={`${INPUT} mt-1 font-mono uppercase`}
-              />
-            </label>
-            {moto.card && (
-              <p className="text-sm text-gray-600">
-                รุ่นมาจาก item card {moto.card.model_version} ถ้าจะแก้ให้แก้ที่{" "}
-                <Link href="/inventory?tab=cards" className="text-primary-600 hover:underline">
-                  การ์ด
-                </Link>
-              </p>
-            )}
+              <Field label="แบบ (SKU)">
+                <Input
+                  type="text"
+                  value={form.model_version}
+                  onChange={(e) => setForm((f) => ({ ...f, model_version: e.target.value }))}
+                  className="font-mono uppercase"
+                />
+              </Field>
+              {moto.card && (
+                <p className="text-sm text-gray-600">
+                  รุ่นมาจาก item card {moto.card.model_version} ถ้าจะแก้ให้แก้ที่{" "}
+                  <Link href="/inventory?tab=cards" className="text-primary-600 hover:underline">
+                    การ์ด
+                  </Link>
+                </p>
+              )}
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                {BIKE_LABELS[0]}
-              </label>
-              <input
-                type="text"
-                required
-                disabled={!!moto.card}
-                value={form.model}
-                onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))}
-                className={INPUT}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <label className="block text-sm font-medium text-gray-700">
-                {BIKE_LABELS[1]}
-                <input
+              <Field label={BIKE_LABELS[0]}>
+                <Input
                   type="text"
                   required
-                  value={form.color}
-                  onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
-                  className={`${INPUT} mt-1`}
+                  disabled={!!moto.card}
+                  value={form.model}
+                  onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))}
                 />
-              </label>
-              <label className="block text-sm font-medium text-gray-700">
-                รหัสสี
-                <input
-                  type="text"
-                  value={form.model_code}
-                  placeholder="ถ้ามี"
-                  onChange={(e) => setForm((f) => ({ ...f, model_code: e.target.value }))}
-                  className={`${INPUT} mt-1 font-mono uppercase placeholder:font-sans placeholder:normal-case`}
-                />
-              </label>
-            </div>
+              </Field>
 
-            {(
-              [
-                ["chassis_number", BIKE_LABELS[2], canRenumber],
-                // Anyone who may edit can fill it in; only an admin changes one
-                ["engine_number", BIKE_LABELS[3], canRenumber || !moto.engineNumber],
-              ] as const
-            ).map(([key, label, mayChange]) => (
-                <label key={key} className="block text-sm font-medium text-gray-700">
-                  {label}
-                  <input
+              <div className="grid grid-cols-2 gap-4">
+                <Field label={BIKE_LABELS[1]}>
+                  <Input
+                    type="text"
+                    required
+                    value={form.color}
+                    onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
+                  />
+                </Field>
+                <Field label="รหัสสี">
+                  <Input
+                    type="text"
+                    value={form.model_code}
+                    placeholder="ถ้ามี"
+                    onChange={(e) => setForm((f) => ({ ...f, model_code: e.target.value }))}
+                    className="font-mono uppercase placeholder:font-sans placeholder:normal-case"
+                  />
+                </Field>
+              </div>
+
+              {(
+                [
+                  ["chassis_number", BIKE_LABELS[2], canRenumber],
+                  // Anyone who may edit can fill it in; only an admin changes one
+                  ["engine_number", BIKE_LABELS[3], canRenumber || !moto.engineNumber],
+                ] as const
+              ).map(([key, label, mayChange]) => (
+                <Field key={key} label={label}>
+                  <Input
                     type="text"
                     disabled={!mayChange}
                     required={key === "chassis_number" || !!moto.engineNumber}
                     value={form[key]}
                     onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-                    className={`${INPUT} mt-1 font-mono disabled:bg-gray-50 disabled:text-gray-500`}
+                    className="font-mono"
                   />
-                </label>
+                </Field>
               ))}
 
-            {canEditCost && costFromInvoice && (
-              <p className="text-sm text-gray-600">
-                ราคาทุนมาจากใบกำกับภาษีซื้อ {moto.purchaseInvoice!.number} ถ้าจะแก้ให้แก้ที่ใบกำกับ
-              </p>
-            )}
-            {canEditCost && !costFromInvoice && (
-              <CostField
-                value={cost}
-                onChange={(value) => {
-                  setCost(value);
-                  setSaveError(null);
-                }}
-                note={
-                  moto.costPrice != null && moto.costVat == null && !costChanged(cost, costOf(moto))
-                    ? "ราคาทุนเดิมไม่ได้ระบุ VAT"
-                    : undefined
-                }
-              />
-            )}
-
-            {canPrice && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  ราคาขายรวม VAT (บาท)
-                </label>
-                <input
-                  type="number"
-                  placeholder="ยังไม่ตั้งราคา"
-                  min={1}
-                  step={0.01}
-                  value={form.selling_price}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, selling_price: e.target.value }))
+              {canEditCost && costFromInvoice && (
+                <p className="text-sm text-gray-600">
+                  ราคาทุนมาจากใบกำกับภาษีซื้อ {moto.purchaseInvoice!.number} ถ้าจะแก้ให้แก้ที่ใบกำกับ
+                </p>
+              )}
+              {canEditCost && !costFromInvoice && (
+                <CostField
+                  value={cost}
+                  onChange={(value) => {
+                    setCost(value);
+                    setSaveError(null);
+                  }}
+                  note={
+                    moto.costPrice != null && moto.costVat == null && !costChanged(cost, costOf(moto))
+                      ? "ราคาทุนเดิมไม่ได้ระบุ VAT"
+                      : undefined
                   }
-                  className={INPUT}
                 />
+              )}
+
+              {canPrice && (
+                <Field label="ราคาขายรวม VAT (บาท)">
+                  <Input
+                    type="number"
+                    placeholder="ยังไม่ตั้งราคา"
+                    min={1}
+                    step={0.01}
+                    value={form.selling_price}
+                    onChange={(e) => setForm((f) => ({ ...f, selling_price: e.target.value }))}
+                  />
+                </Field>
+              )}
+
+              <Field label="สถานะ">
+                <Select
+                  aria-label="สถานะ"
+                  value={form.status}
+                  onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as MotorcycleStatus }))}
+                >
+                  {STATUS_OPTIONS.filter((opt) => (opt.value === "sold") === (moto.status === "sold")).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <div className="flex gap-2 pt-2">
+                <Button
+                  size="lg"
+                  onClick={() => {
+                    setEditing(false);
+                    setSaveError(null);
+                  }}
+                >
+                  ยกเลิก
+                </Button>
+                <Button type="submit" variant="primary" size="lg" disabled={saving}>
+                  {saving ? "กำลังบันทึก…" : "บันทึก"}
+                </Button>
               </div>
-            )}
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                สถานะ
-              </label>
-              <Select
-                aria-label="สถานะ"
-                value={form.status}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    status: e.target.value as MotorcycleStatus,
-                  }))
-                }
-                className={INPUT}
-              >
-                {STATUS_OPTIONS.filter((opt) => (opt.value === "sold") === (moto.status === "sold")).map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditing(false);
-                  setSaveError(null);
-                }}
-                className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-              >
-                {saving ? "กำลังบันทึก…" : "บันทึก"}
-              </button>
-            </div>
+            </Card>
           </form>
         ) : (
           /* Detail view */
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100">
-            {[
-              { label: "ยี่ห้อ", value: moto.brand },
-              { label: "ปี", value: moto.year },
-              ...(moto.modelVersion
-                ? [{ label: "แบบ (SKU)", value: moto.modelVersion }]
-                : []),
-              { label: BIKE_LABELS[0], value: moto.model },
-              { label: BIKE_LABELS[1], value: moto.modelCode ? `${moto.color} (รหัสสี ${moto.modelCode})` : moto.color },
-              { label: BIKE_LABELS[2], value: moto.chassisNumber },
-              {
-                label: BIKE_LABELS[3],
-                value: moto.engineNumber ?? (
-                  <span className="text-amber-700">ยังไม่มี กด แก้ไข เพื่อใส่จากตัวรถ หรือรอใบกำกับ</span>
-                ),
-              },
-              ...(moto.receiving
-                ? [
-                    {
-                      label: "ใบรับรถ",
-                      value: (
-                        <Link href={`/receiving?open=${moto.receiving.note_id}`} className="text-primary-600 hover:underline">
-                          {moto.receiving.note_number}
-                        </Link>
-                      ),
-                    },
-                    ...(moto.receiving.condition_note
-                      ? [{ label: "ตำหนิตอนรับ", value: moto.receiving.condition_note }]
-                      : []),
-                    ...(moto.receiving.label_photos.length > 0
-                      ? [
-                          {
-                            label: "รูปป้ายตอนรับ",
-                            value: (
-                              <LabelPhotos
-                                bike={moto}
-                                photos={moto.receiving.label_photos}
-                                urlOf={(photo) => `${API_BASE_URL}/motorcycles/${moto.id}/label-photos/${photo.id}`}
-                              />
-                            ),
-                          },
-                        ]
-                      : []),
-                    {
-                      label: "ใบกำกับภาษีซื้อ",
-                      value: !moto.purchaseInvoice ? (
-                        <span className="text-amber-700">รอใบกำกับ</span>
-                      ) : canOpenInvoice ? (
-                        <Link
-                          href={`/purchase-invoices?open=${moto.purchaseInvoice.id}`}
-                          className="text-primary-600 hover:underline"
-                        >
-                          {moto.purchaseInvoice.number}
-                          {moto.purchaseInvoice.status === "draft" && " (ร่าง)"}
-                        </Link>
-                      ) : (
-                        moto.purchaseInvoice.number
-                      ),
-                    },
-                  ]
-                : []),
-              {
-                label:
-                  moto.costPrice != null && moto.costVat == null
-                    ? "ราคาทุน (ไม่ได้ระบุว่าก่อนหรือรวม VAT)"
-                    : "ราคาทุนก่อน VAT",
-                value:
-                  moto.costPrice === undefined || !canSeeCost
-                    ? "ไม่มีสิทธิ์ดู"
-                    : moto.costPrice === null
-                      ? "รอใบกำกับภาษีซื้อ"
-                    : Number(moto.costPrice) === 0 && moto.costVat == null
-                      ? "ไม่ได้ระบุ"
-                      : formatPrice(moto.costPrice),
-              },
-              ...(moto.costPrice != null
-                ? [
-                    {
-                      label: "ยอด VAT",
-                      value: moto.costVat != null ? formatPrice(moto.costVat) : "ไม่ได้ระบุ",
-                    },
-                    {
-                      label: "ราคาทุนรวม VAT",
-                      value:
-                        moto.costVat != null
-                          ? formatPrice(Number(moto.costPrice) + Number(moto.costVat))
-                          : "—",
-                    },
-                  ]
-                : []),
-              {
-                label: "ราคาขายรวม VAT",
-                value:
-                  moto.sellingPrice === null ? (
-                    <span className="text-amber-700">ยังไม่ตั้งราคา ขายไม่ได้จนกว่าเจ้าของร้านจะตั้ง</span>
-                  ) : (
-                    <span className="font-semibold text-gray-900">
-                      {formatPrice(moto.sellingPrice)}
-                    </span>
+          <Card>
+            <Facts
+              rows={[
+                { label: "ยี่ห้อ", value: moto.brand },
+                { label: "ปี", value: moto.year },
+                ...(moto.modelVersion
+                  ? [{ label: "แบบ (SKU)", value: moto.modelVersion }]
+                  : []),
+                { label: BIKE_LABELS[0], value: moto.model },
+                { label: BIKE_LABELS[1], value: moto.modelCode ? `${moto.color} (รหัสสี ${moto.modelCode})` : moto.color },
+                { label: BIKE_LABELS[2], value: moto.chassisNumber },
+                {
+                  label: BIKE_LABELS[3],
+                  value: moto.engineNumber ?? (
+                    <span className="text-amber-700">ยังไม่มี กด แก้ไข เพื่อใส่จากตัวรถ หรือรอใบกำกับ</span>
                   ),
-              },
-              {
-                label: "สถานะ",
-                value: <StatusBadge status={moto.status} />,
-              },
-            ].map(({ label, value }) => (
-              <div
-                key={label}
-                className="flex items-center justify-between px-6 py-4"
-              >
-                <span className="text-sm text-gray-500">{label}</span>
-                <span className="text-sm text-gray-900">{value}</span>
-              </div>
-            ))}
-          </div>
+                },
+                ...(moto.receiving
+                  ? [
+                      {
+                        label: "ใบรับรถ",
+                        value: (
+                          <Link href={`/receiving?open=${moto.receiving.note_id}`} className="text-primary-600 hover:underline">
+                            {moto.receiving.note_number}
+                          </Link>
+                        ),
+                      },
+                      ...(moto.receiving.condition_note
+                        ? [{ label: "ตำหนิตอนรับ", value: moto.receiving.condition_note }]
+                        : []),
+                      ...(moto.receiving.label_photos.length > 0
+                        ? [
+                            {
+                              label: "รูปป้ายตอนรับ",
+                              value: (
+                                <LabelPhotos
+                                  bike={moto}
+                                  photos={moto.receiving.label_photos}
+                                  urlOf={(photo) => `${API_BASE_URL}/motorcycles/${moto.id}/label-photos/${photo.id}`}
+                                />
+                              ),
+                            },
+                          ]
+                        : []),
+                      {
+                        label: "ใบกำกับภาษีซื้อ",
+                        value: !moto.purchaseInvoice ? (
+                          <span className="text-amber-700">รอใบกำกับ</span>
+                        ) : canOpenInvoice ? (
+                          <Link
+                            href={`/purchase-invoices?open=${moto.purchaseInvoice.id}`}
+                            className="text-primary-600 hover:underline"
+                          >
+                            {moto.purchaseInvoice.number}
+                            {moto.purchaseInvoice.status === "draft" && " (ร่าง)"}
+                          </Link>
+                        ) : (
+                          moto.purchaseInvoice.number
+                        ),
+                      },
+                    ]
+                  : []),
+                {
+                  label:
+                    moto.costPrice != null && moto.costVat == null
+                      ? "ราคาทุน (ไม่ได้ระบุว่าก่อนหรือรวม VAT)"
+                      : "ราคาทุนก่อน VAT",
+                  value:
+                    moto.costPrice === undefined || !canSeeCost
+                      ? "ไม่มีสิทธิ์ดู"
+                      : moto.costPrice === null
+                        ? "รอใบกำกับภาษีซื้อ"
+                      : Number(moto.costPrice) === 0 && moto.costVat == null
+                        ? "ไม่ได้ระบุ"
+                        : formatPrice(moto.costPrice),
+                },
+                ...(moto.costPrice != null
+                  ? [
+                      {
+                        label: "ยอด VAT",
+                        value: moto.costVat != null ? formatPrice(moto.costVat) : "ไม่ได้ระบุ",
+                      },
+                      {
+                        label: "ราคาทุนรวม VAT",
+                        value:
+                          moto.costVat != null
+                            ? formatPrice(Number(moto.costPrice) + Number(moto.costVat))
+                            : "—",
+                      },
+                    ]
+                  : []),
+                {
+                  label: "ราคาขายรวม VAT",
+                  value:
+                    moto.sellingPrice === null ? (
+                      <span className="text-amber-700">ยังไม่ตั้งราคา ขายไม่ได้จนกว่าเจ้าของร้านจะตั้ง</span>
+                    ) : (
+                      <span className="font-semibold text-gray-900">
+                        {formatPrice(moto.sellingPrice)}
+                      </span>
+                    ),
+                },
+                {
+                  label: "สถานะ",
+                  value: <StatusBadge status={moto.status} />,
+                },
+              ]}
+            />
+          </Card>
         )}
 
-        <div className="mt-6">
-          <Link
-            href="/inventory"
-            className="text-sm text-gray-500 hover:text-gray-700 transition-colors"
-          >
-            ← กลับไปหน้าคลังสินค้า
-          </Link>
-        </div>
       </div>
     </DashboardLayout>
   );

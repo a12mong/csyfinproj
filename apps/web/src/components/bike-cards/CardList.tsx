@@ -6,7 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import type { BikeCardApi, CardListApi } from "@/lib/bikeCards";
 import CardForm from "./CardForm";
-import { Button, Input, Notice } from "@/components/ui";
+import { Button, Card, Input, Notice } from "@/components/ui";
 
 /** All item cards, and the SKUs in stock that have none yet */
 export default function CardList({ adding, onAddingDone }: { adding: boolean; onAddingDone: () => void }) {
@@ -80,41 +80,43 @@ export default function CardList({ adding, onAddingDone }: { adding: boolean; on
         placeholder="ค้นหาแบบ (SKU) หรือรุ่น"
         className="max-w-md"
       />
-      <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
-        {!list && !error && <li className="m-4 h-10 animate-pulse rounded-lg bg-gray-100" />}
-        {list && cards.length === 0 && (
-          <li className="px-4 py-10 text-center text-sm text-gray-500">
-            {list.cards.length === 0 ? "ยังไม่มี item card" : "ไม่พบ item card ที่ตรงกับคำค้น"}
-          </li>
-        )}
-        {cards.map((c) => {
-          const row = (
-            <span className="flex w-full items-center justify-between gap-3">
-              <span className="min-w-0">
-                <span className="block text-sm font-medium text-gray-900">{c.model}</span>
-                <span className="text-xs text-gray-500">
-                  <span className="font-mono">{c.model_version}</span> {c.brand}
+      <Card>
+        <ul className="divide-y divide-gray-100">
+          {!list && !error && <li className="m-4 h-10 animate-pulse rounded-lg bg-gray-100" />}
+          {list && cards.length === 0 && (
+            <li className="px-4 py-10 text-center text-sm text-gray-500">
+              {list.cards.length === 0 ? "ยังไม่มี item card" : "ไม่พบ item card ที่ตรงกับคำค้น"}
+            </li>
+          )}
+          {cards.map((c) => {
+            const row = (
+              <span className="flex w-full items-center justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-gray-900">{c.model}</span>
+                  <span className="text-xs text-gray-500">
+                    <span className="font-mono">{c.model_version}</span> {c.brand}
+                  </span>
+                </span>
+                <span className="shrink-0 text-right text-xs text-gray-500">
+                  ในสต็อก
+                  <span className="block text-sm font-semibold text-gray-900">{c.in_stock} คัน</span>
                 </span>
               </span>
-              <span className="shrink-0 text-right text-xs text-gray-500">
-                ในสต็อก
-                <span className="block text-sm font-semibold text-gray-900">{c.in_stock} คัน</span>
-              </span>
-            </span>
-          );
-          return (
-            <li key={c.id}>
-              {canEdit ? (
-                <button type="button" onClick={() => setEditing(c)} className="w-full px-4 py-3 text-left hover:bg-gray-50">
-                  {row}
-                </button>
-              ) : (
-                <span className="block px-4 py-3">{row}</span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+            );
+            return (
+              <li key={c.id}>
+                {canEdit ? (
+                  <button type="button" onClick={() => setEditing(c)} className="w-full px-4 py-3 text-left hover:bg-gray-50">
+                    {row}
+                  </button>
+                ) : (
+                  <span className="block px-4 py-3">{row}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
       {(editing || adding) && (
         <CardForm
           card={editing ?? {}}

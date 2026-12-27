@@ -13,7 +13,7 @@ import type { Sale, PaginatedResponse } from "@csyfinproj/shared";
 import EditCustomerForm from "./EditCustomerForm";
 import QrImage from "./QrImage";
 import type { CustomerDetail } from "./types";
-import { Badge, Button, buttonClass, HeadRow, Notice, PageHeader, TableCard, Th, type Tone } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, Empty, Facts, HeadRow, Notice, PageHeader, Stat, TableCard, Th, type Tone } from "@/components/ui";
 
 const SALE_STATUS_TONES: Record<string, Tone> = {
   active: "blue",
@@ -231,11 +231,11 @@ export default function CustomerDetailPage() {
       <DashboardLayout>
         <div className="px-8 py-6">
           <div className="h-8 w-48 bg-gray-100 rounded animate-pulse mb-4" />
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-4">
+          <Card className="p-6 space-y-4">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="h-6 bg-gray-100 rounded animate-pulse" />
             ))}
-          </div>
+          </Card>
         </div>
       </DashboardLayout>
     );
@@ -293,81 +293,70 @@ export default function CustomerDetailPage() {
 
         {/* Debt Summary Cards */}
         <div className="grid grid-cols-3 gap-4 mb-6">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            <p className="text-xs text-gray-500 mb-1">ยอดค่างวดคงเหลือ</p>
-            <p className="text-xl font-bold text-gray-900">
-              {formatPrice(customer.totalDebt)}
-            </p>
-            {customer.late_fee_debt > 0 && (
-              <p className="text-xs font-semibold text-red-600 mt-1">
-                ค่าปรับค้าง {formatPrice(customer.late_fee_debt)}
-              </p>
-            )}
-          </div>
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            <p className="text-xs text-gray-500 mb-1">ยอดที่ชำระแล้ว</p>
-            <p className="text-xl font-bold text-green-600">
-              {formatPrice(customer.paidAmount)}
-            </p>
-            <p className="text-[11px] text-gray-400 mt-1">ของสัญญาที่กำลังผ่อน รวมรายการที่รออนุมัติ</p>
-          </div>
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            <p className="text-xs text-gray-500 mb-1">เกินกำหนด</p>
-            <p className={`text-xl font-bold ${customer.overdueCount > 0 ? "text-red-600" : "text-gray-900"}`}>
-              {customer.overdueCount} งวด
-            </p>
-          </div>
+          <Stat
+            label="ยอดค่างวดคงเหลือ"
+            value={formatPrice(customer.totalDebt)}
+            note={
+              customer.late_fee_debt > 0 && (
+                <span className="font-semibold text-red-600">ค่าปรับค้าง {formatPrice(customer.late_fee_debt)}</span>
+              )
+            }
+          />
+          <Stat
+            label="ยอดที่ชำระแล้ว"
+            value={formatPrice(customer.paidAmount)}
+            tone="green"
+            note="ของสัญญาที่กำลังผ่อน รวมรายการที่รออนุมัติ"
+          />
+          <Stat label="เกินกำหนด" value={`${customer.overdueCount} งวด`} tone={customer.overdueCount > 0 ? "red" : "gray"} />
         </div>
 
         {/* Customer Info */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100 mb-6">
-          {[
-            { label: "ชื่อ-นามสกุล", value: customer.name },
-            { label: "เบอร์โทรศัพท์", value: customer.phone },
-            { label: "เลขบัตรประชาชน", value: <span className="font-mono text-xs">{customer.idCardNumber}</span> },
-            { label: "อีเมล", value: customer.email ?? "—" },
-            {
-              label: "LINE ID",
-              value: customer.lineId
-                ? `${customer.lineId}${customer.isLineLinked ? "" : " (ยังไม่เชื่อมต่อ)"}`
-                : "—",
-            },
-            { label: "ที่อยู่", value: customer.address ?? "—" },
-            {
-              label: "ประเภทลูกค้า",
-              value: TH.customerType[customer.type ?? "personal"] ?? "บุคคลทั่วไป",
-            },
-            {
-              label: "ความยินยอม (PDPA)",
-              value: customer.consentAcceptedAt ? (
-                `ยินยอมเมื่อ ${formatDate(customer.consentAcceptedAt)}`
-              ) : (
-                <span className="text-amber-700">ยังไม่ได้บันทึก</span>
-              ),
-            },
-          ].map(({ label, value }) => (
-            <div key={label} className="flex items-center justify-between px-6 py-4">
-              <span className="text-sm text-gray-500">{label}</span>
-              <span className="text-sm text-gray-900">{value}</span>
-            </div>
-          ))}
-        </div>
+        <Card className="mb-6">
+          <Facts
+            rows={[
+              { label: "ชื่อ-นามสกุล", value: customer.name },
+              { label: "เบอร์โทรศัพท์", value: customer.phone },
+              { label: "เลขบัตรประชาชน", value: <span className="font-mono text-xs">{customer.idCardNumber}</span> },
+              { label: "อีเมล", value: customer.email ?? "—" },
+              {
+                label: "LINE ID",
+                value: customer.lineId
+                  ? `${customer.lineId}${customer.isLineLinked ? "" : " (ยังไม่เชื่อมต่อ)"}`
+                  : "—",
+              },
+              { label: "ที่อยู่", value: customer.address ?? "—" },
+              {
+                label: "ประเภทลูกค้า",
+                value: TH.customerType[customer.type ?? "personal"] ?? "บุคคลทั่วไป",
+              },
+              {
+                label: "ความยินยอม (PDPA)",
+                value: customer.consentAcceptedAt ? (
+                  `ยินยอมเมื่อ ${formatDate(customer.consentAcceptedAt)}`
+                ) : (
+                  <span className="text-amber-700">ยังไม่ได้บันทึก</span>
+                ),
+              },
+            ]}
+          />
+        </Card>
 
         {/* Contracts */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm mb-6 overflow-hidden">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-            <h2 className="text-base font-semibold text-gray-900">
-              สัญญา <span className="text-sm font-normal text-gray-400">({customer.contracts.length})</span>
-            </h2>
-            {customer.contracts.length > 0 && hasPermission("contracts", "canView") && (
+        <Card
+          className="mb-6"
+          title={<>สัญญา <span className="text-sm font-normal text-gray-400">({customer.contracts.length})</span></>}
+          action={
+            customer.contracts.length > 0 && hasPermission("contracts", "canView") && (
               <Link
                 href={`/finance/${customer.id}`}
                 className="text-sm text-primary-600 hover:text-primary-700 font-medium"
               >
                 ดูตารางค่างวดทั้งหมด →
               </Link>
-            )}
-          </div>
+            )
+          }
+        >
           {customer.contracts.length === 0 ? (
             <p className="px-6 py-6 text-center text-sm text-gray-400">ยังไม่มีสัญญา</p>
           ) : (
@@ -396,10 +385,10 @@ export default function CustomerDetailPage() {
               ))}
             </ul>
           )}
-        </div>
+        </Card>
 
         {/* Identity documents (PDPA) */}
-        <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
+        <Card className="p-6 mb-6">
           <div className="flex items-center justify-between mb-1">
             <h2 className="text-base font-semibold text-gray-900">เอกสารยืนยันตัวตน</h2>
             <span className="text-[11px] text-gray-400">
@@ -450,10 +439,10 @@ export default function CustomerDetailPage() {
               </div>
             ))}
           </div>
-        </div>
+        </Card>
 
         {/* LINE Connection Card */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 mb-6 animate-fadeIn">
+        <Card className="p-6 mb-6 animate-fadeIn">
           <h2 className="text-base font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#06C755] text-white text-[10px] font-black">LINE</span>
             การเชื่อมต่อบัญชี LINE
@@ -625,7 +614,7 @@ export default function CustomerDetailPage() {
               </div>
             </div>
           )}
-        </div>
+        </Card>
 
         {/* Sales History */}
         <div>
@@ -639,15 +628,15 @@ export default function CustomerDetailPage() {
           </h2>
 
           {!canViewSales || salesError ? (
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center text-sm text-gray-400">
+            <Empty>
               {salesError ?? "ไม่มีสิทธิ์ดูรายการขาย"}
-            </div>
+            </Empty>
           ) : salesLoading ? (
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center text-sm text-gray-400">
+            <Empty>
               กำลังโหลด…
-            </div>
+            </Empty>
           ) : sales.length === 0 ? (
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center text-sm text-gray-400">
+            <Empty>
               ยังไม่มีรายการขาย{" "}
               {canCreateSale && (
                 <Link
@@ -657,7 +646,7 @@ export default function CustomerDetailPage() {
                   สร้างรายการใหม่?
                 </Link>
               )}
-            </div>
+            </Empty>
           ) : (
             <TableCard>
                   <thead>

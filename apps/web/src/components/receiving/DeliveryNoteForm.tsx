@@ -33,7 +33,7 @@ import {
   splitFrameEngine,
 } from "@/lib/receiving";
 import { priceDocument, sameMoney, toBaht, toSatang } from "@/lib/document-math";
-import { Button, buttonClass, Field, Input, inputLook, Notice, Textarea } from "@/components/ui";
+import { Button, buttonClass, Card, Field, Input, inputLook, Notice, Textarea } from "@/components/ui";
 
 /** The goods will be added to a stock item that sales can't pick */
 const isSwitchedOff = (part: KnownPart | null) => part !== null && "active" in part && part.active === false;
@@ -854,7 +854,7 @@ export default function DeliveryNoteForm({ note }: Props) {
       </section>
 
       {/* Document header */}
-      <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+      <Card className="p-5 space-y-4">
         <h2 className="text-sm font-semibold text-gray-900">ข้อมูลบนเอกสาร</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <Field label="ผู้จำหน่าย" required className="lg:col-span-2">
@@ -934,32 +934,34 @@ export default function DeliveryNoteForm({ note }: Props) {
             </Field>
           </div>
         </details>
-      </section>
+      </Card>
 
       {/* How the prices are typed */}
-      <label className="flex items-start gap-3 bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={includesVat}
-          onChange={(e) => {
-            vatTickChosen.current = true;
-            setIncludesVat(e.target.checked);
-          }}
-          className="mt-0.5 h-4 w-4"
-        />
-        <span>
-          <span className="block text-sm font-medium text-gray-900">ราคาที่กรอกรวม VAT แล้ว</span>
-          <span className="block text-xs text-gray-500 mt-0.5">
-            {includesVat
-              ? "ระบบแยกยอด VAT ออกจากราคาที่กรอกให้"
-              : "ไม่ติ๊ก = ราคาก่อน VAT เหมือนบนใบของยามาฮ่า ระบบบวก VAT ให้"}
+      <Card>
+        <label className="flex cursor-pointer items-start gap-3 px-5 py-4">
+          <input
+            type="checkbox"
+            checked={includesVat}
+            onChange={(e) => {
+              vatTickChosen.current = true;
+              setIncludesVat(e.target.checked);
+            }}
+            className="mt-0.5 h-4 w-4"
+          />
+          <span>
+            <span className="block text-sm font-medium text-gray-900">ราคาที่กรอกรวม VAT แล้ว</span>
+            <span className="block text-xs text-gray-500 mt-0.5">
+              {includesVat
+                ? "ระบบแยกยอด VAT ออกจากราคาที่กรอกให้"
+                : "ไม่ติ๊ก = ราคาก่อน VAT เหมือนบนใบของยามาฮ่า ระบบบวก VAT ให้"}
+            </span>
           </span>
-        </span>
-      </label>
+        </label>
+      </Card>
 
       {/* Motorcycles */}
       {showBikes && (
-        <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+        <Card className="p-5 space-y-4">
           <h2 className="text-sm font-semibold text-gray-900">รถจักรยานยนต์</h2>
           {bikes.map((bike, idx) => {
             const cell = (key: keyof BikeRow, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
@@ -1086,12 +1088,12 @@ export default function DeliveryNoteForm({ note }: Props) {
           >
             + เพิ่มรถอีกคัน
           </Button>
-        </section>
+        </Card>
       )}
 
       {/* Parts */}
       {showParts && (
-        <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-3">
+        <Card className="p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-gray-900">อะไหล่ / อุปกรณ์</h2>
             <label className="flex items-center gap-2 text-xs text-gray-600">
@@ -1262,11 +1264,11 @@ export default function DeliveryNoteForm({ note }: Props) {
             </table>
           </div>
           <Button onClick={() => setParts((rows) => [...rows, makePart()])} variant="link" size="md">+ เพิ่มรายการ</Button>
-        </section>
+        </Card>
       )}
 
       {/* Totals */}
-      <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+      <Card className="p-5">
         <table className="ml-auto text-sm">
           <thead>
             <tr className="text-xs text-gray-500">
@@ -1325,7 +1327,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                   ? `✓ ตรงกับเอกสาร ใช้ยอด VAT ตามเอกสาร (คำนวณได้ ${amountText(calculated.vat)})`
                   : "✓ ตรงกับเอกสาร"}
         </p>
-      </section>
+      </Card>
 
       {error && (
         <Notice tone="error">{error}</Notice>

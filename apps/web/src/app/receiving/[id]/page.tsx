@@ -10,7 +10,7 @@ import { confirm, toastSuccess, alertError } from "@/lib/swal";
 import { formatPrice, formatDate, formatDateTime, TH, sumMoney, todayLocalISO } from "@/lib/format";
 import { amountText, correctionDeadline, type DeliveryNoteDetailApi } from "@/lib/receiving";
 import { sameMoney } from "@/lib/document-math";
-import { Badge, Button, buttonClass, HeadRow, Notice, PageHeader, type Tone } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, HeadRow, Notice, PageHeader, Stat, type Tone } from "@/components/ui";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -134,17 +134,17 @@ export default function ReceivingDetailPage() {
           <div className="h-8 w-64 bg-gray-100 rounded animate-pulse mb-4" />
           <div className="grid grid-cols-4 gap-4 mb-6">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div
+              <Card
                 key={i}
-                className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 h-16 animate-pulse"
+                className="p-4 h-16 animate-pulse"
               />
             ))}
           </div>
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-4">
+          <Card className="p-6 space-y-4">
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="h-5 bg-gray-100 rounded animate-pulse" />
             ))}
-          </div>
+          </Card>
         </div>
       </DashboardLayout>
     );
@@ -267,44 +267,33 @@ export default function ReceivingDetailPage() {
                 ? [{ label: "ราคารวม VAT", value: formatPrice(note.grand_total) }]
                 : [{ label: "มูลค่ารวม", value: formatPrice(subtotal) }]),
           ].map((card) => (
-            <div
-              key={card.label}
-              className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3"
-            >
-              <p className="text-xs text-gray-500">{card.label}</p>
-              <p className="text-sm font-semibold text-gray-900 mt-0.5">
-                {card.value}
-              </p>
-            </div>
+            <Stat key={card.label} dense label={card.label} value={card.value} />
           ))}
         </div>
 
         {details.length > 0 && (
-          <dl className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 mb-6 grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-3">
-            {details.map((d) => (
-              <div key={d.label}>
-                <dt className="text-xs text-gray-500">{d.label}</dt>
-                <dd className="text-sm text-gray-900 mt-0.5">{d.value}</dd>
-              </div>
-            ))}
-          </dl>
+          <Card className="mb-6">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 px-5 py-4 md:grid-cols-4">
+              {details.map((d) => (
+                <div key={d.label}>
+                  <dt className="text-xs text-gray-500">{d.label}</dt>
+                  <dd className="text-sm text-gray-900 mt-0.5">{d.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
         )}
 
         {/* Notes */}
         {note.notes && (
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 mb-6">
+          <Card className="px-5 py-4 mb-6">
             <p className="text-xs text-gray-500 mb-1">หมายเหตุ</p>
             <p className="text-sm text-gray-700">{note.notes}</p>
-          </div>
+          </Card>
         )}
 
         {/* Items */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-gray-100">
-            <h2 className="text-sm font-semibold text-gray-900">
-              รายการที่รับเข้า
-            </h2>
-          </div>
+        <Card title="รายการที่รับเข้า">
 
           <div className="divide-y divide-gray-50">
             {note.items.map((item, idx) => (
@@ -459,7 +448,7 @@ export default function ReceivingDetailPage() {
               ))}
             </dl>
           )}
-        </div>
+        </Card>
       </div>
     </DashboardLayout>
   );

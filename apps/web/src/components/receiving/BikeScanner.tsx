@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Notice } from "@/components/ui";
 import { codeFits, parseBikeCode, type BikeNumbers } from "@/lib/bike-code";
 import { watchLabels, type Reading } from "@/lib/label-reader";
 import { pictureToJpeg, smallPhoto } from "@/lib/labelPhotos";
@@ -273,9 +274,9 @@ export default function BikeScanner({ bikes, onCode, onOther }: Props) {
         />
       </label>
       {problem && (
-        <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <Notice tone="warning" role="alert" className="mt-2">
           {problem}
-        </p>
+        </Notice>
       )}
     </div>
   );

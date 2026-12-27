@@ -8,7 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
 import { ShopCard } from "./ShopCard";
-import { Button, filterClass, Input, Notice, PageHeader } from "@/components/ui";
+import { Button, Card, filterClass, Input, Notice, PageHeader } from "@/components/ui";
 
 interface SettingRow {
   key: string;
@@ -111,17 +111,17 @@ export default function SystemSettingsPage() {
           <ShopCard canEdit={isAdmin} />
 
           {loading ? (
-            <div className="bg-white rounded-xl border border-gray-200 p-6 text-sm text-gray-400">
+            <Card className="p-6 text-sm text-gray-400">
               กำลังโหลด…
-            </div>
+            </Card>
           ) : loadError ? (
             <Notice tone="error">{loadError}</Notice>
           ) : (
             <div className="space-y-4">
               {settings.map((row) => (
-                <div
+                <Card
                   key={row.key}
-                  className="bg-white rounded-xl border border-gray-200 p-5 flex flex-wrap items-center gap-4"
+                  className="p-5 flex flex-wrap items-center gap-4"
                 >
                   <div className="flex-1 min-w-[240px]">
                     <p className="text-sm font-semibold text-gray-900">{row.label}</p>
@@ -131,7 +131,7 @@ export default function SystemSettingsPage() {
                   <Button onClick={() => save(row.key)} disabled={!isAdmin || savingKey === row.key} variant="primary">
                     {savingKey === row.key ? "กำลังบันทึก…" : "บันทึก"}
                   </Button>
-                </div>
+                </Card>
               ))}
               {!isAdmin && <p className="text-xs text-gray-500">เฉพาะ Admin เท่านั้นที่แก้การตั้งค่าได้</p>}
               <p className="text-sm text-gray-600">ยอดเงินแสดงสตางค์เสมอเมื่อมีเศษสตางค์</p>
