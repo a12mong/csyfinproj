@@ -6,7 +6,7 @@ import {
   getUserPermissions,
   updateUserPermissions,
 } from "./permissions.service.js";
-import { PAGES } from "../roles/roles.service.js";
+import { PAGES } from "../../lib/permissions.js";
 
 export const permissionsRouter: IRouter = Router();
 
@@ -15,7 +15,7 @@ export const permissionsRouter: IRouter = Router();
 // canDelete, derived from view/edit) and the full "<page>.<action>" map.
 permissionsRouter.get("/me", requireAuth, async (req, res) => {
   try {
-    const perms = await resolveUserPermissions(req.user!.sub, req.user!.role);
+    const perms = await resolveUserPermissions(req.user!);
     const permissions = PAGES.map((page) => ({
       page,
       canView: !!perms[`${page}.view`],

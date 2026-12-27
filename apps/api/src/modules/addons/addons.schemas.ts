@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { checkCostVat } from "../../lib/cost-vat.js";
-import { normalizeCode } from "../grn/document-math.js";
+import { normalizeCode } from "../../lib/document-math.js";
 
 const name = z.string().trim().min(1, "กรุณากรอกชื่อ").max(255, "ชื่อยาวเกินกำหนด");
 const price = z.number().nonnegative("ราคาต้องไม่ติดลบ");

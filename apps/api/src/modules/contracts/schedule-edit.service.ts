@@ -8,10 +8,10 @@ import {
   checkScheduleEdit,
   editLimits,
   formatBaht,
-  todayInBangkok,
   type RoundingStep,
   type ScheduleTerms,
 } from "./installment-schedule.js";
+import { todayInBangkok } from "../../lib/dates.js";
 
 /** The stored contract terms in the shape the schedule functions take. */
 export function termsOf(

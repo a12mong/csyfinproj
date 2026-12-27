@@ -1,6 +1,7 @@
 "use client";
 
 import Select from "@/components/Select";
+import { filterClass } from "@/components/ui";
 import { MONTHS, todayLocalISO } from "@/lib/format";
 
 const YEARS_BACK = 7;
@@ -13,12 +14,12 @@ export default function MonthInput({
   label,
   value,
   onChange,
-  className,
+  className = filterClass,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  className: string;
+  className?: string;
 }) {
   const [year, month] = value.split("-") as [string, string];
   const thisMonth = todayLocalISO().slice(0, 7);

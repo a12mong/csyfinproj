@@ -14,7 +14,7 @@ import {
   reactivateUser,
   resetPassword,
 } from "./users.service.js";
-import { passwordFormError } from "../auth/auth.schemas.js";
+import { passwordFormError } from "../auth/index.js";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { sendError } from "../../lib/http-error.js";
 

@@ -10,6 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, toNum, todayLocalISO } from "@/lib/format";
 import { alertError, toastSuccess } from "@/lib/swal";
+import { Button, Input, Label } from "@/components/ui";
 
 /**
  * What the API adds for the card. Optional: an API that is still on the version
@@ -72,13 +73,7 @@ export default function LateFeeCard({ contract, onChanged }: { contract: Contrac
       <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-gray-900">ค่าปรับชำระล่าช้า</h2>
         {canManage && fees && (
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className="px-3 py-1.5 text-xs font-medium text-primary-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            {fees.terms ? "แก้เงื่อนไขค่าปรับ" : "ตั้งค่าปรับ"}
-          </button>
+          <Button onClick={() => setEditing(true)} size="sm">{fees.terms ? "แก้เงื่อนไขค่าปรับ" : "ตั้งค่าปรับ"}</Button>
         )}
       </div>
 
@@ -138,13 +133,7 @@ export default function LateFeeCard({ contract, onChanged }: { contract: Contrac
                         {canManage && (
                           <td className="py-2 pl-3 text-right">
                             {line.outstanding > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setWaiving(line)}
-                                className="text-xs font-medium text-primary-600 hover:text-primary-700"
-                              >
-                                ยกเว้น
-                              </button>
+                              <Button onClick={() => setWaiving(line)} variant="link" size="sm">ยกเว้น</Button>
                             )}
                           </td>
                         )}
@@ -200,10 +189,6 @@ export default function LateFeeCard({ contract, onChanged }: { contract: Contrac
   );
 }
 
-const INPUT =
-  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
-const SAVE =
-  "w-full px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors";
 
 function TermsForm({
   contract,
@@ -248,18 +233,16 @@ function TermsForm({
       />
       {form.type !== "none" && (
         <div>
-          <label htmlFor="contract-late-fee-from" className="block text-sm text-gray-700 mb-1">
-            คิดกับงวดที่ครบกำหนดตั้งแต่ (เว้นว่าง = ทุกงวด)
-          </label>
-          <DateInput id="contract-late-fee-from" value={from} onChange={setFrom} className={INPUT} />
+          <Label htmlFor="contract-late-fee-from">คิดกับงวดที่ครบกำหนดตั้งแต่ (เว้นว่าง = ทุกงวด)</Label>
+          <DateInput id="contract-late-fee-from" value={from} onChange={setFrom} />
         </div>
       )}
       <p className="text-xs text-gray-500">
         ค่าปรับที่ยังไม่ได้รับจะคิดใหม่ตามเงื่อนไขนี้ ตรวจให้ตรงกับสัญญาที่ลูกค้าเซ็น
       </p>
-      <button type="button" onClick={save} disabled={saving || unset || lateFeeError(form) !== null} className={SAVE}>
+      <Button onClick={save} disabled={saving || unset || lateFeeError(form) !== null} variant="primary" className="w-full">
         {saving ? "กำลังบันทึก…" : "บันทึก"}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -297,10 +280,8 @@ function WaiveForm({
   return (
     <div className="space-y-3">
       <div>
-        <label htmlFor="waive-amount" className="block text-sm text-gray-700 mb-1">
-          จำนวนที่ยกเว้น (ค้าง {formatPrice(line.outstanding)})
-        </label>
-        <input
+        <Label htmlFor="waive-amount">จำนวนที่ยกเว้น (ค้าง {formatPrice(line.outstanding)})</Label>
+        <Input
           id="waive-amount"
           type="number"
           min={0.01}
@@ -308,18 +289,15 @@ function WaiveForm({
           step={0.01}
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          className={INPUT}
         />
       </div>
       <div>
-        <label htmlFor="waive-reason" className="block text-sm text-gray-700 mb-1">
-          เหตุผล <span className="text-red-500">*</span>
-        </label>
-        <input id="waive-reason" value={reason} onChange={(e) => setReason(e.target.value)} className={INPUT} />
+        <Label htmlFor="waive-reason" required>เหตุผล</Label>
+        <Input id="waive-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
       </div>
-      <button type="button" onClick={save} disabled={saving || !valid} className={SAVE}>
+      <Button onClick={save} disabled={saving || !valid} variant="primary" className="w-full">
         {saving ? "กำลังบันทึก…" : "ยกเว้นค่าปรับ"}
-      </button>
+      </Button>
     </div>
   );
 }

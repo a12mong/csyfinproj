@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { normalizeCode } from "../grn/document-math.js";
-import { isoDate, optionalText } from "../grn/delivery-notes.schemas.js";
+import { normalizeCode } from "../../lib/document-math.js";
+import { isoDate, optionalText } from "../grn/index.js";
 
 const money = z.number().nonnegative("จำนวนเงินต้องไม่ติดลบ").max(999_999_999);
 const code = (max: number) => optionalText(max).transform((v) => (v ? normalizeCode(v) : undefined));

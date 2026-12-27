@@ -104,6 +104,8 @@ describe("Finance: days", () => {
     expect(row.overdue_count).toBe(1);
     // The overdue one is the next to be paid, not skipped
     expect(row.next_due_date.slice(0, 10)).toBe(day(-1).toISOString().slice(0, 10));
+    const first = await prisma.installment.findFirstOrThrow({ where: { contractId: contract.id, installmentNumber: 1 } });
+    expect(row.next_due_id).toBe(first.id);
     expect((await get(`/customers/${customer.id}`)).overdue_count).toBe(1);
   });
 

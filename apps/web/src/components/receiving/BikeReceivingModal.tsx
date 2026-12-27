@@ -5,6 +5,7 @@ import Link from "next/link";
 import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import Select from "@/components/Select";
+import { Button } from "@/components/ui";
 import { useAuth } from "@/contexts/AuthContext";
 import { ApiError, apiFetch, API_BASE_URL } from "@/lib/api";
 import { codeFits, parseBikeCode } from "@/lib/bike-code";
@@ -35,9 +36,19 @@ import BikeScanner, { signal, type TakePicture } from "./BikeScanner";
 import LabelPhotos, { TakePhoto } from "./LabelPhotos";
 import { DoubtField, PaperCell, PaperDoubts, UnreadLine } from "./PaperCheck";
 import ReceivedBike, { type Mark } from "./ReceivedBike";
-import { APPROVE, CONFIRM, INPUT, MARKED, PLAIN, PRIMARY, SECONDARY } from "./styles";
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
+
+const INPUT =
+  "w-full rounded-lg border px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
+const PLAIN = "border-gray-300 bg-white";
+const MARKED = "border-amber-400 bg-amber-50";
+const PRIMARY =
+  "rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50";
+const APPROVE =
+  "rounded-lg bg-green-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-green-700 disabled:opacity-50";
+const SECONDARY =
+  "rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50";
 
 function Label({ text, hint, children }: { text: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -864,14 +875,9 @@ function Paper({
                 </li>
               ))}
             </ul>
-            <button
-              type="button"
-              onClick={() => setShowAll((v) => !v)}
-              aria-expanded={showAll}
-              className="mt-2 text-sm font-medium text-primary-600 hover:text-primary-700"
-            >
+            <Button variant="link" size="md" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll} className="mt-2">
               {showAll ? "ซ่อนรายการทุกคัน" : editable ? "ดูหรือแก้ทุกคัน" : "ดูทุกคัน"}
-            </button>
+            </Button>
           </>
         )}
         {(showAll || listed.length === 0) &&
@@ -1269,13 +1275,9 @@ function Scanning({
             {editable && shown?.received_at && shown.doubtful.includes("chassis_number") && (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-green-200 pt-2">
                 <p className="text-xs text-gray-700">เลขตัวถังนี้มาจากรูปใบส่งของ ตรงกับบนป้ายไหม</p>
-                <button
-                  type="button"
-                  onClick={() => saveBike(shown, { chassis_number: shown.chassis_number })}
-                  className="rounded-lg border border-green-600 bg-white px-3 py-1.5 text-sm font-medium text-green-700"
-                >
+                <Button variant="successPlain" onClick={() => saveBike(shown, { chassis_number: shown.chassis_number })}>
                   ตรงกัน
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -1483,9 +1485,9 @@ function FrameCheck({
       <PaperCell noteId={noteId} printed={bike.printed} cell="chassis_number" />
       <span className="flex max-w-md gap-2">
         <Cell bike={bike} field="chassis_number" label="เลขตัวถัง" disabled={false} save={save} className="font-mono uppercase" />
-        <button type="button" onClick={() => save(bike, { chassis_number: bike.chassis_number })} className={CONFIRM}>
+        <Button variant="successPlain" onClick={() => save(bike, { chassis_number: bike.chassis_number })} className="shrink-0">
           ตรงกัน
-        </button>
+        </Button>
       </span>
     </span>
   );
@@ -1504,7 +1506,6 @@ function FrameQuestion({
   save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null>;
 }) {
   const [editing, setEditing] = useState(false);
-  const button = "flex-1 rounded-lg border bg-white px-3 py-2 text-sm font-medium disabled:opacity-50";
   return (
     <div className="space-y-2">
       <p className="text-sm text-amber-900">เลขตัวถังอ่านจากรูปใบส่งของ ตรงกับใบจริงหรือบนป้ายไหม</p>
@@ -1513,17 +1514,17 @@ function FrameQuestion({
         <FrameCheck noteId={noteId} bike={bike} save={save} />
       ) : (
         <div className="flex gap-2">
-          <button type="button" disabled={busy} onClick={() => setEditing(true)} className={`${button} border-gray-300 text-gray-700 hover:bg-gray-50`}>
+          <Button disabled={busy} onClick={() => setEditing(true)} className="flex-1">
             แก้เลข
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="successPlain"
             disabled={busy}
             onClick={() => save(bike, { chassis_number: bike.chassis_number })}
-            className={`${button} border-green-600 text-green-700 hover:bg-green-50`}
+            className="flex-1"
           >
             ตรงกัน
-          </button>
+          </Button>
         </div>
       )}
     </div>

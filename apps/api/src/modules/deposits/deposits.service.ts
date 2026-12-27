@@ -1,13 +1,14 @@
 import type { CustomerDeposit, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { BIKE_FIELDS, bikeAnswer, bikeNumberHas, type BikeFields } from "../../lib/bike.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { nextDepositNumber } from "../../lib/doc-number.js";
 import { NEEDS_SLIP } from "../../lib/form.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
 import { FRESH_READS, lockDeposits, retryOnDeadlock, type Tx } from "../../lib/locks.js";
-import { addDepositEntry, changeDrawer, drawerStarted } from "../cash-drawer/cash-drawer.service.js";
-import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
-import { releaseBike, reserveBike } from "./bikes.js";
+import { addDepositEntry, changeDrawer, drawerStarted } from "../cash-drawer/index.js";
+import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
+import { releaseBike, reserveBike } from "../inventory/index.js";
 import type {
   CreateDepositInput,
   DecidePayoutInput,
@@ -19,13 +20,13 @@ import {
   DEPOSIT_LABELS,
   DEPOSIT_PURPOSE,
   depositFigures,
-  figuresOf,
+  depositFiguresOf,
   payoutStatus,
   settleDeposit,
-} from "./ledger.js";
+} from "../balances/index.js";
 
 const person = { select: { id: true, name: true } } as const;
-const bikeFields = { select: { id: true, brand: true, model: true, color: true, chassisNumber: true, status: true } } as const;
+const bikeFields = { select: { ...BIKE_FIELDS, id: true, status: true } } as const;
 
 const depositInclude = {
   customer: { select: { id: true, name: true, phone: true } },
@@ -53,8 +54,7 @@ const depositInclude = {
 } satisfies Prisma.CustomerDepositInclude;
 type FullDeposit = Prisma.CustomerDepositGetPayload<{ include: typeof depositInclude }>;
 
-const bikeOf = (m: { id: string; brand: string; model: string; color: string; chassisNumber: string; status: string } | null) =>
-  m && { id: m.id, name: `${m.brand} ${m.model}`, color: m.color, chassis_number: m.chassisNumber, status: m.status };
+const bikeOf = (m: (BikeFields & { id: string; status: string }) | null) => m && { ...bikeAnswer(m), status: m.status };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const stateOf = (p: { verified: boolean; rejectedAt: Date | null }) =>
@@ -118,7 +118,7 @@ function describe(d: FullDeposit) {
     created_at: d.createdAt,
     created_by: d.createdBy,
     closed_at: d.closedAt,
-    ...figuresOf(d),
+    ...depositFiguresOf(d),
     movements,
   };
 }
@@ -148,8 +148,8 @@ export async function listDeposits(filter: ListDepositsInput, { page, limit, ski
         { depositNumber: { contains: filter.q } },
         { customer: { name: { contains: filter.q } } },
         { customer: { phone: { contains: filter.q } } },
-        { motorcycle: { chassisNumber: { contains: filter.q } } },
-        { sale: { motorcycle: { chassisNumber: { contains: filter.q } } } },
+        { motorcycle: bikeNumberHas(filter.q) },
+        { sale: { motorcycle: bikeNumberHas(filter.q) } },
       ],
     }),
   };
@@ -182,7 +182,7 @@ export async function listDeposits(filter: ListDepositsInput, { page, limit, ski
     const mine = held.filter((d) => d.kind === kind);
     return {
       count: mine.length,
-      amount: mine.reduce((sum, d) => sum + Math.round(figuresOf(d).balance * 100), 0) / 100,
+      amount: mine.reduce((sum, d) => sum + Math.round(depositFiguresOf(d).balance * 100), 0) / 100,
     };
   };
   return {

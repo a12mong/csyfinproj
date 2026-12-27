@@ -50,6 +50,18 @@ pnpm dev
 
 See `docs/01_ARCHITECTURE.yml` for full system architecture.
 
+## Showing a motorcycle
+
+Wherever a motorcycle is shown, on a screen or on paper, four things come together and in this
+order: แบบ/รุ่นรถ, สี, หมายเลขตัวถัง, หมายเลขเครื่อง. Don't write them out by hand:
+
+- **Screens:** `apps/web/src/components/Bike.tsx`. `BikeHeads` and `BikeCells` give a table its four
+  columns (one column below 1280 px), `BikeText` is for cards, choices and dialogs, `BikeList` for
+  the page of one motorcycle or sale. An engine number that is not known yet shows as ยังไม่มี.
+- **API answers:** select `BIKE_FIELDS` from `apps/api/src/lib/bike.ts`, or the screen can't show them.
+- **Papers and reports:** `bikeCells`, `bikeText` and `bikeNumbers` from the same file, and
+  `bikeColumns` with `bikeOnReport` from `modules/reports/report.ts`.
+
 ## API Reference
 
 See `docs/03_API_CONTRACT.yml` for complete API endpoint documentation.
@@ -57,6 +69,23 @@ See `docs/03_API_CONTRACT.yml` for complete API endpoint documentation.
 ## Database Schema
 
 See `docs/02_DATABASE.yml` for table definitions and relationships.
+
+## Screen parts
+
+Every screen is built from the same parts, in `apps/web/src/components`. Look there first, and add to them
+rather than write a new one on a page. `tests/unit/web-ui.test.ts` counts what is still written by hand,
+and the count may only go down.
+
+| Need | Use |
+|---|---|
+| Button, link that looks like one, small × button | `Button`, `buttonClass()`, `IconButton` from `ui`. Filled blue for the main thing to do, `plain` beside it, `success` to approve, `danger` for what can't be undone. Sizes: `sm` in tables, `md` on pages, `lg` in forms |
+| Field with its name, hint and message | `Field` or `Label` with `Input` or `Textarea` from `ui`. `marked` is yellow for "check this", `wrong` is red |
+| Select box, date, month | `Select`, `DateInput`, `MonthInput` |
+| State of something | `Badge` from `ui`. Green done, amber waiting, red refused or late, blue under way, grey over |
+| Coloured box with a message | `Notice` from `ui` |
+| Top of a page, white box, table, pages of a list | `PageHeader`, `Card`, `TableCard` with `HeadRow`, `Th`, `EmptyRow` and `LoadingRows`, `Pager` from `ui` |
+| Tabs, and a choice between a few | `NavTabs`, `Pills`, `Segments`, `Choices` from `Tabs` |
+| Dialog with a form, question or message | `FormModal`, and `confirm`, `alertError`, `toastSuccess` from `lib/swal` |
 
 ## Dates
 

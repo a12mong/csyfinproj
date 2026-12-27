@@ -23,7 +23,7 @@ import { prisma } from "../../lib/prisma.js";
 import { saleReceivables } from "../../lib/sale-receivables.js";
 import { getShop } from "../../lib/shop.js";
 import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
-import { getPaperDates } from "../settings/settings.service.js";
+import { getPaperDates } from "../settings/index.js";
 
 export const contractsRouter: IRouter = Router();
 

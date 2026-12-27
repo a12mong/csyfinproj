@@ -1,4 +1,5 @@
 import { round2, sumMoney, toNum } from "@/lib/format";
+import type { CommissionState } from "@/lib/commission";
 import type { Deposit } from "@/lib/sales";
 
 export type SaleKind = "cash" | "finance_company" | "installment" | "wholesale";
@@ -38,7 +39,13 @@ export function takeDeposits(deposits: Deposit[], due: number): Array<{ deposit:
 }
 
 /** Everything the totals box shows for one motorcycle. The API works out the same when it saves. */
-export function saleFigures(kind: Exclude<SaleKind, "wholesale">, prices: Prices, addons: ChosenAddon[], deposits: Deposit[]) {
+export function saleFigures(
+  kind: Exclude<SaleKind, "wholesale">,
+  prices: Prices,
+  addons: ChosenAddon[],
+  deposits: Deposit[],
+  commissionState: CommissionState
+) {
   const price = toNum(prices.price);
   const discount = toNum(prices.discount);
   const net = Math.max(0, round2(price - discount));
@@ -49,7 +56,7 @@ export function saleFigures(kind: Exclude<SaleKind, "wholesale">, prices: Prices
   const uses = takeDeposits(deposits, Math.min(down, net));
   const fromDeposits = sumMoney(uses, (u) => u.amount);
   const transferFee = toNum(prices.transferFee);
-  const commission = kind === "finance_company" ? toNum(prices.commission) : 0;
+  const commission = kind === "finance_company" && commissionState === "known" ? toNum(prices.commission) : 0;
   const financeAmount = Math.max(0, round2(net - down + sumMoney(financed, (a) => a.price)));
   return {
     price,
@@ -65,6 +72,7 @@ export function saleFigures(kind: Exclude<SaleKind, "wholesale">, prices: Prices
     /** Owed on installments, or sent by the finance company */
     financeAmount,
     commission,
+    commissionAwaited: kind === "finance_company" && commissionState === "awaited",
     /** What the sale earns the shop, without the money it only holds */
     income: round2(net + sumMoney([...separately, ...financed], (a) => a.price) + commission),
   };

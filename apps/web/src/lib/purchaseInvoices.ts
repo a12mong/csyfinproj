@@ -1,3 +1,4 @@
+import type { Tone } from "@/components/ui";
 import type { FileApi } from "@/lib/bikeReceiving";
 
 // ─── API shapes (snake_case from backend) ─────────────────────────────────────
@@ -114,8 +115,8 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   cancelled: "ยกเลิก",
 };
 
-export const INVOICE_STATUS_STYLES: Record<InvoiceStatus, string> = {
-  draft: "bg-yellow-50 text-yellow-700",
-  confirmed: "bg-green-50 text-green-700",
-  cancelled: "bg-red-50 text-red-700",
+export const INVOICE_STATUS_TONES: Record<InvoiceStatus, Tone> = {
+  draft: "amber",
+  confirmed: "green",
+  cancelled: "red",
 };

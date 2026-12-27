@@ -1,6 +1,6 @@
 /** Turning what people type into Excel cells into dates, money and text. */
 import { formatThaiDate } from "../../lib/dates.js";
-import { MAX_RATE } from "../contracts/installment-schedule.js";
+import { MAX_RATE } from "../contracts/index.js";
 
 export type Parsed<T> = { ok: true; value: T | null } | { ok: false; message: string };
 

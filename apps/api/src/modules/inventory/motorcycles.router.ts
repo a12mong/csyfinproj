@@ -31,7 +31,7 @@ async function stripPrices<T extends Record<string, unknown>>(
   rows: T[]
 ): Promise<T[]> {
   if (!req.user) return rows;
-  const perms = await resolveUserPermissions(req.user.sub, req.user.role);
+  const perms = await resolveUserPermissions(req.user);
   const hideCost = !perms["inventory.view_cost_price"];
   const hideSelling = !perms["inventory.view_selling_price"];
   if (!hideCost && !hideSelling) return rows;

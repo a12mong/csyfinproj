@@ -9,7 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import type { ReceiptRef } from "@/lib/sales";
 import { BillList } from "./BillList";
 import { ReceiveForm, type Mode, type Preset } from "./ReceiveForm";
-import { Notice } from "./ui";
+import { Button, Notice, PageHeader } from "@/components/ui";
 
 /** Links from other pages choose what is paid: ?installmentId=, ?contractId=, ?saleId=&purpose=&addonId= */
 function presetFrom(params: URLSearchParams): Preset | null {
@@ -48,21 +48,13 @@ function PaymentsContent() {
 
   return (
     <div className="px-8 py-6">
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">รับชำระ</h1>
-          <p className="mt-1 text-sm text-gray-500">ตรวจและอนุมัติเงินที่รับ จัดตามบิล</p>
-        </div>
+      <PageHeader title="รับชำระ" note="ตรวจและอนุมัติเงินที่รับ จัดตามบิล" className="mb-4">
         {canRecord && (
-          <button
-            type="button"
-            onClick={() => setForm({ mode })}
-            className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-primary-700"
-          >
+          <Button onClick={() => setForm({ mode })} variant="primary" className="whitespace-nowrap">
             <span>+</span> รับชำระ
-          </button>
+          </Button>
         )}
-      </div>
+      </PageHeader>
       {saved && (
         <div className="mb-4" role="status">
           <Notice tone="success">

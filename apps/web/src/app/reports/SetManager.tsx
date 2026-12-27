@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { alertError, confirmDelete, toastSuccess } from "@/lib/swal";
 import SetForm from "./SetForm";
 import type { ReportInfo, ReportSet } from "./types";
+import { Button } from "@/components/ui";
 
 interface SetManagerProps {
   sets: ReportSet[];
@@ -58,22 +59,12 @@ export default function SetManager({ sets, reports, onChanged, onClose }: SetMan
               </p>
               <p className="text-xs text-gray-500">{set.reports.map(nameOf).join(" · ")}</p>
             </div>
-            <button type="button" onClick={() => setEditing(set)} className="text-xs font-medium text-primary-600 hover:underline">
-              แก้ไข
-            </button>
-            <button type="button" onClick={() => remove(set)} className="text-xs font-medium text-red-600 hover:underline">
-              ลบ
-            </button>
+            <Button onClick={() => setEditing(set)} variant="link" size="sm">แก้ไข</Button>
+            <Button onClick={() => remove(set)} variant="dangerLink" size="sm">ลบ</Button>
           </li>
         ))}
       </ul>
-      <button
-        type="button"
-        onClick={() => setEditing(null)}
-        className="mt-3 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-      >
-        + สร้างชุดใหม่
-      </button>
+      <Button onClick={() => setEditing(null)} className="mt-3">+ สร้างชุดใหม่</Button>
     </FormModal>
   );
 }

@@ -3,15 +3,16 @@
 import React, { useState } from "react";
 import { formatPrice, formatDateTime } from "@/lib/format";
 import { CHANNEL_LABELS, type NotificationBatch } from "../types";
+import { Badge, Button, type Tone } from "@/components/ui";
 
 const channelLabel = (channel: string | null) =>
   channel ? CHANNEL_LABELS[channel as keyof typeof CHANNEL_LABELS] ?? channel : null;
 
-const BATCH_STATUS_BADGES: Record<string, { label: string; cls: string }> = {
-  pending: { label: "รอส่ง", cls: "bg-gray-100 text-gray-600" },
-  processing: { label: "กำลังส่ง", cls: "bg-blue-50 text-blue-700" },
-  completed: { label: "ดำเนินการแล้ว", cls: "bg-green-50 text-green-700" },
-  failed: { label: "ไม่สำเร็จ", cls: "bg-red-100 text-red-700" },
+const BATCH_STATUS_BADGES: Record<string, { label: string; tone: Tone }> = {
+  pending: { label: "รอส่ง", tone: "gray" },
+  processing: { label: "กำลังส่ง", tone: "blue" },
+  completed: { label: "ดำเนินการแล้ว", tone: "green" },
+  failed: { label: "ไม่สำเร็จ", tone: "red" },
 };
 
 interface BatchesTabProps {
@@ -29,12 +30,7 @@ export default function BatchesTab({ batches, loading, onRefresh }: BatchesTabPr
         <p className="text-xs text-gray-500">
           ตรวจสอบย้อนหลังได้ว่าส่งครั้งไหน ถึงใคร ผ่านช่องทางอะไร สำเร็จหรือไม่
         </p>
-        <button
-          onClick={onRefresh}
-          className="text-xs text-primary-600 hover:text-primary-700 font-medium"
-        >
-          รีเฟรช
-        </button>
+        <Button onClick={onRefresh} variant="link" size="sm">รีเฟรช</Button>
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto">
@@ -88,17 +84,12 @@ export default function BatchesTab({ batches, loading, onRefresh }: BatchesTabPr
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${badge.cls}`}>
-                          {badge.label}
-                        </span>
+                        <Badge tone={badge.tone}>{badge.label}</Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => setExpandedBatchId(expanded ? null : batch.id)}
-                          className="text-xs text-primary-600 hover:underline font-medium"
-                        >
+                        <Button onClick={() => setExpandedBatchId(expanded ? null : batch.id)} variant="link" size="sm">
                           {expanded ? "ซ่อน" : "รายละเอียด"}
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                     {expanded && (

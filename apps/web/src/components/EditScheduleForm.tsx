@@ -7,9 +7,8 @@ import { apiFetch } from "@/lib/api";
 import { usePreview } from "@/lib/usePreview";
 import { formatDate, formatPrice, interestRateLabel } from "@/lib/format";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
+import { Button, Input, Label } from "@/components/ui";
 
-const INPUT =
-  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
 
 /**
  * Edit a contract's schedule before its first installment starts. Principal and
@@ -89,23 +88,18 @@ export default function EditScheduleForm({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="edit-months" className="block text-sm font-medium text-gray-700 mb-1">
-            จำนวนงวด
-          </label>
-          <input
+          <Label htmlFor="edit-months">จำนวนงวด</Label>
+          <Input
             id="edit-months"
             type="number"
             min={1}
             max={limits?.maxInstallments ?? 120}
             value={months}
             onChange={(e) => setMonths(e.target.value)}
-            className={INPUT}
           />
         </div>
         <div>
-          <label htmlFor="edit-first-due" className="block text-sm font-medium text-gray-700 mb-1">
-            วันครบกำหนดงวดแรก
-          </label>
+          <Label htmlFor="edit-first-due">วันครบกำหนดงวดแรก</Label>
           <DateInput
             id="edit-first-due"
             required
@@ -113,33 +107,21 @@ export default function EditScheduleForm({
             max={limits?.maxFirstDueDate.slice(0, 10)}
             value={firstDue}
             onChange={setFirstDue}
-            className={INPUT}
           />
         </div>
       </div>
 
       <div>
-        <label htmlFor="edit-amount" className="block text-sm font-medium text-gray-700 mb-1">
-          ค่างวดต่อเดือน (บาท)
-        </label>
+        <Label htmlFor="edit-amount">ค่างวดต่อเดือน (บาท)</Label>
         <div className="flex gap-2">
-          <input
-            id="edit-amount"
-            type="number"
-            min={0}
-            step={0.01}
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className={INPUT}
-          />
-          <button
-            type="button"
+          <Input id="edit-amount" type="number" min={0} step={0.01} value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <Button
             disabled={!limits || preview.loading}
             onClick={() => limits && setAmount(String(limits.standardMonthlyAmount))}
-            className="shrink-0 px-3 py-2 text-sm font-medium text-primary-600 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+            className="shrink-0"
           >
             ใช้ยอดตามสูตร
-          </button>
+          </Button>
         </div>
         {limits && !preview.loading && (
           <p className="mt-1 text-xs text-gray-500">
@@ -194,36 +176,22 @@ export default function EditScheduleForm({
       )}
 
       <div>
-        <label htmlFor="edit-reason" className="block text-sm font-medium text-gray-700 mb-1">
-          เหตุผลที่แก้ <span className="text-red-500">*</span>
-        </label>
-        <input
+        <Label htmlFor="edit-reason" required>เหตุผลที่แก้</Label>
+        <Input
           id="edit-reason"
-          type="text"
           maxLength={500}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           placeholder="เช่น ลูกค้าขอเลื่อนวันครบกำหนดเป็นวันที่ 1"
-          className={INPUT}
         />
         <p className="mt-1 text-xs text-gray-500">บันทึกไว้ในประวัติการใช้งาน พร้อมตารางเดิมและชื่อผู้แก้</p>
       </div>
 
       <div className="flex gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-        >
-          ยกเลิก
-        </button>
-        <button
-          type="submit"
-          disabled={!canSave || saving}
-          className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-        >
+        <Button onClick={onCancel} size="lg">ยกเลิก</Button>
+        <Button type="submit" disabled={!canSave || saving} variant="primary" size="lg" className="flex-1">
           {saving ? "กำลังบันทึก…" : "บันทึกตารางใหม่"}
-        </button>
+        </Button>
       </div>
     </form>
   );

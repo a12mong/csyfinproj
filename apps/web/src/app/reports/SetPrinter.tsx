@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import Select from "@/components/Select";
-import { FIELD, SetPeriodField, describePick } from "./PeriodPicker";
+import { SetPeriodField, describePick } from "./PeriodPicker";
 import { defaultPick, printReports, setPeriod } from "./period";
 import type { ReportInfo, ReportSet } from "./types";
+import { Button, filterClass } from "@/components/ui";
 
 interface SetPrinterProps {
   sets: ReportSet[];
@@ -23,9 +24,7 @@ export default function SetPrinter({ sets, reports, onManage }: SetPrinterProps)
 
   const set = sets.find((s) => s.id === chosen) ?? sets.find((s) => namesIn(s).length > 0) ?? sets[0];
   const manage = onManage && (
-    <button type="button" onClick={onManage} className="font-medium text-primary-600 hover:underline">
-      {set ? "จัดการชุด" : "สร้างชุดรายงาน"}
-    </button>
+    <Button onClick={onManage} variant="link">{set ? "จัดการชุด" : "สร้างชุดรายงาน"}</Button>
   );
   if (!set) return manage && <p className="text-sm">{manage}</p>;
 
@@ -35,7 +34,7 @@ export default function SetPrinter({ sets, reports, onManage }: SetPrinterProps)
   return (
     <div className="space-y-1 lg:text-right">
       <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:justify-end">
-        <Select aria-label="ชุดรายงาน" value={set.id} onChange={(e) => setChosen(e.target.value)} className={FIELD}>
+        <Select aria-label="ชุดรายงาน" value={set.id} onChange={(e) => setChosen(e.target.value)} className={filterClass}>
           {sets.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -47,15 +46,15 @@ export default function SetPrinter({ sets, reports, onManage }: SetPrinterProps)
           value={pick}
           onChange={(value) => setPicks((old) => ({ ...old, [set.period]: value }))}
         />
-        <button
-          type="button"
+        <Button
           disabled={names.length === 0}
           aria-label={`พิมพ์${set.name} ${describePick(set.period, pick)}`}
           onClick={() => printReports(set.reports, setPeriod(set.period, pick))}
-          className="px-4 py-1.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm whitespace-nowrap"
+          variant="primary"
+          className="whitespace-nowrap"
         >
           พิมพ์ทั้งชุด
-        </button>
+        </Button>
       </div>
       <p className="text-xs text-gray-500">
         {names.join(" · ")}

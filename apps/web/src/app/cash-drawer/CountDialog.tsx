@@ -5,11 +5,11 @@ import FormModal from "@/components/FormModal";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatDate, formatDateTime, formatPrice, round2, sumMoney } from "@/lib/format";
 import { toastSuccess } from "@/lib/swal";
-import { Notice } from "../payments/ui";
-import { Badge, Button, Difference, StatementTable, errorText, paymentDetail, paymentLabel } from "./parts";
+import { StatusBadge, Difference, StatementTable, errorText, paymentDetail, paymentLabel } from "./parts";
 import { EntryTable, approvable, type EntryActions } from "./EntryTable";
 import { ReasonDialog } from "./ReasonDialog";
 import type { CountDetail, Statement } from "./types";
+import { Button, Notice } from "@/components/ui";
 
 function Pieces({ pieces }: { pieces: Record<string, number> }) {
   const rows = Object.entries(pieces).sort(([a], [b]) => Number(b) - Number(a));
@@ -146,7 +146,7 @@ export function CountDialog({
             </dl>
             <div className="space-y-1 text-sm text-gray-600">
               <p>
-                <Badge status={count.status} />
+                <StatusBadge status={count.status} />
               </p>
               <p>
                 นับโดย {count.counted_by.name} · {formatDateTime(count.counted_at)}
@@ -233,12 +233,10 @@ export function CountDialog({
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-4">
           {canReturn && (
-            <Button onClick={() => setReturning(true)} disabled={busy}>
-              {count.is_start ? "ตั้งใหม่" : "ตีกลับให้นับใหม่"}
-            </Button>
+            <Button onClick={() => setReturning(true)} disabled={busy}>{count.is_start ? "ตั้งใหม่" : "ตีกลับให้นับใหม่"}</Button>
           )}
           {canApprove && (
-            <Button tone="primary" onClick={approve} disabled={busy}>
+            <Button variant="primary" onClick={approve} disabled={busy}>
               {busy ? "กำลังบันทึก…" : pending.length > 0 ? `อนุมัติยอดและ ${pending.length} รายการ` : "อนุมัติยอด"}
             </Button>
           )}

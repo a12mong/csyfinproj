@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
-import { formatThaiDate } from "../../lib/dates.js";
+import { formatThaiDate, todayInBangkok } from "../../lib/dates.js";
 import { prisma } from "../../lib/prisma.js";
 import { SHEETS } from "./columns.js";
 import { parseWorkbook } from "./parse.js";
@@ -15,7 +15,7 @@ import {
   type PlanResult,
 } from "./plan.js";
 import { formatIso, formatSatang, nameKey } from "./values.js";
-import { MAX_RATE, ROUNDING_STEPS, todayInBangkok } from "../contracts/installment-schedule.js";
+import { MAX_RATE, ROUNDING_STEPS } from "../contracts/index.js";
 import type { CompleteContractInput } from "./schemas.js";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -61,7 +61,7 @@ export interface PreviewRow {
   missing: MissingInfo[];
   summary: null | {
     contract_date: string;
-    motorcycle: string | null;
+    motorcycle: { brand: string; model: string; color: string; chassis_number: string; engine_number: string } | null;
     hp_price: number;
     down_payment: number;
     num_installments: number;
@@ -209,7 +209,13 @@ function summarize(p: ContractPlan, existingCustomer: boolean, today: Date): Pre
   const paid = sum(p.installments.map((i) => i.paid));
   return {
     contract_date: formatIso(p.contractDate),
-    motorcycle: p.bike ? `${p.bike.brand} ${p.bike.model} ${p.bike.color}` : null,
+    motorcycle: p.bike && {
+      brand: p.bike.brand,
+      model: p.bike.model,
+      color: p.bike.color,
+      chassis_number: p.bike.chassis,
+      engine_number: p.bike.engine,
+    },
     hp_price: p.hpPrice / 100,
     down_payment: p.down / 100,
     num_installments: p.installments.length,

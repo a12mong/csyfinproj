@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
-import { dayOf } from "./format.js";
+import { dayAfter, dayOf, startOf } from "./format.js";
 
 // Stock on any past day is worked out from the documents that moved it: receiving
 // notes, sales, cancelled sales and changes by hand. Nothing keeps a daily balance.
@@ -133,26 +133,45 @@ export const waitingDeliveries = (day: Date) =>
 
 // ─── Parts and accessories ────────────────────────────────────────────────────
 
-const partInclude = {
-  stockAdjustments: { include: { user: { select: { name: true } } } },
-  saleAddons: { include: { sale: { include: saleDocuments } } },
-  deliveryNoteItems: {
-    where: { deliveryNote: { stockPosted: true, status: { not: "cancelled" } } },
-    include: { deliveryNote: { select: { noteNumber: true, receivedDate: true, verifiedAt: true, createdAt: true } } },
-  },
-} satisfies Prisma.AddonInclude;
+/** With what moved a part after that day. A sale of long ago counts when it was cancelled since. */
+const partInclude = (since: Date) => {
+  const moment = { gte: startOf(dayAfter(since)) };
+  return {
+    stockAdjustments: { where: { createdAt: moment }, include: { user: { select: { name: true } } } },
+    saleAddons: {
+      where: {
+        sale: {
+          OR: [
+            { saleDate: { gt: since } },
+            { status: "cancelled", cancelledAt: moment },
+            { status: "cancelled", cancelledAt: null },
+          ],
+        },
+      },
+      include: { sale: { include: saleDocuments } },
+    },
+    deliveryNoteItems: {
+      where: { deliveryNote: { stockPosted: true, status: { not: "cancelled" }, receivedDate: { gt: since } } },
+      include: { deliveryNote: { select: { noteNumber: true, receivedDate: true, verifiedAt: true, createdAt: true } } },
+    },
+  } satisfies Prisma.AddonInclude;
+};
 
-export type StockPart = Prisma.AddonGetPayload<{ include: typeof partInclude }>;
+export type StockPart = Prisma.AddonGetPayload<{ include: ReturnType<typeof partInclude> }>;
 
-export function stockedParts(): Promise<StockPart[]> {
+/**
+ * Parts and accessories, with their movements after that day. The balance is counted
+ * back from today's stock (see stockAt), so older ones are never needed.
+ */
+export function stockedParts(since: Date): Promise<StockPart[]> {
   return prisma.addon.findMany({
     where: { type: { not: "service" } },
-    include: partInclude,
+    include: partInclude(since),
     orderBy: [{ sku: "asc" }, { name: "asc" }, { id: "asc" }],
   });
 }
 
-/** Every recorded movement of a part, oldest first. */
+/** The movements that came with the part, oldest first. */
 export function partEvents(part: StockPart): StockEvent[] {
   const events: StockEvent[] = part.deliveryNoteItems.map(({ deliveryNote, quantity }) => ({
     day: deliveryNote.receivedDate,
@@ -176,8 +195,9 @@ export function partEvents(part: StockPart): StockEvent[] {
 }
 
 /**
- * Pieces at the end of that day, counted back from today's stock. Changes made
- * before they were recorded are therefore part of the balance, not missing from it.
+ * Pieces at the end of that day, counted back from today's stock: `events` must hold
+ * every movement after it. Changes made before they were recorded are therefore part
+ * of the balance, not missing from it.
  */
 export function stockAt(part: { stockQty: number }, events: readonly StockEvent[], day: Date): number {
   return part.stockQty - totalOf(events.filter((e) => e.day > day));

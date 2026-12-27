@@ -8,15 +8,16 @@ import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
 import { formatPrice, formatDate, sumMoney } from "@/lib/format";
 import { CHANNEL_LABELS, type UpcomingDue, type ReminderChannel } from "../types";
+import { Badge, Button, EmptyRow, type Tone } from "@/components/ui";
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-const BUCKET_BADGES: Record<string, { label: string; cls: string }> = {
-  overdue: { label: "เกินกำหนด", cls: "bg-red-100 text-red-700" },
-  today: { label: "ครบกำหนดวันนี้", cls: "bg-amber-100 text-amber-700" },
-  upcoming: { label: "ใกล้ครบกำหนด", cls: "bg-blue-50 text-blue-700" },
+const BUCKET_BADGES: Record<string, { label: string; tone: Tone }> = {
+  overdue: { label: "เกินกำหนด", tone: "red" },
+  today: { label: "ครบกำหนดวันนี้", tone: "amber" },
+  upcoming: { label: "ใกล้ครบกำหนด", tone: "blue" },
 };
 
 interface DueTabProps {
@@ -150,16 +151,16 @@ export default function DueTab({
             {canSendReminder && " — เลือกรายการเพื่อส่งแจ้งเตือนแบบกลุ่ม"}
           </p>
           {data && data.summary.partial_count > 0 && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-orange-100 text-orange-700">
+            <Badge tone="orange">
               ⚠ ค้างชำระบางส่วน {data.summary.partial_count} งวด รวม{" "}
               {formatPrice(data.summary.partial_amount)} — ควรติดตาม
-            </span>
+            </Badge>
           )}
           {data && data.summary.advance_count > 0 && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-700">
+            <Badge tone="sky">
               ℹ ชำระล่วงหน้า {data.summary.advance_count} งวด (คงเหลือ{" "}
               {formatPrice(data.summary.advance_amount)})
-            </span>
+            </Badge>
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -185,13 +186,9 @@ export default function DueTab({
                 <option value="sms">SMS (ยังไม่เปิดใช้)</option>
                 <option value="email">อีเมล (ยังไม่เปิดใช้)</option>
               </Select>
-              <button
-                onClick={handleBulkSend}
-                disabled={selectedIds.size === 0 || bulkSending}
-                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-40 transition-colors"
-              >
+              <Button onClick={handleBulkSend} disabled={selectedIds.size === 0 || bulkSending} variant="primary" size="sm">
                 {bulkSending ? "กำลังส่ง…" : `ส่งแจ้งเตือน (${selectedIds.size})`}
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -235,11 +232,7 @@ export default function DueTab({
                 </tr>
               ))
             ) : !data || data.items.length === 0 ? (
-              <tr>
-                <td colSpan={columns} className="px-4 py-10 text-center text-sm text-gray-400">
-                  {data ? "ไม่มีงวดครบกำหนดในช่วงนี้ 🎉" : "ไม่มีข้อมูล"}
-                </td>
-              </tr>
+              <EmptyRow columns={columns}>{data ? "ไม่มีงวดครบกำหนดในช่วงนี้ 🎉" : "ไม่มีข้อมูล"}</EmptyRow>
             ) : (
               data.items.map((item) => {
                 const badge = BUCKET_BADGES[item.bucket] ?? BUCKET_BADGES["upcoming"]!;
@@ -274,13 +267,9 @@ export default function DueTab({
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="text-xs text-gray-500">{item.customer?.phone}</span>
                         {item.customer?.isLineLinked ? (
-                          <span className="inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-green-50 text-green-700 border border-green-200">
-                            LINE
-                          </span>
+                          <Badge tone="green">LINE</Badge>
                         ) : (
-                          <span className="inline-flex px-1.5 py-0.5 rounded-full text-[10px] bg-gray-50 text-gray-400 border border-gray-200">
-                            ยังไม่เชื่อม LINE
-                          </span>
+                          <Badge>ยังไม่เชื่อม LINE</Badge>
                         )}
                       </div>
                     </td>
@@ -309,20 +298,12 @@ export default function DueTab({
                       )}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <span
-                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${badge.cls}`}
-                      >
-                        {badge.label}
-                      </span>
+                      <Badge tone={badge.tone}>{badge.label}</Badge>
                       {item.status === "partially_paid" &&
                         (item.bucket === "upcoming" ? (
-                          <span className="block mt-1 mx-auto w-fit px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-100 text-sky-700">
-                            ชำระล่วงหน้าบางส่วน
-                          </span>
+                          <Badge tone="sky" className="mt-1 mx-auto w-fit">ชำระล่วงหน้าบางส่วน</Badge>
                         ) : (
-                          <span className="block mt-1 mx-auto w-fit px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-100 text-orange-700">
-                            ค้างชำระบางส่วน
-                          </span>
+                          <Badge tone="orange" className="mt-1 mx-auto w-fit">ค้างชำระบางส่วน</Badge>
                         ))}
                     </td>
                   </tr>

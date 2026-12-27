@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { checkCostVat } from "../../lib/cost-vat.js";
-import { normalizeCode } from "../grn/document-math.js";
+import { normalizeCode } from "../../lib/document-math.js";
 
 const requiredText = (message: string, max = 255) =>
   z.string().trim().min(1, message).max(max, "ข้อความยาวเกินกำหนด");

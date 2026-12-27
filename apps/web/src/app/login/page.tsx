@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import type { User } from "@csyfinproj/shared";
+import { Button, Input, Label, Notice } from "@/components/ui";
 
 interface LoginResponse {
   user: User;
@@ -60,63 +61,44 @@ export default function LoginPage() {
           <h2 className="mb-6 text-xl font-semibold text-gray-800">เข้าสู่ระบบ</h2>
 
           {expired && !error && (
-            <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              เซสชันหมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบใหม่
-            </div>
+            <Notice tone="warning" className="mb-4">เซสชันหมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบใหม่</Notice>
           )}
 
           {error && (
-            <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-              {error}
-            </div>
+            <Notice tone="error" className="mb-4">{error}</Notice>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label
-                htmlFor="username"
-                className="block text-sm font-medium text-gray-700"
-              >
-                ชื่อผู้ใช้หรืออีเมล
-              </label>
-              <input
+              <Label htmlFor="username">ชื่อผู้ใช้หรืออีเมล</Label>
+              <Input
                 id="username"
-                type="text"
                 autoComplete="username"
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className="mt-1"
                 placeholder="ชื่อผู้ใช้"
               />
             </div>
 
             <div>
-              <label
-                htmlFor="password"
-                className="block text-sm font-medium text-gray-700"
-              >
-                รหัสผ่าน
-              </label>
-              <input
+              <Label htmlFor="password">รหัสผ่าน</Label>
+              <Input
                 id="password"
                 type="password"
                 autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className="mt-1"
                 placeholder="••••••••"
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="mt-2 w-full rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
+            <Button type="submit" disabled={isSubmitting} variant="primary" className="mt-2 w-full">
               {isSubmitting ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบ"}
-            </button>
+            </Button>
           </form>
         </div>
       </div>

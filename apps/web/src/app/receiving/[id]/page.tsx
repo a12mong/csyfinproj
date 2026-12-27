@@ -10,25 +10,26 @@ import { confirm, toastSuccess, alertError } from "@/lib/swal";
 import { formatPrice, formatDate, formatDateTime, TH, sumMoney, todayLocalISO } from "@/lib/format";
 import { amountText, correctionDeadline, type DeliveryNoteDetailApi } from "@/lib/receiving";
 import { sameMoney } from "@/lib/document-math";
+import { Badge, Button, buttonClass, HeadRow, Notice, PageHeader, type Tone } from "@/components/ui";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const STATUS_STYLES: Record<string, string> = {
-  pending: "bg-yellow-50 text-yellow-700",
-  verified: "bg-green-50 text-green-700",
-  cancelled: "bg-red-50 text-red-700",
+const STATUS_TONES: Record<string, Tone> = {
+  pending: "amber",
+  verified: "green",
+  cancelled: "red",
 };
 
-const MOTO_STATUS_STYLES: Record<string, string> = {
-  in_stock: "bg-green-50 text-green-700",
-  reserved: "bg-yellow-50 text-yellow-700",
-  sold: "bg-red-50 text-red-700",
+const MOTO_STATUS_TONES: Record<string, Tone> = {
+  in_stock: "green",
+  reserved: "amber",
+  sold: "red",
 };
 
-const ITEM_TYPE_STYLES: Record<string, string> = {
-  motorcycle: "bg-indigo-50 text-indigo-700",
-  part: "bg-orange-50 text-orange-700",
-  accessory: "bg-purple-50 text-purple-700",
+const ITEM_TYPE_TONES: Record<string, Tone> = {
+  motorcycle: "indigo",
+  part: "orange",
+  accessory: "purple",
 };
 
 const ITEM_TYPE_TH: Record<string, string> = {
@@ -155,9 +156,7 @@ export default function ReceivingDetailPage() {
     return (
       <DashboardLayout>
         <div className="px-4 sm:px-8 py-6 max-w-5xl">
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 mb-4">
-            {error ?? "ไม่พบใบรับสินค้า"}
-          </div>
+          <Notice tone="error" className="mb-4">{error ?? "ไม่พบใบรับสินค้า"}</Notice>
           <Link
             href="/receiving"
             className="text-sm text-primary-600 hover:underline"
@@ -203,82 +202,51 @@ export default function ReceivingDetailPage() {
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 py-6 max-w-5xl">
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
-          <Link href="/receiving" className="hover:text-gray-700 transition-colors">
-            รับสินค้าเข้า
-          </Link>
-          <span>/</span>
-          <span className="text-gray-900 font-medium">{note.note_number}</span>
-        </div>
-
-        {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-bold text-gray-900">
-                {note.note_number}
-              </h1>
-              <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                  STATUS_STYLES[note.status] ?? "bg-gray-100 text-gray-500"
-                }`}
-              >
-                {TH.grnStatus[note.status] ?? note.status}
-              </span>
-            </div>
-            <p className="text-sm text-gray-500 mt-1">{note.supplier_name}</p>
-          </div>
-
+        <PageHeader
+          title={note.note_number}
+          badge={<Badge tone={STATUS_TONES[note.status] ?? "gray"}>{TH.grnStatus[note.status] ?? note.status}</Badge>}
+          note={note.supplier_name}
+          trail={[{ href: "/receiving", label: "รับสินค้าเข้า" }]}
+        >
           {isPending && mayEdit && (
-            <div className="flex flex-wrap gap-2 shrink-0">
+            <>
               {waitsForStock && (
                 <Link
                   href={`/receiving/${note.id}/edit`}
-                  className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                  className={buttonClass()}
                 >
                   แก้ไข
                 </Link>
               )}
-              <button
-                onClick={handleCancel}
-                disabled={actionLoading}
-                className="px-4 py-2 text-sm font-medium text-red-600 bg-white border border-red-300 rounded-lg hover:bg-red-50 disabled:opacity-50 transition-colors"
-              >
-                ยกเลิกใบรับ
-              </button>
-              <button
-                onClick={handleVerify}
-                disabled={actionLoading}
-                className="px-4 py-2 text-sm font-medium text-white bg-green-600 border border-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
-              >
+              <Button onClick={handleCancel} disabled={actionLoading} variant="dangerPlain">ยกเลิกใบรับ</Button>
+              <Button onClick={handleVerify} disabled={actionLoading} variant="success">
                 {note.stock_posted ? "ตรวจรับ" : "ตรวจรับเข้าสต็อก"}
-              </button>
-            </div>
+              </Button>
+            </>
           )}
-        </div>
+        </PageHeader>
 
         {waitsForStock && (
-          <div className="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+          <Notice tone="warning" className="mb-4">
             ของในใบนี้ยังไม่เข้าสต็อก กด &quot;ตรวจรับเข้าสต็อก&quot; เมื่อนับของครบแล้ว
-          </div>
+          </Notice>
         )}
         {bikesWithoutPrice.length > 0 && (
-          <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <Notice tone="warning" className="mb-4">
             ยังไม่มีราคาขาย: {bikesWithoutPrice.map((it) => it.description).join(", ")} ตรวจรับได้เลย
             เจ้าของร้านตั้งราคาทีหลังในคลังสินค้า
-          </div>
+          </Notice>
         )}
         {totalDiffers && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <Notice tone="error" className="mb-4">
             รายการรวมได้ {formatPrice(itemsTotal)} ไม่ตรงกับราคารวม VAT บนเอกสาร{" "}
             {formatPrice(note.grand_total)}
-          </div>
+          </Notice>
         )}
         {deadline && note.status !== "cancelled" && !deadlinePassed && (
-          <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          <Notice tone="info" className="mb-4">
             ถ้าเอกสารผิด แจ้งยามาฮ่าแก้ได้ถึง {formatDate(deadline)} (7 วันนับจากวันที่เอกสาร)
-          </div>
+          </Notice>
         )}
 
         {/* Info cards */}
@@ -345,14 +313,9 @@ export default function ReceivingDetailPage() {
                 <div className="flex items-start justify-between mb-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs text-gray-400">#{idx + 1}</span>
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                        ITEM_TYPE_STYLES[item.item_type] ??
-                        "bg-gray-100 text-gray-600"
-                      }`}
-                    >
+                    <Badge tone={ITEM_TYPE_TONES[item.item_type] ?? "gray"}>
                       {ITEM_TYPE_TH[item.item_type] ?? item.item_type}
-                    </span>
+                    </Badge>
                     {item.part_number && (
                       <span className="text-sm font-mono text-gray-600">{item.part_number}</span>
                     )}
@@ -403,7 +366,7 @@ export default function ReceivingDetailPage() {
                     <div className="mt-3 rounded-lg border border-gray-100 overflow-x-auto">
                       <table className="w-full text-xs">
                         <thead>
-                          <tr className="bg-gray-50 border-b border-gray-100">
+                          <HeadRow>
                             <th className="text-left px-3 py-2 font-medium text-gray-500">
                               รุ่น / ปี
                             </th>
@@ -420,7 +383,7 @@ export default function ReceivingDetailPage() {
                               สถานะ
                             </th>
                             <th className="px-3 py-2" />
-                          </tr>
+                          </HeadRow>
                         </thead>
                         <tbody>
                           {item.motorcycles.map((moto) => (
@@ -441,14 +404,9 @@ export default function ReceivingDetailPage() {
                                 {moto.engineNumber}
                               </td>
                               <td className="px-3 py-2">
-                                <span
-                                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-medium ${
-                                    MOTO_STATUS_STYLES[moto.status] ??
-                                    "bg-gray-100 text-gray-500"
-                                  }`}
-                                >
+                                <Badge tone={MOTO_STATUS_TONES[moto.status] ?? "gray"}>
                                   {TH.motorcycleStatus[moto.status] ?? moto.status}
-                                </span>
+                                </Badge>
                               </td>
                               <td className="px-3 py-2 text-right">
                                 <Link

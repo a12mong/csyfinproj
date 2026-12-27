@@ -10,8 +10,8 @@ import {
   toBaht,
   toSatang,
   type PricedDocument,
-} from "./document-math.js";
-import { fillFromCards } from "../bike-cards/service.js";
+} from "../../lib/document-math.js";
+import { fillFromCards } from "../bike-cards/index.js";
 import { parseDocumentText, type ReadBike } from "./document-parser.js";
 import { readDocumentPhoto } from "./document-reader.js";
 import type {

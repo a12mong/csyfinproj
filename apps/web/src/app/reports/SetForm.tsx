@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/api";
 import { toastSuccess } from "@/lib/swal";
 import { Pills } from "@/components/Tabs";
 import type { ReportInfo, ReportSet } from "./types";
+import { Button, IconButton, Input, Label, Notice } from "@/components/ui";
 
 interface SetFormProps {
   /** Null when making a new one */
@@ -56,26 +57,15 @@ export default function SetForm({ set, reports, onSaved, onCancel }: SetFormProp
     }
   }
 
-  const small = "h-7 w-7 rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-30";
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
+        <Notice tone="error">{error}</Notice>
       )}
       <div>
-        <label htmlFor="set-name" className="block text-sm font-medium text-gray-700 mb-1">
-          ชื่อชุด
-        </label>
-        <input
-          id="set-name"
-          value={name}
-          maxLength={100}
-          onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-        />
+        <Label htmlFor="set-name">ชื่อชุด</Label>
+        <Input id="set-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
       </div>
 
       <div>
@@ -94,26 +84,15 @@ export default function SetForm({ set, reports, onSaved, onCancel }: SetFormProp
                 <span className="flex-1 text-gray-900">
                   {i + 1}. {label}
                 </span>
-                <button type="button" aria-label={`เลื่อน${label}ขึ้น`} disabled={i === 0} onClick={() => move(i, -1)} className={small}>
+                <IconButton label={`เลื่อน${label}ขึ้น`} disabled={i === 0} onClick={() => move(i, -1)}>
                   ↑
-                </button>
-                <button
-                  type="button"
-                  aria-label={`เลื่อน${label}ลง`}
-                  disabled={i === chosen.length - 1}
-                  onClick={() => move(i, 1)}
-                  className={small}
-                >
+                </IconButton>
+                <IconButton label={`เลื่อน${label}ลง`} disabled={i === chosen.length - 1} onClick={() => move(i, 1)}>
                   ↓
-                </button>
-                <button
-                  type="button"
-                  aria-label={`เอา${label}ออก`}
-                  onClick={() => setChosen((keys) => keys.filter((k) => k !== key))}
-                  className={small}
-                >
+                </IconButton>
+                <IconButton label={`เอา${label}ออก`} onClick={() => setChosen((keys) => keys.filter((k) => k !== key))}>
                   ✕
-                </button>
+                </IconButton>
               </li>
             );
           })}
@@ -121,34 +100,17 @@ export default function SetForm({ set, reports, onSaved, onCancel }: SetFormProp
         {others.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-2">
             {others.map((r) => (
-              <button
-                key={r.key}
-                type="button"
-                onClick={() => setChosen((keys) => [...keys, r.key])}
-                className="px-3 py-1.5 text-xs font-medium rounded-full border border-primary-500 text-primary-700 hover:bg-primary-50"
-              >
-                + {r.name}
-              </button>
+              <Button key={r.key} size="sm" onClick={() => setChosen((keys) => [...keys, r.key])}>+ {r.name}</Button>
             ))}
           </div>
         )}
       </div>
 
       <div className="flex gap-3 pt-2 border-t border-gray-100">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-        >
-          ยกเลิก
-        </button>
-        <button
-          type="submit"
-          disabled={busy}
-          className="flex-1 px-5 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-        >
+        <Button onClick={onCancel}>ยกเลิก</Button>
+        <Button type="submit" disabled={busy} variant="primary" size="lg" className="flex-1">
           {busy ? "กำลังบันทึก…" : "บันทึก"}
-        </button>
+        </Button>
       </div>
     </form>
   );

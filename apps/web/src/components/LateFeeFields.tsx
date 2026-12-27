@@ -2,8 +2,10 @@
 
 import type { LateFeeTerms } from "@csyfinproj/shared";
 import Select from "@/components/Select";
+import { Choices } from "@/components/Tabs";
 import { formatPrice } from "@/lib/format";
 import { usePreview } from "@/lib/usePreview";
+import { Input, Label, Notice } from "@/components/ui";
 
 /** The most the Contract Committee's hire-purchase notice allows, % per year of the overdue amount */
 export const LEGAL_CAP_RATE = 5;
@@ -92,8 +94,6 @@ export function fromLateFeeForm(form: LateFeeForm): LateFeeTerms | null {
 const EXAMPLE_AMOUNT = 2500;
 const EXAMPLE_DAYS = 30;
 
-const INPUT =
-  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
 
 /** Late fee terms: used for the shop's default, a new contract and an existing one. */
 export default function LateFeeFields({
@@ -135,27 +135,16 @@ export default function LateFeeFields({
   return (
     <fieldset className="space-y-3">
       <legend className="block text-sm font-medium text-gray-700 mb-1">ค่าปรับชำระล่าช้า</legend>
-      <div className="grid grid-cols-3 gap-2">
-        {TYPES.map((t) => (
-          <button
-            key={t.value}
-            type="button"
-            aria-pressed={!unset && form.type === t.value}
-            onClick={() =>
-              (unset || t.value !== form.type) &&
-              // The number means something else in the other unit, so it is cleared
-              set({ type: t.value, value: "", period: t.value === "fixed" ? "day" : "year" })
-            }
-            className={`rounded-lg border px-2 py-2 text-sm font-medium transition-colors ${
-              !unset && form.type === t.value
-                ? "border-primary-500 bg-primary-50 text-primary-700"
-                : "border-gray-200 text-gray-600 hover:border-gray-300"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Choices
+        label="ค่าปรับชำระล่าช้า"
+        options={TYPES}
+        value={unset ? null : form.type}
+        onChange={(type) =>
+          (unset || type !== form.type) &&
+          // The number means something else in the other unit, so it is cleared
+          set({ type, value: "", period: type === "fixed" ? "day" : "year" })
+        }
+      />
 
       {unset && (
         <p className="text-xs text-gray-500">
@@ -167,26 +156,22 @@ export default function LateFeeFields({
         <>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="late-fee-value" className="block text-sm text-gray-700 mb-1">
-                ค่าปรับ <span className="text-red-500">*</span>
-              </label>
-              <input
+              <Label htmlFor="late-fee-value" required>ค่าปรับ</Label>
+              <Input
                 id="late-fee-value"
                 type="number"
                 min={0}
                 step={0.01}
                 value={form.value}
                 onChange={(e) => set({ value: e.target.value })}
-                className={INPUT}
               />
             </div>
             <div>
-              <label htmlFor="late-fee-period" className="block text-sm text-gray-700 mb-1">หน่วย</label>
+              <Label htmlFor="late-fee-period">หน่วย</Label>
               <Select
                 id="late-fee-period"
                 value={form.period}
                 onChange={(e) => set({ period: e.target.value as LateFeeForm["period"] })}
-                className={INPUT}
               >
                 {PERIODS[form.type].map((p) => (
                   <option key={p.value} value={p.value}>{p.label}</option>
@@ -194,25 +179,23 @@ export default function LateFeeFields({
               </Select>
             </div>
             <div>
-              <label htmlFor="late-fee-grace" className="block text-sm text-gray-700 mb-1">ผ่อนผันให้ (วัน)</label>
-              <input
+              <Label htmlFor="late-fee-grace">ผ่อนผันให้ (วัน)</Label>
+              <Input
                 id="late-fee-grace"
                 type="number"
                 min={0}
                 max={60}
                 value={form.grace_days}
                 onChange={(e) => set({ grace_days: e.target.value })}
-                className={INPUT}
               />
               <p className="mt-1 text-xs text-gray-500">ช้าไม่เกินนี้ไม่คิด ถ้าเกินจะนับจากวันครบกำหนด</p>
             </div>
             <div>
-              <label htmlFor="late-fee-rounding" className="block text-sm text-gray-700 mb-1">การปัดเศษ</label>
+              <Label htmlFor="late-fee-rounding">การปัดเศษ</Label>
               <Select
                 id="late-fee-rounding"
                 value={form.round_down ? "down" : "none"}
                 onChange={(e) => set({ round_down: e.target.value === "down" })}
-                className={INPUT}
               >
                 <option value="down">ปัดลงเป็นบาทเต็ม</option>
                 <option value="none">ไม่ปัด (มีสตางค์)</option>
@@ -225,7 +208,8 @@ export default function LateFeeFields({
               <input type="checkbox" checked={form.capped} onChange={(e) => set({ capped: e.target.checked })} />
               จำกัดไม่เกิน
             </label>
-            <input
+            <Input
+              dense
               type="number"
               aria-label="เพดานค่าปรับ % ต่อปี"
               min={0}
@@ -233,17 +217,17 @@ export default function LateFeeFields({
               value={form.cap_rate}
               disabled={!form.capped}
               onChange={(e) => set({ cap_rate: e.target.value })}
-              className="w-20 rounded-lg border border-gray-300 px-2 py-1 text-sm disabled:bg-gray-100 disabled:text-gray-400"
+              className="!w-20"
             />
             <span>% ต่อปีของค่างวดที่ค้าง</span>
           </div>
 
           {error && <p className="text-xs text-red-600">{error}</p>}
           {aboveLegal && (
-            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <Notice tone="warning">
               สคบ. กำหนดให้คิดค่าปรับสัญญาเช่าซื้อรถได้ไม่เกิน {LEGAL_CAP_RATE}% ต่อปีของค่างวดที่ค้าง
               ค่าที่ตั้งไว้อาจเกินเพดานนี้
-            </p>
+            </Notice>
           )}
           {terms && example && (
             <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 space-y-0.5">

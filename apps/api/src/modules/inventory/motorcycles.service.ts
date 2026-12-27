@@ -3,7 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import { assertCostVat, costUpdate } from "../../lib/cost-vat.js";
 import { httpError } from "../../lib/http-error.js";
 import { formatFile } from "../../lib/receiving-files.js";
-import { fillFromCards, formatCard } from "../bike-cards/service.js";
+import { fillFromCards, formatCard } from "../bike-cards/index.js";
 import type { CreateMotorcycleInput, ListMotorcyclesInput, SetPricesInput, UpdateMotorcycleInput } from "./motorcycles.schemas.js";
 
 function formatMotorcycle(m: {

@@ -4,9 +4,9 @@ import { formatThaiDate, todayInBangkok } from "../../lib/dates.js";
 import { httpError } from "../../lib/http-error.js";
 import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
 import { getShop } from "../../lib/shop.js";
-import { overdueInstallment, remainingOf } from "../finance/money.js";
+import { overdueInstallment, remainingOf } from "../installments/index.js";
 import type { SendRemindersInput, GetLogsQuery, SendGreetingInput } from "./notifications.schemas.js";
-import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
+import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
 
 const PAGE_SIZE = 20;
 

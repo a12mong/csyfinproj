@@ -1,15 +1,22 @@
 import type { ReportColumn, ReportRow, ReportSheet } from "./types";
 
 const ALIGN = { left: "text-left", right: "text-right", center: "text-center" } as const;
-/** Alignment, and a line where one group of columns meets the next, as between income and expense */
+/** Side padding: narrower where there are many columns */
+const paddingOf = (columns: ReportColumn[]) => (columns.length > 10 ? "px-1.5" : "px-2");
+/** Padding, alignment, and a line where one group of columns meets the next, as between income and expense */
 const styleOf = (columns: ReportColumn[], i: number, align = columns[i]!.align ?? "left") => {
   const [before, group] = [columns[i - 1]?.group, columns[i]!.group];
-  return `${ALIGN[align]} ${before && group && before !== group ? "border-l border-gray-200 pl-4" : ""}`;
+  return `${paddingOf(columns)} ${ALIGN[align]} ${before && group && before !== group ? "border-l border-gray-200 pl-4" : ""}`;
 };
-const HEAD = "px-2 py-2 first:pl-4 last:pr-4 font-medium text-gray-500 align-bottom whitespace-normal";
-const CELL = "px-2 py-1.5 first:pl-4 last:pr-4 text-gray-700";
-/** Cells keep to one line (globals.css); only longer Thai text may wrap */
-const wrapOf = (text: string) => (/[ก-๙]/.test(text) && text.length > 20 ? "min-w-[9rem] whitespace-normal" : "tabular-nums");
+const HEAD = "py-2 first:pl-4 last:pr-4 font-medium text-gray-500 align-bottom whitespace-normal";
+const CELL = "py-1.5 first:pl-4 last:pr-4 text-gray-700";
+/** Cells keep to one line (globals.css); only longer names may wrap */
+const wrapOf = (text: string) =>
+  text.includes("\n")
+    ? `whitespace-pre-line tabular-nums ${text.length > 24 ? "min-w-[8.5rem]" : ""}`
+    : text.length > 20 && /[ก-๙]| .* /.test(text)
+      ? "min-w-[8.5rem] whitespace-normal"
+      : "tabular-nums";
 
 function TableHead({ columns }: { columns: ReportColumn[] }) {
   if (!columns.some((c) => c.group)) {
@@ -76,7 +83,7 @@ function TableRow({ row, columns }: { row: ReportRow; columns: ReportColumn[] })
   return (
     <tr className={isTotal ? "font-semibold bg-gray-50/70" : "hover:bg-gray-50"}>
       {isTotal && (
-        <td colSpan={labelled} className={CELL}>
+        <td colSpan={labelled} className={`${CELL} ${paddingOf(columns)}`}>
           {row.label}
         </td>
       )}

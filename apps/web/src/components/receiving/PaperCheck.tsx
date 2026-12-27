@@ -1,10 +1,10 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { Button, Input } from "@/components/ui";
 import { API_BASE_URL } from "@/lib/api";
 import { doubtsOf, type BikeApi, type BikeNoteApi, type BoxApi, type Doubt, type PrintedApi } from "@/lib/bikeReceiving";
 import { describe } from "./BikeFacts";
-import { CONFIRM, INPUT, MARKED, PLAIN } from "./styles";
 
 /**
  * What staff look at after a photo of the delivery note was read: only the cells
@@ -12,6 +12,9 @@ import { CONFIRM, INPUT, MARKED, PLAIN } from "./styles";
  */
 
 type Save = (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null>;
+
+/** A box for a code: capitals, but not its hint */
+const CODE = "font-mono uppercase placeholder:font-sans placeholder:normal-case";
 
 /** A cell of the paper, cut out of the photo */
 export function PaperCell({ noteId, printed, cell }: { noteId: string; printed: PrintedApi | null; cell: keyof PrintedApi["place"] }) {
@@ -58,7 +61,7 @@ export function DoubtField({ bike, doubt, noteId, busy, save }: { bike: BikeApi;
       <p className="text-sm font-semibold text-gray-900">{doubt.label}</p>
       <PaperCell noteId={noteId} printed={bike.printed} cell={doubt.cell} />
       <div className="flex max-w-md gap-2">
-        <input
+        <Input
           type="text"
           aria-label={`${doubt.label} คัน ${bike.chassis_number.slice(-6)}`}
           placeholder="อ่านไม่ได้ พิมพ์ตามใบ"
@@ -66,11 +69,12 @@ export function DoubtField({ bike, doubt, noteId, busy, save }: { bike: BikeApi;
           autoComplete="off"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className={`${INPUT} ${typed ? PLAIN : MARKED} ${isCode ? "font-mono uppercase placeholder:font-sans placeholder:normal-case" : ""}`}
+          marked={!typed}
+          className={isCode ? CODE : ""}
         />
-        <button type="submit" disabled={busy || !typed} className={CONFIRM}>
+        <Button type="submit" variant="successPlain" disabled={busy || !typed} className="shrink-0">
           {typed === doubt.value ? "ตรงกัน" : "บันทึก"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -101,9 +105,9 @@ export function PaperDoubts({ note, bikes, busy, save }: { note: BikeNoteApi; bi
         ))}
       </ul>
       {rest > 0 && (
-        <button type="button" onClick={() => setAll(true)} className="text-sm font-medium text-primary-600 hover:text-primary-700">
+        <Button variant="link" size="md" onClick={() => setAll(true)}>
           ดูอีก {rest} ช่อง
-        </button>
+        </Button>
       )}
     </>
   );
@@ -124,7 +128,7 @@ export function UnreadLine({ noteId, printed, busy, add }: { noteId: string; pri
       <PaperCell noteId={noteId} printed={printed} cell="chassis_number" />
       <PaperCell noteId={noteId} printed={printed} cell="engine_number" />
       <div className="flex max-w-md gap-2">
-        <input
+        <Input
           type="text"
           aria-label="เลขตัวถังของแถวที่อ่านไม่ได้"
           placeholder="พิมพ์เลขตัวถังตามใบ"
@@ -132,11 +136,11 @@ export function UnreadLine({ noteId, printed, busy, add }: { noteId: string; pri
           autoComplete="off"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className={`${INPUT} ${PLAIN} font-mono uppercase placeholder:font-sans placeholder:normal-case`}
+          className={CODE}
         />
-        <button type="submit" disabled={busy || !text.trim()} className={CONFIRM}>
+        <Button type="submit" variant="successPlain" disabled={busy || !text.trim()} className="shrink-0">
           เพิ่มรถ
-        </button>
+        </Button>
       </div>
     </form>
   );

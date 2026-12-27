@@ -1,4 +1,4 @@
-import { discountedUnitCost, normalizeCode, toSatang, vatOn } from "./document-math.js";
+import { discountedUnitCost, normalizeCode, toSatang, vatOn } from "../../lib/document-math.js";
 import type { Place, TableRow } from "./document-table.js";
 
 /**

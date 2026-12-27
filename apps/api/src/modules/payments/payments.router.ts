@@ -20,9 +20,9 @@ import { uploadSlip, verifyUploadedFiles } from "../../lib/upload.js";
 import { generateInvoiceHtml } from "./invoices-print.js";
 import { copiesOf } from "../../lib/print-page.js";
 import { prisma } from "../../lib/prisma.js";
-import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
+import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
 import { getShop } from "../../lib/shop.js";
-import { getPaperDates } from "../settings/settings.service.js";
+import { getPaperDates } from "../settings/index.js";
 
 export const paymentsRouter: IRouter = Router();
 

@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "../../lib/locks.js";
-import { voidReceiptsOf } from "../receipts/receipts.service.js";
+import { voidReceiptsOf } from "../receipts/index.js";
 
 /**
  * Reject every payment of something that is being cancelled which nobody has

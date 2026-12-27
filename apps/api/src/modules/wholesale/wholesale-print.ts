@@ -1,35 +1,18 @@
 import { bahtText } from "../../lib/baht-text.js";
 import type { DateWriter } from "../../lib/dates.js";
-import { baht, printPage, type Cell, type Column, type PaperParts } from "../../lib/print-page.js";
+import { baht, printPage, type PaperParts } from "../../lib/print-page.js";
 import type { Shop } from "../../lib/shop.js";
-import { satang } from "../finance/money.js";
-import { figuresOf } from "./figures.js";
+import { satang } from "../../lib/money.js";
+import { billFiguresOf } from "../balances/index.js";
+import { BIKE_COLUMNS, bikeRows } from "../payments/index.js";
 import type { FullBill } from "./wholesale.service.js";
-
-/** The motorcycles of a bill, one line each, on the bill and on its tax invoice */
-export const BIKE_COLUMNS: Column[] = [
-  { label: "ที่", width: 10, align: "center" },
-  { label: "รุ่นและสี", width: 79 },
-  { label: "เลขตัวถัง", width: 36, code: true },
-  { label: "เลขเครื่องยนต์", width: 33, code: true },
-  { label: "ราคารวม VAT (บาท)", width: 32, align: "right" },
-];
-
-export const bikeRows = (sales: Array<Pick<FullBill["sales"][number], "motorcycle" | "totalPrice" | "discountAmount">>): Cell[][] =>
-  sales.map(({ motorcycle: m, totalPrice, discountAmount }, i) => [
-    String(i + 1),
-    `${m.brand} ${m.model} สี${m.color}`,
-    m.chassisNumber,
-    m.engineNumber ?? "-",
-    baht((satang(totalPrice) - satang(discountAmount)) / 100),
-  ]);
 
 /** Delivery note and bill in one: what was handed over, what it costs and when it is due. */
 export function printBill(bill: FullBill, shop: Shop, dates: DateWriter, copies: PaperParts["copies"] = "together"): string {
   const cancelled = bill.status === "cancelled";
   // A bill cancelled as a whole still shows what was on it
   const sales = cancelled ? bill.sales : bill.sales.filter((s) => s.status !== "cancelled");
-  const { total, approved, pending } = figuresOf({ sales, payments: bill.payments.filter((p) => !p.rejectedAt) });
+  const { total, approved, pending } = billFiguresOf({ sales, payments: bill.payments.filter((p) => !p.rejectedAt) });
   const paid = (satang(approved) + satang(pending)) / 100;
   const { customer } = bill;
 

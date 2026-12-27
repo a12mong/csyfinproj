@@ -1,9 +1,14 @@
-import type { Contract, Prisma } from "@prisma/client";
+import { Prisma, type Contract } from "@prisma/client";
 import { todayInBangkok } from "../../lib/dates.js";
 import { httpError } from "../../lib/http-error.js";
 import { lockContract, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import { prisma } from "../../lib/prisma.js";
-import { LIVE_CONTRACT_STATUSES, OPEN_INSTALLMENT_STATUSES, downPaymentSettled } from "../../lib/sale-receivables.js";
+import {
+  LIVE_CONTRACT_STATUSES,
+  OPEN_INSTALLMENT_STATUSES,
+  downPaymentSettled,
+  ofContract,
+} from "../../lib/sale-receivables.js";
 import {
   LEGAL_CAP_RATE,
   applyFeeCredit,
@@ -142,7 +147,30 @@ export const lateFeeInclude = {
   lateFeeWaivers: { select: { amount: true } },
 } satisfies Prisma.InstallmentInclude;
 
-type AssessableInstallment = Prisma.InstallmentGetPayload<{ include: typeof lateFeeInclude }>;
+/** The columns of an installment that its fee is worked out from */
+const assessable = {
+  id: true,
+  installmentNumber: true,
+  dueDate: true,
+  amountDue: true,
+  amountPaid: true,
+  ...lateFeeInclude,
+} satisfies Prisma.InstallmentSelect;
+type AssessableInstallment = Prisma.InstallmentGetPayload<{ select: typeof assessable }>;
+
+/** The columns of a contract that say what it charges */
+const charging = {
+  id: true,
+  status: true,
+  lateFeeType: true,
+  lateFeeValue: true,
+  lateFeePeriod: true,
+  lateFeeGraceDays: true,
+  lateFeeCapRate: true,
+  lateFeeRoundDown: true,
+  lateFeeFrom: true,
+} satisfies Prisma.ContractSelect;
+type ChargingContract = Omit<Prisma.ContractGetPayload<{ select: typeof charging }>, "id">;
 
 export interface LateFeeLine {
   installment_id: string;
@@ -161,7 +189,7 @@ export interface LateFeeLine {
 
 /** One installment's late fee as of a day, without credit from the others. */
 export function assessInstallment(
-  contract: TermColumns & Pick<Contract, "status" | "lateFeeFrom">,
+  contract: ChargingContract,
   inst: AssessableInstallment,
   asOf: Date
 ): LateFeeLine {
@@ -202,6 +230,17 @@ export function assessInstallment(
   };
 }
 
+/** The fees of a contract as of a day, with fee money taken in excess set against the others. */
+function assess(contract: ChargingContract, installments: AssessableInstallment[], asOf: Date) {
+  const linesOn = (day: Date) =>
+    installments
+      .map((inst) => assessInstallment(contract, inst, day))
+      .filter((l) => l.fee > 0 || l.paid > 0 || l.waived > 0);
+  const today = todayInBangkok();
+  const { lines, overpaid } = applyFeeCredit(linesOn(asOf), asOf < today ? linesOn(today) : undefined);
+  return { lines, outstanding: round2(lines.reduce((sum, l) => sum + l.outstanding, 0)), overpaid };
+}
+
 /** Every installment of the contract that has, or had, a late fee. Oldest first. */
 export async function assessContract(db: Db, id: string, asOf: Date) {
   const contract = await db.contract.findUnique({
@@ -209,14 +248,61 @@ export async function assessContract(db: Db, id: string, asOf: Date) {
     include: { installments: { orderBy: { installmentNumber: "asc" }, include: lateFeeInclude } },
   });
   if (!contract) throw httpError(404, "ไม่พบสัญญา");
+  return { contract, ...assess(contract, contract.installments, asOf) };
+}
 
-  const linesOn = (day: Date) =>
-    contract.installments
-      .map((inst) => assessInstallment(contract, inst, day))
-      .filter((l) => l.fee > 0 || l.paid > 0 || l.waived > 0);
+export interface LateFeeDebt {
+  outstanding: number;
+  /** Late fee still owed per installment id */
+  byInstallment: Map<string, number>;
+}
+
+/**
+ * Late fees owed on live contracts as of today, by contract id; contracts that owe
+ * none are left out. A fee is never stored, so the database first picks the few
+ * installments that can have one (past due, paid late, or with fee money or a
+ * waiver on them) and only those are read and worked out.
+ */
+export async function lateFeeDebts(contractIds?: string[]): Promise<Map<string, LateFeeDebt>> {
+  const debts = new Map<string, LateFeeDebt>();
+  if (contractIds?.length === 0) return debts;
+
   const today = todayInBangkok();
-  const { lines, overpaid } = applyFeeCredit(linesOn(asOf), asOf < today ? linesOn(today) : undefined);
-  return { contract, lines, outstanding: round2(lines.reduce((sum, l) => sum + l.outstanding, 0)), overpaid };
+  const picked = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT i.id
+    FROM contracts c
+    JOIN installments i ON i.contract_id = c.id
+    WHERE c.late_fee_type IS NOT NULL
+      AND c.status IN (${Prisma.join(LIVE_CONTRACT_STATUSES)})
+      ${contractIds ? Prisma.sql`AND c.id IN (${Prisma.join(contractIds)})` : Prisma.empty}
+      AND (
+        (i.status IN (${Prisma.join(OPEN_INSTALLMENT_STATUSES)}) AND i.due_date < ${today})
+        OR EXISTS (
+          SELECT 1 FROM payments p
+          WHERE p.installment_id = i.id AND p.rejected_at IS NULL
+            AND (p.is_late_fee = 1 OR p.payment_date > i.due_date)
+        )
+        OR EXISTS (SELECT 1 FROM late_fee_waivers w WHERE w.installment_id = i.id)
+      )`;
+  if (picked.length === 0) return debts;
+
+  const rows = await prisma.installment.findMany({
+    where: { id: { in: picked.map((row) => row.id) } },
+    select: { ...assessable, contract: { select: charging } },
+    orderBy: { installmentNumber: "asc" },
+  });
+  const contracts = new Map<string, { contract: ChargingContract; installments: AssessableInstallment[] }>();
+  for (const { contract, ...inst } of rows) {
+    const known = contracts.get(contract!.id);
+    if (known) known.installments.push(inst);
+    else contracts.set(contract!.id, { contract: contract!, installments: [inst] });
+  }
+  for (const [id, { contract, installments }] of contracts) {
+    const { lines, outstanding } = assess(contract, installments, today);
+    if (outstanding <= 0) continue;
+    debts.set(id, { outstanding, byInstallment: new Map(lines.map((l) => [l.installment_id, l.outstanding])) });
+  }
+  return debts;
 }
 
 export async function getContractLateFees(id: string, asOf: Date = todayInBangkok()) {
@@ -310,7 +396,7 @@ export async function completeContractIfSettled(tx: Tx, contractId: string) {
   });
   if (openLeft > 0) return;
   const unapproved = await tx.payment.count({
-    where: { OR: [{ contractId }, { installment: { contractId } }], verified: false, rejectedAt: null },
+    where: { ...(await ofContract(tx, contractId)), verified: false, rejectedAt: null },
   });
   if (unapproved > 0) return;
   // A contract without a schedule has nothing to settle

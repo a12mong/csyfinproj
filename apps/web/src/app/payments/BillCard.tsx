@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Link from "next/link";
+import { BikeText } from "@/components/Bike";
 import { ReceiptAction } from "@/components/ReceiptAction";
 import StatusBadge from "@/components/StatusBadge";
 import { API_BASE_URL } from "@/lib/api";
@@ -17,7 +18,7 @@ import {
   type PaymentDetails,
 } from "./bills";
 import { isExpected, isWithoutAmount, itemLabel } from "./helpers";
-import type { Bike, BillPayment, PaymentBill } from "./types";
+import type { BillPayment, PaymentBill } from "./types";
 
 // Slip images are served by the API host, not the web host
 const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
@@ -101,15 +102,16 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
           </p>
           <h2 className="mt-1 text-base font-bold text-gray-900">{customerOf(bill)}</h2>
           {sales.map(({ id, motorcycle }) =>
-            motorcycle ? <BikeLine key={id} bike={motorcycle} method={sale?.paymentMethod} /> : null
+            motorcycle ? <BikeText key={id} bike={motorcycle} className="mt-0.5" /> : null
           )}
+          {sale && <p className="mt-0.5">{TH.paymentMethod[sale.paymentMethod] ?? sale.paymentMethod}</p>}
           {wholesale && (
             <p className="mt-0.5">
               {wholesale.sales.length} คัน รวม {formatPrice(wholesale.total)}
               {wholesale.status === "open" && ` · ค้างชำระ ${formatPrice(wholesale.outstanding)}`}
             </p>
           )}
-          {deposit?.motorcycle && <BikeLine bike={deposit.motorcycle} />}
+          {deposit?.motorcycle && <BikeText bike={deposit.motorcycle} className="mt-0.5" />}
           {deposit && !deposit.motorcycle && deposit.wanted && <p className="mt-0.5">รอรถเข้า: {deposit.wanted}</p>}
         </div>
         <div className="shrink-0 text-right text-xs text-gray-500">
@@ -155,19 +157,6 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
   );
 }
 
-function BikeLine({ bike, method }: { bike: Bike; method?: string }) {
-  return (
-    <p className="mt-0.5">
-      {bike.brand} {bike.model}
-      {bike.color && ` (${bike.color})`}
-      {method && ` · ${TH.paymentMethod[method] ?? method}`}
-      <span className="block" title={bike.chassisNumber}>
-        ตัวถัง <span className="font-mono">…{bike.chassisNumber.slice(-6)}</span>
-      </span>
-    </p>
-  );
-}
-
 // ─── One payer, or one slip ───────────────────────────────────────────────────
 
 function Section({
@@ -208,8 +197,11 @@ function Section({
   const canReject = cancelled || !ticked.some((p) => isExpected(p) && p.purpose === "finance_payout");
   const isSaving = !!saving && open.some((p) => saving.ids.includes(p.id));
 
-  const { batchCount, batchTotal } = payments[0]!;
-  const isPartOfSlip = section.key.startsWith("slip:") && batchCount > payments.length;
+  // A finance company can pay the commissions of several motorcycles at once
+  const isOneTransfer = section.key.startsWith("slip:") || section.isFinance;
+  const partOfSlip = isOneTransfer
+    ? payments.find((p) => p.batchTotal !== null && p.batchCount > payments.filter((o) => o.batchId === p.batchId).length)
+    : undefined;
 
   // One button for each receipt that can be written, not one for each row on it
   const receipts = payments.flatMap((p) => receiptables.find((r) => r.id === p.id) ?? []);
@@ -295,13 +287,13 @@ function Section({
         })}
       </ul>
 
-      {((sharesSlip && slip) || sharesDetails || isPartOfSlip) && (
+      {((sharesSlip && slip) || sharesDetails || partOfSlip) && (
         <div className="flex items-center gap-3 border-t border-gray-100 pt-2">
           {sharesSlip && slip && <SlipButton path={slip} onShow={onShowSlip} />}
           <div>
-            {isPartOfSlip && batchTotal !== null && (
+            {partOfSlip && (
               <p className="text-xs font-semibold text-amber-700">
-                รับเงินครั้งเดียวกัน {batchCount} รายการ รวม {formatPrice(batchTotal)}
+                รับเงินครั้งเดียวกัน {partOfSlip.batchCount} รายการ รวม {formatPrice(partOfSlip.batchTotal)}
               </p>
             )}
             {sharesDetails && <Details details={details[0]!} />}

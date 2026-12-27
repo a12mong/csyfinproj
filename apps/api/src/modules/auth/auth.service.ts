@@ -3,8 +3,12 @@ import jwt from "jsonwebtoken";
 import { httpError } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
 import type { AuthPayload } from "../../middleware/auth.js";
-import { loginIdentifier } from "./auth.schemas.js";
-import type { ChangePasswordInput, LoginInput, RegisterInput } from "./auth.schemas.js";
+import {
+  type ChangePasswordInput,
+  loginIdentifier,
+  type LoginInput,
+  type RegisterInput,
+} from "./auth.schemas.js";
 
 export interface UserDto {
   id: string;
@@ -51,7 +55,7 @@ export function findByIdentifier(identifier: string) {
   });
 }
 
-export async function login(input: LoginInput): Promise<{ token: string; user: UserDto }> {
+export async function login(input: LoginInput): Promise<{ token: string; user: UserDto; roleId: string | null }> {
   const user = await findByIdentifier(loginIdentifier(input));
 
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
@@ -62,7 +66,7 @@ export async function login(input: LoginInput): Promise<{ token: string; user: U
     throw httpError(403, "บัญชีนี้ถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ");
   }
 
-  return { token: signToken(user), user: toUserDto(user) };
+  return { token: signToken(user), user: toUserDto(user), roleId: user.roleId };
 }
 
 /** Change one's own password. Ends every other session; the answer holds a token for this one. */

@@ -87,6 +87,19 @@ export async function saveMadePicture(
   }
 }
 
+/**
+ * Forget the pictures of a bike's label, or one of them. Delete the files whose
+ * names it returns with discardFile once the transaction is through.
+ */
+export async function forgetLabelPhotos(
+  tx: Prisma.TransactionClient,
+  photos: { deliveryNoteId: string; deliveryNoteBikeId: string; id?: string }
+): Promise<string[]> {
+  const found = await tx.receivingFile.findMany({ where: photos, select: { fileName: true } });
+  await tx.receivingFile.deleteMany({ where: photos });
+  return found.map((f) => f.fileName);
+}
+
 export const formatFile = (f: { id: string; mimeType: string; createdAt: Date }) => ({
   id: f.id,
   mime_type: f.mimeType,

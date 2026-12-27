@@ -5,7 +5,7 @@ import { invalid, shortText } from "../../lib/form.js";
 import { parsePaging, sendError } from "../../lib/http-error.js";
 import { getShop } from "../../lib/shop.js";
 import { requireAnyPermission, requireAuth, requirePermission } from "../../middleware/auth.js";
-import { getPaperDates } from "../settings/settings.service.js";
+import { getPaperDates } from "../settings/index.js";
 import { printReceipt } from "./receipts-print.js";
 import { getReceipt, issueReceipt, listReceipts, loadReceipt, voidReceipt } from "./receipts.service.js";
 

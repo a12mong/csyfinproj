@@ -99,10 +99,12 @@ export interface Column {
   right?: boolean;
   /** Left out on a phone, where the row says it another way */
   wide?: boolean;
+  /** Shown from 1280 px on only */
+  full?: boolean;
 }
 
-export const cell = ({ right, wide }: Omit<Column, "label"> = {}) =>
-  `px-4 py-3 ${right ? "text-right" : "text-left"} ${wide ? "hidden md:table-cell" : ""}`;
+export const cell = ({ right, wide, full }: Omit<Column, "label"> = {}) =>
+  `px-4 py-3 ${right ? "text-right" : "text-left"} ${full ? "hidden xl:table-cell" : wide ? "hidden md:table-cell" : ""}`;
 
 /** `rows` null = still loading */
 export function Table({ columns, rows, empty }: { columns: Column[]; rows: ReactNode[] | null; empty: ReactNode }) {

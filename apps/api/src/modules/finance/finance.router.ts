@@ -1,31 +1,31 @@
 import { Router, type IRouter } from "express";
 import type { ContractStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
+import { BIKE_FIELDS } from "../../lib/bike.js";
 import { prisma } from "../../lib/prisma.js";
 import { bangkokDayRange, bangkokMonthRange, businessDate, todayInBangkok } from "../../lib/dates.js";
 import { httpError, parsePaging, sendError } from "../../lib/http-error.js";
 import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
 import { LIVE_CONTRACT_STATUSES, effectivePurpose } from "../../lib/sale-receivables.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
-import { sendInstallmentReminder } from "../notifications/notifications.service.js";
+import { lateFeeDebts } from "../late-fees/index.js";
+import { sendInstallmentReminder } from "../notifications/index.js";
 import {
   createNotificationBatch,
   processNotificationBatch,
   listNotificationBatches,
 } from "./notification-batches.service.js";
 import {
-  LIVE_INSTALLMENT,
-  NEW_MONEY,
-  OPEN_INSTALLMENT,
-  collectedIn,
   isOpen,
   isOverdueInstallment,
-  lateFeeDebts,
+  LIVE_INSTALLMENT,
+  OPEN_INSTALLMENT,
   overdueInstallment,
   remainingOf,
-  sumOf,
   sumRemaining,
-} from "./money.js";
+} from "../installments/index.js";
+import { collectedIn, NEW_MONEY } from "../payments/index.js";
+import { sumOf } from "../../lib/money.js";
 
 export const financeRouter: IRouter = Router();
 
@@ -121,12 +121,15 @@ financeRouter.get("/contracts", requirePermission("finance", "view"), async (req
         where,
         include: {
           customer: customerSelect,
-          installments: { orderBy: { installmentNumber: "asc" } },
+          installments: {
+            select: { id: true, status: true, dueDate: true, amountDue: true, amountPaid: true },
+            orderBy: { installmentNumber: "asc" },
+          },
           contractSales: {
             select: {
               sale: {
                 select: {
-                  motorcycle: { select: { id: true, brand: true, model: true, chassisNumber: true, color: true } },
+                  motorcycle: { select: { ...BIKE_FIELDS, id: true } },
                 },
               },
             },
@@ -162,9 +165,9 @@ financeRouter.get("/contracts", requirePermission("finance", "view"), async (req
         late_fee_outstanding: lateFees.get(contract.id)?.outstanding ?? 0,
         next_due_date: nextDue?.dueDate ?? null,
         next_due_amount: nextDue ? remainingOf(nextDue) : 0,
+        next_due_id: nextDue?.id ?? null,
         motorcycle: motorcycles[0] ?? null,
         motorcycles,
-        installments: contract.installments,
       };
     });
 
@@ -292,7 +295,7 @@ financeRouter.get("/upcoming-due", requirePermission("finance", "view"), async (
         },
         orderBy: [{ dueDate: "asc" }, { id: "asc" }],
       }),
-      lateFeeDebts(undefined, today),
+      lateFeeDebts(),
     ]);
 
     // Late fees already shown on a listed installment, by contract
