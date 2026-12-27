@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
 import multer from "multer";
@@ -65,6 +66,25 @@ export function saveReceivingFile(
   return prisma.receivingFile.create({
     data: { ...owner, fileName: file.filename, mimeType: file.mimetype, uploadedByUserId: userId },
   });
+}
+
+/** Keep a picture that was made from an uploaded page, for the same note. */
+export async function saveMadePicture(
+  picture: Buffer,
+  page: { id: string; deliveryNoteId: string | null },
+  unread: Prisma.InputJsonValue | null,
+  userId: string
+) {
+  const fileName = `${randomUUID()}-t.jpg`;
+  await fs.promises.writeFile(path.join(SECURE_UPLOAD_DIR, fileName), picture);
+  try {
+    return await prisma.receivingFile.create({
+      data: { deliveryNoteId: page.deliveryNoteId, madeFromId: page.id, unread: unread ?? undefined, fileName, mimeType: "image/jpeg", uploadedByUserId: userId },
+    });
+  } catch (err) {
+    await discardFile(fileName);
+    throw err;
+  }
 }
 
 /**
