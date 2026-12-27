@@ -3,7 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import { httpError } from "../../lib/http-error.js";
 import { retryOnDeadlock } from "../../lib/locks.js";
 import { formatFile } from "../../lib/receiving-files.js";
-import { readDocumentFile, TX_OPTIONS } from "../grn/index.js";
+import { kindsInStock, readDocumentFile, settleRead, TX_OPTIONS } from "../grn/index.js";
 import { priceDocument } from "../../lib/document-math.js";
 import { matchMisread } from "../bike-receiving/index.js";
 import { fillFromCards, UNKNOWN_COLOR, UNKNOWN_MODEL } from "../bike-cards/index.js";
@@ -279,6 +279,9 @@ export async function readPurchaseInvoice(file: Buffer) {
   if (doc.bikes.length === 0) {
     throw httpError(422, "อ่านรายการรถในเอกสารไม่ได้ ลองถ่ายใหม่ให้ตรง เต็มใบ และมีแสงพอ หรือเลือกรถเองจากรายการ");
   }
+
+  const cards = await prisma.bikeCard.findMany({ select: { modelVersion: true } });
+  doc.bikes = settleRead(doc.bikes, await kindsInStock(prisma), cards.map((c) => c.modelVersion));
 
   const read = doc.bikes.map((b) => b.chassis_number);
   const [exact, waiting, listed] = await Promise.all([

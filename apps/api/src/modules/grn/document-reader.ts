@@ -5,7 +5,7 @@ import { availableParallelism, tmpdir } from "os";
 import { join } from "path";
 import { printOnly, straighten } from "./document-image.js";
 import { mergeReadings, parseDocumentText, settleModels, withoutThaiFields } from "./document-parser.js";
-import { findBikeTable, readBikeTable, textOf, wordsOf, type Word } from "./document-table.js";
+import { locateBikes, readBikeTable, textOf, wordsOf, type Place, type Word } from "./document-table.js";
 
 /**
  * Reads a photo or PDF of a supplier's document with Tesseract and Poppler,
@@ -89,6 +89,17 @@ async function upright(photo: Buffer): Promise<Buffer> {
   return best > now * 2 + 2 ? sharp(photo).rotate(turns[others.indexOf(best)]!).png({ compressionLevel: 1 }).toBuffer() : photo;
 }
 
+/** A photographed page with motorcycles on it */
+export interface Sheet {
+  /** The table laid straight, a JPEG. The `place` of a bike is on it */
+  picture: Buffer | null;
+  ratio: number;
+  /** The number of bikes the page says there are */
+  count: number | null;
+  /** Lines of the table without a frame number that could be read */
+  lost: Place[];
+}
+
 // One photo at a time: reading is CPU-heavy and must not slow the shop down
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -112,7 +123,8 @@ export function readDocumentPhoto(photo: Buffer) {
     const thai = [runTesseract(original, "4", "eng+tha"), runTesseract(print, "6", "eng+tha")];
     const latin = [runTesseract(print, "4", "eng")];
     const first = await Promise.all([...thai, ...latin]);
-    const table = findBikeTable(first);
+    const readPart = (picture: Buffer, language: string, characters?: string) => runTesseract(picture, "6", language, characters);
+    const { table, count } = await locateBikes(original, first, readPart);
     // All that a delivery note says is in its table, which is read again by itself
     if (!table || !first.some((words) => parseDocumentText(textOf(words)).delivery_note)) {
       const [contrasted, sharpened] = await Promise.all([
@@ -122,17 +134,17 @@ export function readDocumentPhoto(photo: Buffer) {
       thai.push(runTesseract(original, "6", "eng+tha"), runTesseract(contrasted, "4", "eng+tha"));
       latin.push(runTesseract(sharpened, "6", "eng"), runTesseract(print, "6", "eng"));
     }
-    const tables = table
-      ? readBikeTable(original, table, (picture, language, characters) => runTesseract(picture, "6", language, characters))
-      : [];
+    const again = table ? readBikeTable(original, table, readPart) : null;
     const parsed = async (reading: Promise<Word[]>) => parseDocumentText(textOf(await reading));
-    const [thaiRead, latinRead, tablesRead] = await Promise.all([
+    const [thaiRead, latinRead, tableRead] = await Promise.all([
       Promise.all(thai.map(parsed)),
       Promise.all(latin.map(parsed)),
-      tables,
+      again,
     ]);
-    const merged = mergeReadings([...thaiRead, ...latinRead.map(withoutThaiFields)], tablesRead);
-    if (merged.document_total !== null || merged.delivery_note) return merged;
+    const { lost, ...merged } = mergeReadings([...thaiRead, ...latinRead.map(withoutThaiFields)], tableRead?.rows);
+    /** The table by itself, for staff to compare with, and what it says about the number of bikes */
+    const sheet: Sheet = { picture: merged.bikes.length > 0 ? (tableRead?.picture ?? null) : null, ratio: tableRead?.ratio ?? 1, count, lost };
+    if (merged.document_total !== null || merged.delivery_note) return { ...merged, sheets: [sheet] };
     // On a page with much white space the totals at the bottom right get lost
     // among the rest, and are read well on their own
     const { width, height } = await sharp(original).metadata();
@@ -146,8 +158,8 @@ export function readDocumentPhoto(photo: Buffer) {
       .png()
       .toBuffer();
     const { vat_rate, document_subtotal, document_vat, document_total } = await parsed(runTesseract(corner, "6", "eng"));
-    if (document_total === null) return merged;
-    return { ...merged, vat_rate, document_subtotal, document_vat, document_total };
+    if (document_total === null) return { ...merged, sheets: [sheet] };
+    return { ...merged, sheets: [sheet], vat_rate, document_subtotal, document_vat, document_total };
   });
   queue = job.catch(() => undefined);
   return job;
@@ -189,7 +201,8 @@ function joinPages(pages: Reading[]): Reading {
     }
   }
   joined.parts = pages.flatMap((p) => p.parts);
-  joined.bikes = settleModels(pages.flatMap((p) => p.bikes));
+  joined.sheets = pages.flatMap((p) => p.sheets);
+  joined.bikes = settleModels(pages.flatMap((p, sheet) => p.bikes.map((b) => ({ ...b, sheet }))));
   joined.check = [...new Set(pages.flatMap((p) => p.check))];
   return joined;
 }
@@ -208,7 +221,7 @@ async function readDocumentPdf(pdf: Buffer): Promise<Reading> {
         // Only what is missing needs attention
         check: b.check.filter((c) => !b[c as keyof typeof b]),
       }));
-      return { ...written, bikes, check: [] };
+      return { ...written, bikes, check: [], sheets: [] };
     }
 
     await runPoppler("pdftoppm", ["-r", "220", "-png", "-l", String(MAX_PAGES), file, join(dir, "page")]);
