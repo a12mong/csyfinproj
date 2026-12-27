@@ -12,6 +12,7 @@ import SetPrinter from "./SetPrinter";
 import { NavTabs, Pills } from "@/components/Tabs";
 import { defaultPeriod, printReports } from "./period";
 import type { Period, Report, ReportInfo, ReportSet } from "./types";
+import { Button, Notice, PageHeader } from "@/components/ui";
 
 interface Catalog {
   reports: ReportInfo[];
@@ -19,14 +20,6 @@ interface Catalog {
 }
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : "โหลดรายงานไม่สำเร็จ");
-
-function ErrorBox({ children }: { children: string }) {
-  return (
-    <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-      {children}
-    </div>
-  );
-}
 
 /** One report: a pill for each of its sheets, its days, and the sheet itself. */
 function ReportPanel({ info }: { info: ReportInfo }) {
@@ -64,17 +57,11 @@ function ReportPanel({ info }: { info: ReportInfo }) {
         {pills.length > 1 && <Pills tabs={pills} value={sheet?.tab ?? ""} onChange={setTab} />}
         <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:ml-auto">
           <PeriodPicker kind={info.period} period={period} onChange={setPeriod} />
-          <button
-            type="button"
-            onClick={() => printReports([info.key], period)}
-            className="px-4 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg shadow-sm hover:bg-gray-50 transition-colors whitespace-nowrap"
-          >
-            พิมพ์รายงานนี้
-          </button>
+          <Button onClick={() => printReports([info.key], period)} className="whitespace-nowrap">พิมพ์รายงานนี้</Button>
         </div>
       </div>
 
-      {error && <ErrorBox>{error}</ErrorBox>}
+      {error && <Notice tone="error" className="mb-4">{error}</Notice>}
       {report && report.checks.length > 0 && (
         <ul
           aria-label="ตรวจก่อนใช้"
@@ -129,17 +116,13 @@ export default function ReportsPage() {
   return (
     <DashboardLayout>
       <div className="px-8 py-6">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 mb-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">รายงาน</h1>
-            <p className="text-sm text-gray-500 mt-1">{info?.description}</p>
-          </div>
+        <PageHeader title="รายงาน" note={info?.description} className="mb-4">
           {catalog && (
             <SetPrinter sets={sets} reports={reports} onManage={canEditSets ? () => setManaging(true) : null} />
           )}
-        </div>
+        </PageHeader>
 
-        {error && <ErrorBox>{error}</ErrorBox>}
+        {error && <Notice tone="error" className="mb-4">{error}</Notice>}
         {info && (
           <>
             <NavTabs

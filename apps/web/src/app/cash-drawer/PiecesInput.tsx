@@ -1,8 +1,9 @@
 "use client";
 
 import { formatPrice, round2 } from "@/lib/format";
-import { inputClass } from "../payments/ui";
 import { parseMoney } from "./parts";
+import { Segments } from "@/components/Tabs";
+import { Input } from "@/components/ui";
 
 const PIECES = ["1000", "500", "100", "50", "20", "10", "5", "2", "1", "0.5", "0.25"] as const;
 const pieceLabel = (key: string) =>
@@ -38,47 +39,39 @@ export function countedPieces(counted: Counted): Record<string, number> | null {
 export function PiecesInput({ value, onChange }: { value: Counted; onChange: (value: Counted) => void }) {
   return (
     <div>
-      <div className="mb-3 flex gap-1.5 rounded-lg bg-gray-100 p-1">
-        {(
-          [
-            ["pieces", "นับแยกธนบัตรและเหรียญ"],
-            ["total", "กรอกยอดรวม"],
-          ] as const
-        ).map(([mode, label]) => (
-          <button
-            key={mode}
-            type="button"
-            aria-pressed={value.mode === mode}
-            onClick={() => onChange({ ...value, mode })}
-            className={`flex-1 rounded-md py-1.5 text-xs font-semibold transition-colors ${
-              value.mode === mode ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="mb-3">
+        <Segments
+          label="วิธีนับเงิน"
+          options={[
+            { value: "pieces", label: "นับแยกธนบัตรและเหรียญ", short: "แยกชนิด" },
+            { value: "total", label: "กรอกยอดรวม" },
+          ]}
+          value={value.mode}
+          onChange={(mode) => onChange({ ...value, mode })}
+        />
       </div>
       {value.mode === "total" ? (
-        <input
+        <Input
           aria-label="ยอดเงินที่นับได้"
           inputMode="decimal"
           placeholder="0.00"
           value={value.total}
           onChange={(e) => onChange({ ...value, total: e.target.value })}
-          className={`${inputClass} text-right text-lg tabular-nums`}
+          className="text-right text-lg tabular-nums"
         />
       ) : (
         <div className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
           {PIECES.map((key) => (
             <label key={key} className="flex items-center gap-2 text-sm">
               <span className="w-20 shrink-0 text-gray-600">{pieceLabel(key)}</span>
-              <input
+              <Input
+                dense
                 aria-label={`จำนวน ${pieceLabel(key)}`}
                 inputMode="numeric"
                 placeholder="0"
                 value={value.pieces[key] ?? ""}
                 onChange={(e) => onChange({ ...value, pieces: { ...value.pieces, [key]: e.target.value } })}
-                className="w-16 rounded-lg border border-gray-300 px-2 py-1 text-right text-sm tabular-nums focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className="!w-16 !py-1 text-right tabular-nums"
               />
               <span className="flex-1 text-right text-xs tabular-nums text-gray-500">
                 {formatPrice(Number(key) * pieceCount(value.pieces[key]))}

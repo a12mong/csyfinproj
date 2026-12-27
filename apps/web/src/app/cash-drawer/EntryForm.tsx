@@ -7,9 +7,9 @@ import Select from "@/components/Select";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, sumMoney } from "@/lib/format";
 import { alertInfo, confirm, toastSuccess } from "@/lib/swal";
-import { Label, Notice, inputClass } from "../payments/ui";
-import { Button, errorText, parseMoney } from "./parts";
+import { errorText, parseMoney } from "./parts";
 import { PARTS_SALES, type Category, type Direction, type Drawer, type Entry } from "./types";
+import { Button, Input, Label, Notice } from "@/components/ui";
 
 interface LineForm {
   key: number;
@@ -69,14 +69,14 @@ function PartsAmounts({ line, onChange }: { line: LineForm; onChange: (patch: Pa
       ).map(([field, label]) => (
         <div key={field}>
           <Label htmlFor={`parts-${field}`}>{label}</Label>
-          <input
+          <Input
             id={`parts-${field}`}
             inputMode="decimal"
             placeholder="0.00"
             autoFocus={field === "amount"}
             value={line[field]}
             onChange={(e) => onChange({ [field]: e.target.value })}
-            className={`${inputClass} text-right tabular-nums`}
+            className="text-right tabular-nums"
           />
         </div>
       ))}
@@ -164,9 +164,7 @@ export function EntryForm({
     <FormModal open onClose={close} title={title} maxWidth={isParts || mode.kind === "edit" ? "max-w-lg" : "max-w-3xl"}>
       <form onSubmit={submit} className="space-y-4">
         <div className="max-w-[12rem]">
-          <Label required htmlFor="cash-entry-date">
-            วันที่
-          </Label>
+          <Label required htmlFor="cash-entry-date">วันที่</Label>
           <DateInput
             id="cash-entry-date"
             required
@@ -174,7 +172,6 @@ export function EntryForm({
             max={drawer.today}
             disabled={mode.kind === "edit"}
             onChange={setDate}
-            className={`${inputClass} disabled:bg-gray-100`}
           />
         </div>
 
@@ -203,14 +200,11 @@ export function EntryForm({
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_9rem]">
                 <div>
-                  <Label required htmlFor={`cash-category-${line.key}`}>
-                    ประเภท
-                  </Label>
+                  <Label required htmlFor={`cash-category-${line.key}`}>ประเภท</Label>
                   <Select
                     id={`cash-category-${line.key}`}
                     value={line.category}
                     onChange={(e) => change(line.key, { category: e.target.value })}
-                    className={inputClass}
                   >
                     <option value="">เลือกประเภท</option>
                     {categories.map((c) => (
@@ -227,26 +221,23 @@ export function EntryForm({
                   >
                     ชื่อรายการ
                   </Label>
-                  <input
+                  <Input
                     id={`cash-description-${line.key}`}
                     maxLength={255}
                     placeholder="เช่น ข้าวกลางวัน 4 คน"
                     value={line.description}
                     onChange={(e) => change(line.key, { description: e.target.value })}
-                    className={inputClass}
                   />
                 </div>
                 <div>
-                  <Label required htmlFor={`cash-amount-${line.key}`}>
-                    จำนวนเงิน
-                  </Label>
-                  <input
+                  <Label required htmlFor={`cash-amount-${line.key}`}>จำนวนเงิน</Label>
+                  <Input
                     id={`cash-amount-${line.key}`}
                     inputMode="decimal"
                     placeholder="0.00"
                     value={line.amount}
                     onChange={(e) => change(line.key, { amount: e.target.value })}
-                    className={`${inputClass} text-right tabular-nums`}
+                    className="text-right tabular-nums"
                   />
                 </div>
               </div>
@@ -254,24 +245,24 @@ export function EntryForm({
             <div className="flex items-end justify-between gap-3">
               <div className="w-full max-w-xs">
                 <Label htmlFor={`cash-reference-${line.key}`}>{isParts ? "เลขที่ใบงาน/เอกสาร" : "เลขที่ใบเสร็จ"}</Label>
-                <input
+                <Input
                   id={`cash-reference-${line.key}`}
                   maxLength={100}
                   placeholder="ไม่บังคับ"
                   value={line.reference}
                   onChange={(e) => change(line.key, { reference: e.target.value })}
-                  className={inputClass}
                 />
               </div>
               {lines.length > 1 && (
-                <button
-                  type="button"
+                <Button
                   onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
-                  className="shrink-0 pb-2 text-sm font-medium text-red-600 hover:text-red-700"
+                  variant="dangerLink"
+                  size="md"
+                  className="shrink-0 pb-2"
                   aria-label={`ลบรายการที่ ${i + 1}`}
                 >
                   ลบรายการ
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -279,13 +270,7 @@ export function EntryForm({
 
         {mode.kind === "new" && (
           <div className="flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setLines((prev) => [...prev, emptyLine()])}
-              className="text-sm font-medium text-primary-600 hover:text-primary-700"
-            >
-              + เพิ่มอีกรายการ
-            </button>
+            <Button onClick={() => setLines((prev) => [...prev, emptyLine()])} variant="link" size="md">+ เพิ่มอีกรายการ</Button>
             <p className="text-sm text-gray-700">
               รวม <span className="font-semibold tabular-nums">{formatPrice(total)}</span>
             </p>
@@ -295,9 +280,7 @@ export function EntryForm({
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2 border-t border-gray-100 pt-4">
           <Button onClick={close}>ยกเลิก</Button>
-          <Button type="submit" tone="primary" disabled={saving}>
-            {saving ? "กำลังบันทึก…" : "บันทึก"}
-          </Button>
+          <Button type="submit" variant="primary" disabled={saving}>{saving ? "กำลังบันทึก…" : "บันทึก"}</Button>
         </div>
       </form>
     </FormModal>

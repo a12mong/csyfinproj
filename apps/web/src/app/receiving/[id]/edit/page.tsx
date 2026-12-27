@@ -8,6 +8,7 @@ import DeliveryNoteForm from "@/components/receiving/DeliveryNoteForm";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import type { DeliveryNoteDetailApi } from "@/lib/receiving";
+import { Notice } from "@/components/ui";
 
 export default function EditReceivingPage() {
   const params = useParams<{ id: string }>();
@@ -42,9 +43,7 @@ export default function EditReceivingPage() {
           <span className="text-gray-900 font-medium">แก้ไข</span>
         </div>
         {error || !canEdit ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error ?? "ไม่มีสิทธิ์แก้ไขใบรับสินค้า"}
-          </div>
+          <Notice tone="error">{error ?? "ไม่มีสิทธิ์แก้ไขใบรับสินค้า"}</Notice>
         ) : note ? (
           <>
             <h1 className="text-2xl font-bold text-gray-900 mb-5">แก้ไขใบรับ {note.note_number}</h1>

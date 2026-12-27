@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import type { SavedLateFeeTerms } from "@csyfinproj/shared";
 import DashboardLayout from "@/components/DashboardLayout";
 import DateInput from "@/components/DateInput";
@@ -11,6 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { formatDate, todayLocalISO } from "@/lib/format";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
+import { Button, filterClass, Label, PageHeader } from "@/components/ui";
 
 interface DefaultLateFee {
   terms: SavedLateFeeTerms | null;
@@ -84,15 +84,12 @@ export default function LateFeeSettingsPage() {
     <PermissionGuard page="settings">
       <DashboardLayout>
         <div className="px-8 py-8 max-w-3xl">
-          <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-            <Link href="/settings" className="hover:text-primary-600 transition-colors">ตั้งค่า</Link>
-            <span>/</span>
-            <span className="text-gray-700 font-medium">ค่าปรับ</span>
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900">ตั้งค่าค่าปรับชำระล่าช้า</h1>
-          <p className="text-sm text-gray-500 mt-1 mb-6">
-            เป็นค่าเริ่มต้นของสัญญาใหม่ และแก้เฉพาะสัญญาได้ตอนสร้างสัญญา
-          </p>
+          <PageHeader
+            title="ตั้งค่าค่าปรับชำระล่าช้า"
+            note="เป็นค่าเริ่มต้นของสัญญาใหม่ และแก้เฉพาะสัญญาได้ตอนสร้างสัญญา"
+            trail={[{ href: "/settings", label: "ตั้งค่า" }]}
+            here="ค่าปรับ"
+          />
 
           {!saved ? (
             <div className="bg-white rounded-xl border border-gray-200 p-6 text-sm text-gray-400">กำลังโหลด…</div>
@@ -100,14 +97,9 @@ export default function LateFeeSettingsPage() {
             <div className="space-y-4">
               <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
                 <LateFeeFields form={form} onChange={setForm} />
-                <button
-                  type="button"
-                  onClick={save}
-                  disabled={!canManage || busy || error !== null || !unsaved}
-                  className="px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
-                >
+                <Button onClick={save} disabled={!canManage || busy || error !== null || !unsaved} variant="primary">
                   บันทึก
-                </button>
+                </Button>
                 {!canManage && <p className="text-xs text-gray-500">บัญชีนี้ไม่มีสิทธิ์ตั้งค่าปรับ</p>}
               </div>
 
@@ -119,26 +111,15 @@ export default function LateFeeSettingsPage() {
                 </p>
                 <div className="flex flex-wrap items-end gap-3">
                   <div>
-                    <label htmlFor="late-fee-from" className="block text-sm text-gray-700 mb-1">
-                      คิดกับงวดที่ครบกำหนดตั้งแต่
-                    </label>
-                    <DateInput
-                      id="late-fee-from"
-                      required
-                      compact
-                      value={from}
-                      onChange={setFrom}
-                      className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                    />
+                    <Label htmlFor="late-fee-from">คิดกับงวดที่ครบกำหนดตั้งแต่</Label>
+                    <DateInput id="late-fee-from" required compact value={from} onChange={setFrom} className={filterClass} />
                   </div>
-                  <button
-                    type="button"
+                  <Button
                     onClick={applyToExisting}
                     disabled={!canManage || busy || !saved.terms || unsaved || !from || saved.contracts_without === 0}
-                    className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors"
                   >
                     ใช้ค่าที่บันทึกไว้กับสัญญาเหล่านี้
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

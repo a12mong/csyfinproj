@@ -4,6 +4,7 @@ import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
 import { useAuth } from "@/contexts/AuthContext";
+import { PageHeader } from "@/components/ui";
 
 export default function SettingsPage() {
   const { user } = useAuth();
@@ -14,10 +15,7 @@ export default function SettingsPage() {
     <PermissionGuard page="settings">
       <DashboardLayout>
         <div className="px-8 py-8">
-          <div className="mb-8">
-            <h1 className="text-2xl font-bold text-gray-900">ตั้งค่า</h1>
-            <p className="text-sm text-gray-500 mt-1">ตั้งค่าระบบ ผู้ใช้ และบัญชีของคุณ</p>
-          </div>
+          <PageHeader title="ตั้งค่า" note="ตั้งค่าระบบ ผู้ใช้ และบัญชีของคุณ" className="mb-8" />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {/* User Management Card */}

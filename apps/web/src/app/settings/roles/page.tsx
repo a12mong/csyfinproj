@@ -7,6 +7,7 @@ import PermissionGuard from "@/components/PermissionGuard";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
+import { Button, Input, Label, Notice, PageHeader } from "@/components/ui";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -96,37 +97,17 @@ function RoleNameForm({ initial, onSubmit, onCancel }: RoleNameFormProps) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label htmlFor="role-name" className="block text-sm font-medium text-gray-700 mb-1">
-          ชื่อ role
-        </label>
-        <input
-          id="role-name"
-          type="text"
-          autoFocus
-          maxLength={100}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-        />
+        <Label htmlFor="role-name">ชื่อ role</Label>
+        <Input id="role-name" autoFocus maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
       </div>
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+        <Notice tone="error">{error}</Notice>
       )}
       <div className="flex gap-3 pt-2 border-t border-gray-100">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-        >
-          ยกเลิก
-        </button>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="flex-1 px-5 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-        >
+        <Button onClick={onCancel}>ยกเลิก</Button>
+        <Button type="submit" disabled={submitting} variant="primary" size="lg" className="flex-1">
           {submitting ? "กำลังบันทึก…" : "บันทึก"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -306,30 +287,16 @@ export default function RolesSettingsPage() {
       <DashboardLayout>
         <div className="px-8 py-8">
           {/* Header */}
-          <div className="mb-6 flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-                <a href="/settings" className="hover:text-primary-600 transition-colors">
-                  ตั้งค่า
-                </a>
-                <span>/</span>
-                <span className="text-gray-700 font-medium">Role และสิทธิ์</span>
-              </div>
-              <h1 className="text-2xl font-bold text-gray-900">Role และสิทธิ์การใช้งาน</h1>
-              <p className="text-sm text-gray-500 mt-1">
-                สร้าง role / sub-role (สืบทอดสิทธิ์จาก role แม่ ลึกสุด 3 ชั้น)
-                และกำหนดสิทธิ์รายหน้าจอ
-              </p>
-            </div>
+          <PageHeader
+            title="Role และสิทธิ์การใช้งาน"
+            note="สร้าง role / sub-role (สืบทอดสิทธิ์จาก role แม่ ลึกสุด 3 ชั้น) และกำหนดสิทธิ์รายหน้าจอ"
+            trail={[{ href: "/settings", label: "ตั้งค่า" }]}
+            here="Role และสิทธิ์"
+          >
             {isAdmin && (
-              <button
-                onClick={() => setNameDialog({ mode: "add", parent: null })}
-                className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors"
-              >
-                + เพิ่ม Role
-              </button>
+              <Button onClick={() => setNameDialog({ mode: "add", parent: null })} variant="primary">+ เพิ่ม Role</Button>
             )}
-          </div>
+          </PageHeader>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Role tree */}
@@ -365,28 +332,21 @@ export default function RolesSettingsPage() {
                       </span>
                       <span className="flex gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                         {isAdmin && depth < 2 && !role.isSystem && (
-                          <button
+                          <Button
                             onClick={() => setNameDialog({ mode: "add", parent: role })}
                             title="เพิ่ม sub-role"
-                            className="text-xs text-primary-600 hover:underline"
+                            variant="link"
+                            size="sm"
                           >
                             +sub
-                          </button>
+                          </Button>
                         )}
                         {isAdmin && !role.isSystem && (
                           <>
-                            <button
-                              onClick={() => setNameDialog({ mode: "rename", role })}
-                              className="text-xs text-gray-500 hover:underline"
-                            >
+                            <Button onClick={() => setNameDialog({ mode: "rename", role })} variant="quietLink" size="sm">
                               แก้ชื่อ
-                            </button>
-                            <button
-                              onClick={() => handleDelete(role)}
-                              className="text-xs text-red-500 hover:underline"
-                            >
-                              ลบ
-                            </button>
+                            </Button>
+                            <Button onClick={() => handleDelete(role)} variant="dangerLink" size="sm">ลบ</Button>
                           </>
                         )}
                       </span>
@@ -403,13 +363,9 @@ export default function RolesSettingsPage() {
                   {selectedRole ? `สิทธิ์ของ "${selectedRole.name}"` : "เลือก role เพื่อกำหนดสิทธิ์"}
                 </h2>
                 {isAdmin && selectedRole && !selectedRole.isSystem && (
-                  <button
-                    onClick={handleSaveMatrix}
-                    disabled={saving || !matrix}
-                    className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
-                  >
+                  <Button onClick={handleSaveMatrix} disabled={saving || !matrix} variant="primary" size="sm">
                     {saving ? "กำลังบันทึก…" : "บันทึกสิทธิ์"}
-                  </button>
+                  </Button>
                 )}
               </div>
 

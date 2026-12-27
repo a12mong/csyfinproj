@@ -16,7 +16,8 @@ import { WholesalePicker } from "./WholesalePicker";
 import { AllocationPreview, ContractBalance } from "./TargetSummary";
 import { allocate, owedOn } from "./helpers";
 import type { Target } from "./types";
-import { Label, Notice, inputClass } from "./ui";
+import { Choices } from "@/components/Tabs";
+import { Button, Input, Label, Notice, Textarea } from "@/components/ui";
 
 export type Mode = "customer" | "installment" | "contract" | "sale" | "wholesale";
 
@@ -202,23 +203,13 @@ export function ReceiveForm({
     >
       <div>
         <Label required>วิธีค้นหารายการ</Label>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-          {(Object.keys(MODES) as Mode[]).map((m) => (
-            <button
-              key={m}
-              type="button"
-              aria-pressed={picker.mode === m}
-              onClick={() => picker.mode !== m && changePicker({ mode: m })}
-              className={`whitespace-nowrap py-1.5 px-2 rounded-md text-sm font-medium border transition-colors ${
-                picker.mode === m
-                  ? "bg-primary-600 text-white border-primary-600"
-                  : "bg-white text-gray-600 border-gray-300 hover:border-gray-400"
-              }`}
-            >
-              {MODES[m].label}
-            </button>
-          ))}
-        </div>
+        <Choices
+          label="วิธีค้นหารายการ"
+          options={(Object.keys(MODES) as Mode[]).map((m) => ({ value: m, label: MODES[m].label }))}
+          value={picker.mode}
+          onChange={(mode) => picker.mode !== mode && changePicker({ mode })}
+          className="grid-cols-3 sm:grid-cols-5"
+        />
       </div>
 
       {picker.mode === "customer" && <CustomerPicker {...pickerProps} />}
@@ -246,7 +237,7 @@ export function ReceiveForm({
               ? "จำนวนเงินค่ารถขายส่ง (บาท)"
               : "จำนวนเงินค่างวด (บาท)"}
         </Label>
-        <input
+        <Input
           id="amount"
           type="number"
           min="0"
@@ -254,7 +245,6 @@ export function ReceiveForm({
           placeholder="0"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          className={inputClass}
         />
         {target && paid > balance && (
           <p className="mt-1 text-xs text-red-600">เกินยอดค้าง {formatPrice(balance)}</p>
@@ -271,7 +261,7 @@ export function ReceiveForm({
           <label htmlFor="late-fee-amount" className="block text-sm font-medium text-red-800">
             ค่าปรับที่รับครั้งนี้ (บาท)
           </label>
-          <input
+          <Input
             id="late-fee-amount"
             type="number"
             min="0"
@@ -282,7 +272,6 @@ export function ReceiveForm({
               feeTyped.current = true;
               setLateFeeAmount(e.target.value);
             }}
-            className={inputClass}
           />
           <p className="text-xs text-red-700">
             ค้างถึงวันที่ชำระ {formatPrice(owedFee)}:{" "}
@@ -296,9 +285,7 @@ export function ReceiveForm({
       )}
 
       <div>
-        <Label required htmlFor="payment-date">
-          วันที่ชำระ
-        </Label>
+        <Label required htmlFor="payment-date">วันที่ชำระ</Label>
         <DateInput
           id="payment-date"
           required
@@ -306,18 +293,12 @@ export function ReceiveForm({
           max={todayLocalISO()}
           value={paymentDate}
           onChange={setPaymentDate}
-          className={inputClass}
         />
       </div>
 
       <div>
         <Label htmlFor="payment-channel">ช่องทางชำระ</Label>
-        <Select
-          id="payment-channel"
-          value={channel}
-          onChange={(e) => setChannel(e.target.value as typeof channel)}
-          className={inputClass}
-        >
+        <Select id="payment-channel" value={channel} onChange={(e) => setChannel(e.target.value as typeof channel)}>
           <option value="cash">เงินสด</option>
           <option value="bank_transfer">โอนธนาคาร</option>
           <option value="line">สลิปจากแชท LINE</option>
@@ -347,14 +328,14 @@ export function ReceiveForm({
 
       <div>
         <Label htmlFor="notes">หมายเหตุ</Label>
-        <textarea
+        <Textarea
           id="notes"
           rows={2}
           maxLength={1000}
           placeholder="บันทึกภายใน…"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className={`${inputClass} resize-none`}
+          className="resize-none"
         />
       </div>
 
@@ -374,21 +355,12 @@ export function ReceiveForm({
       )}
       {error && <Notice tone="error">{error}</Notice>}
 
-      <button
-        type="submit"
-        disabled={submitting || lateFees.loading}
-        className="w-full py-2.5 px-4 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-      >
+      <Button type="submit" disabled={submitting || lateFees.loading} variant="primary" size="lg" className="w-full">
         {submitting ? "กำลังบันทึก…" : "บันทึกและออกใบเสร็จ"}
-      </button>
-      <button
-        type="button"
-        onClick={() => submit(false)}
-        disabled={submitting || lateFees.loading}
-        className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50"
-      >
+      </Button>
+      <Button onClick={() => submit(false)} disabled={submitting || lateFees.loading} size="lg" className="w-full">
         บันทึกอย่างเดียว
-      </button>
+      </Button>
     </form>
   );
 }

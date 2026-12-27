@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import FormModal from "@/components/FormModal";
-import { Label, Notice, inputClass } from "../payments/ui";
-import { Button, errorText } from "./parts";
+import { errorText } from "./parts";
+import { Button, Label, Notice, Textarea } from "@/components/ui";
 
 /** Ask why something is rejected or sent back; whoever recorded it reads the answer. */
 export function ReasonDialog({
@@ -46,10 +46,8 @@ export function ReasonDialog({
       <form onSubmit={submit} className="space-y-4">
         <p className="text-sm text-gray-700">{summary}</p>
         <div>
-          <Label required htmlFor="cash-reason">
-            เหตุผล
-          </Label>
-          <textarea
+          <Label required htmlFor="cash-reason">เหตุผล</Label>
+          <Textarea
             id="cash-reason"
             rows={3}
             maxLength={500}
@@ -60,15 +58,13 @@ export function ReasonDialog({
               setReason(e.target.value);
               setError(null);
             }}
-            className={`${inputClass} resize-none`}
+            className="resize-none"
           />
         </div>
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>ปิดหน้าต่าง</Button>
-          <Button type="submit" tone="danger" disabled={saving}>
-            {saving ? "กำลังบันทึก…" : confirmText}
-          </Button>
+          <Button type="submit" variant="danger" disabled={saving}>{saving ? "กำลังบันทึก…" : confirmText}</Button>
         </div>
       </form>
     </FormModal>

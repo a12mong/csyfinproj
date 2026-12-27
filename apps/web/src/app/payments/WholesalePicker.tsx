@@ -6,7 +6,8 @@ import { formatDate, formatPrice } from "@/lib/format";
 import type { BillsResponse, WholesaleBill } from "@/lib/sales";
 import type { PickerProps } from "./ContractPickers";
 import { lookupError, useLatest } from "./helpers";
-import { Label, ResultButton, SearchBox } from "./ui";
+import { ResultButton, SearchBox } from "./ui";
+import { Label } from "@/components/ui";
 
 /** Wholesale bills that still wait for money, those due first on top. */
 export function WholesalePicker({ target, onSelect }: PickerProps) {
@@ -39,9 +40,7 @@ export function WholesalePicker({ target, onSelect }: PickerProps) {
   const chosen = target?.kind === "wholesale" ? target.bill : null;
   return (
     <div className="space-y-2">
-      <Label required htmlFor="wholesale-search">
-        บิลขายส่ง
-      </Label>
+      <Label required htmlFor="wholesale-search">บิลขายส่ง</Label>
       <SearchBox
         id="wholesale-search"
         value={search}

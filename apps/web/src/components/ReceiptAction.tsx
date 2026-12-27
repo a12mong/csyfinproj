@@ -4,6 +4,7 @@ import { formatPrice, sumMoney } from "@/lib/format";
 import type { PaymentState } from "@/lib/paymentStatus";
 import { printUrl, type ReceiptRef } from "@/lib/sales";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
+import { Button } from "@/components/ui";
 
 const LINK = "text-xs font-semibold text-primary-600 hover:underline";
 
@@ -77,8 +78,6 @@ export function ReceiptAction({ payment, all = [payment], onIssued }: { payment:
   }
 
   return (
-    <button type="button" onClick={issue} disabled={issuing} className={`${LINK} disabled:opacity-50`}>
-      {issuing ? "กำลังออก…" : "ออกใบเสร็จ"}
-    </button>
+    <Button onClick={issue} disabled={issuing} variant="link" size="sm">{issuing ? "กำลังออก…" : "ออกใบเสร็จ"}</Button>
   );
 }

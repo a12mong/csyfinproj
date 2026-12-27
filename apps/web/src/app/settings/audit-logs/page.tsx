@@ -8,6 +8,7 @@ import PermissionGuard from "@/components/PermissionGuard";
 import Select from "@/components/Select";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { Button, EmptyRow, filterClass, Input, PageHeader } from "@/components/ui";
 
 interface AuditLog {
   id: string;
@@ -111,19 +112,12 @@ export default function AuditLogsPage() {
     <PermissionGuard page="settings">
       <DashboardLayout>
         <div className="px-8 py-8">
-          <div className="mb-6">
-            <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-              <a href="/settings" className="hover:text-primary-600 transition-colors">
-                ตั้งค่า
-              </a>
-              <span>/</span>
-              <span className="text-gray-700 font-medium">ประวัติการใช้งาน</span>
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900">ประวัติการใช้งานระบบ (Audit Logs)</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              บันทึกทุกการกระทำในระบบ — ข้อมูลส่วนบุคคลถูกปกปิด (mask) ตามหลัก PDPA
-            </p>
-          </div>
+          <PageHeader
+            title="ประวัติการใช้งานระบบ (Audit Logs)"
+            note="บันทึกทุกการกระทำในระบบ — ข้อมูลส่วนบุคคลถูกปกปิด (mask) ตามหลัก PDPA"
+            trail={[{ href: "/settings", label: "ตั้งค่า" }]}
+            here="ประวัติการใช้งาน"
+          />
 
           {/* Filters */}
           <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4 flex flex-wrap items-end gap-3">
@@ -136,7 +130,7 @@ export default function AuditLogsPage() {
                   setEntity(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm bg-white focus:border-primary-500 focus:outline-none"
+                className={filterClass}
               >
                 {ENTITY_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>
@@ -147,15 +141,13 @@ export default function AuditLogsPage() {
             </div>
             <div>
               <label className="block text-xs text-gray-500 mb-1">ผู้ใช้ (อีเมล)</label>
-              <input
-                type="text"
+              <Input
                 value={userFilter}
                 onChange={(e) => {
                   setUserFilter(e.target.value);
                   setPage(1);
                 }}
                 placeholder="ค้นหาอีเมล…"
-                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
               />
             </div>
             <div>
@@ -168,7 +160,7 @@ export default function AuditLogsPage() {
                   setDateFrom(day);
                   setPage(1);
                 }}
-                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
+                className={filterClass}
               />
             </div>
             <div>
@@ -181,7 +173,7 @@ export default function AuditLogsPage() {
                   setDateTo(day);
                   setPage(1);
                 }}
-                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
+                className={filterClass}
               />
             </div>
             <span className="text-xs text-gray-400 ml-auto">{total.toLocaleString()} รายการ</span>
@@ -208,11 +200,7 @@ export default function AuditLogsPage() {
                       </td>
                     </tr>
                   ) : logs.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-10 text-center text-sm text-gray-400">
-                        {error ? <span className="text-red-600">{error}</span> : "ไม่พบประวัติตามเงื่อนไข"}
-                      </td>
-                    </tr>
+                    <EmptyRow columns={5}>{error ? <span className="text-red-600">{error}</span> : "ไม่พบประวัติตามเงื่อนไข"}</EmptyRow>
                   ) : (
                     logs.map((log) => (
                       <Fragment key={log.id}>
@@ -247,14 +235,15 @@ export default function AuditLogsPage() {
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             {(log.changes != null || log.entityId) && (
-                              <button
+                              <Button
                                 onClick={() =>
                                   setExpandedId(expandedId === log.id ? null : log.id)
                                 }
-                                className="text-xs text-primary-600 hover:underline"
+                                variant="link"
+                                size="sm"
                               >
                                 {expandedId === log.id ? "ซ่อน" : "ข้อมูล"}
-                              </button>
+                              </Button>
                             )}
                           </td>
                         </tr>
@@ -286,23 +275,11 @@ export default function AuditLogsPage() {
 
             {/* Pagination */}
             <div className="px-4 py-3 border-t border-gray-100 flex items-center justify-between text-sm">
-              <button
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1}
-                className="px-3 py-1 rounded-lg border border-gray-300 text-gray-600 disabled:opacity-40"
-              >
-                ก่อนหน้า
-              </button>
+              <Button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}>ก่อนหน้า</Button>
               <span className="text-xs text-gray-500">
                 หน้า {page} / {totalPages}
               </span>
-              <button
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page >= totalPages}
-                className="px-3 py-1 rounded-lg border border-gray-300 text-gray-600 disabled:opacity-40"
-              >
-                ถัดไป
-              </button>
+              <Button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages}>ถัดไป</Button>
             </div>
           </div>
         </div>

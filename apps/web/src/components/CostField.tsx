@@ -3,12 +3,11 @@
 import { splitVat, vatDiffers } from "@/lib/document-math";
 import { amountText } from "@/lib/receiving";
 import { confirm } from "@/lib/swal";
+import { Input, Th } from "@/components/ui";
 
 /** VAT rate for goods typed in by hand; receiving takes it from the supplier's document. */
 const VAT_RATE = 7;
 
-const INPUT =
-  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white";
 
 export interface CostInput {
   price: string;
@@ -120,26 +119,26 @@ export default function CostField({
       <div className="grid grid-cols-2 gap-4">
         <label className="block text-xs text-gray-500">
           ราคาทุน ({value.includesVat ? "รวม VAT" : "ก่อน VAT"})
-          <input
+          <Input
             type="number"
             min={0}
             step={0.01}
             value={value.price}
             // A VAT amount typed for the old price does not belong to the new one
             onChange={(e) => onChange({ ...value, price: e.target.value, vat: "" })}
-            className={`${INPUT} mt-1`}
+            className="mt-1"
           />
         </label>
         <label className="block text-xs text-gray-500">
           ยอด VAT (แก้ได้)
-          <input
+          <Input
             type="number"
             min={0}
             step={0.01}
             value={value.vat}
             placeholder={vat.toFixed(2)}
             onChange={(e) => onChange({ ...value, vat: e.target.value })}
-            className={`${INPUT} mt-1`}
+            className="mt-1"
           />
         </label>
       </div>
@@ -193,9 +192,7 @@ export function CostHeaders() {
   return (
     <>
       {["ทุนก่อน VAT", "ยอด VAT", "ทุนรวม VAT"].map((label) => (
-        <th key={label} className="text-right px-5 py-3 font-medium text-gray-500 whitespace-nowrap">
-          {label}
-        </th>
+        <Th key={label} align="right" className="whitespace-nowrap">{label}</Th>
       ))}
     </>
   );

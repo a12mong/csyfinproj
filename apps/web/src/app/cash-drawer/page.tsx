@@ -9,15 +9,16 @@ import { apiFetch } from "@/lib/api";
 import { formatDate, formatDateTime, formatPrice, sumMoney } from "@/lib/format";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
 import { useLatest } from "../payments/helpers";
-import { Notice } from "../payments/ui";
 import { CountDialog } from "./CountDialog";
 import { CountForm } from "./CountForm";
 import { EntryForm, type EntryFormMode } from "./EntryForm";
 import { EntryTable, approvable, type EntryActions } from "./EntryTable";
 import { HistoryTab } from "./HistoryTab";
-import { Badge, Button, Card, Difference, StatementTable, errorText, paymentDetail, paymentLabel } from "./parts";
+import { StatusBadge, Difference, StatementTable, errorText, paymentDetail, paymentLabel } from "./parts";
 import { ReasonDialog } from "./ReasonDialog";
 import type { CountDetail, Drawer, Entry } from "./types";
+import { NavTabs } from "@/components/Tabs";
+import { Button, Card, Notice, PageHeader } from "@/components/ui";
 
 type Tab = "now" | "history";
 
@@ -116,34 +117,28 @@ function DrawerContent() {
   return (
     // gap and not space-y, whose margin would push the dialogs below off the top of the screen
     <div className="flex flex-col gap-6 px-8 py-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">รายการเบ็ดเตล็ด</h1>
-          <p className="mt-1 text-sm text-gray-500">เงินสดเข้าออก ยอดขายอะไหล่ และการนับเงินประจำวัน</p>
-        </div>
+      <PageHeader title="รายการเบ็ดเตล็ด" note="เงินสดเข้าออก ยอดขายอะไหล่ และการนับเงินประจำวัน" className="mb-0">
         {drawer?.started && canEdit && (
-          <div className="flex flex-wrap gap-2">
+          <>
             <Button onClick={() => setForm({ kind: "new", direction: "cash_in" })}>+ เงินเข้า</Button>
             <Button onClick={() => setForm({ kind: "new", direction: "cash_out" })}>− เงินออก</Button>
             <Button onClick={() => setForm({ kind: "parts" })}>ยอดขายอะไหล่</Button>
-            <Button tone="primary" disabled={countedToday} onClick={() => setCounting(true)}>
+            <Button variant="primary" disabled={countedToday} onClick={() => setCounting(true)}>
               {countedToday ? "นับเงินของวันนี้แล้ว" : "นับเงิน"}
             </Button>
-          </div>
+          </>
         )}
-      </div>
+      </PageHeader>
 
       {error && <Notice tone="error">{error}</Notice>}
       {!drawer && !error && <div className="h-64 animate-pulse rounded-xl bg-gray-100" />}
 
       {drawer && !drawer.started && (
-        <Card title="เริ่มใช้หน้ารายการเบ็ดเตล็ด">
+        <Card className="self-start" title="เริ่มใช้หน้ารายการเบ็ดเตล็ด">
           <div className="space-y-3 px-5 py-5 text-sm text-gray-600">
             <p>นับเงินที่มีในเก๊ะตอนนี้หนึ่งครั้งเพื่อตั้งยอดเริ่มต้น หลังจากนั้นระบบจะบอกได้ว่าแต่ละวันควรมีเงินเท่าไร</p>
             {canApprove ? (
-              <Button tone="primary" onClick={() => setCounting(true)}>
-                ตั้งยอดเริ่มต้น
-              </Button>
+              <Button variant="primary" onClick={() => setCounting(true)}>ตั้งยอดเริ่มต้น</Button>
             ) : (
               <p>ให้ผู้จัดการที่มีสิทธิ์อนุมัติรายการเบ็ดเตล็ดเป็นผู้ตั้งยอด</p>
             )}
@@ -152,26 +147,15 @@ function DrawerContent() {
       )}
 
       {drawer?.started && (
-        <div className="flex gap-1 border-b border-gray-200">
-          {(
-            [
-              ["now", "ตอนนี้"],
-              ["history", "ประวัติการนับ"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={tab === key}
-              onClick={() => setTab(key)}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-                tab === key ? "border-primary-600 text-primary-700" : "border-transparent text-gray-500 hover:text-gray-800"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <NavTabs
+          tabs={[
+            { value: "now", label: "ตอนนี้" },
+            { value: "history", label: "ประวัติการนับ" },
+          ]}
+          value={tab}
+          onChange={(value) => setTab(value as typeof tab)}
+          className=""
+        />
       )}
 
       {drawer?.started && tab === "history" && <HistoryTab today={drawer.today} version={version} onOpen={showCount} />}
@@ -186,7 +170,7 @@ function DrawerContent() {
           )}
 
           {drawer.waiting.length > 0 && (
-            <Card title="ยอดนับรอผู้จัดการอนุมัติ">
+            <Card className="self-start" title="ยอดนับรอผู้จัดการอนุมัติ">
               <ul className="divide-y divide-gray-100">
                 {drawer.waiting.map((c) => (
                   <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
@@ -208,7 +192,7 @@ function DrawerContent() {
           )}
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(20rem,1fr)_2fr]">
-            <Card title="ควรมีในเก๊ะตอนนี้">
+            <Card className="self-start" title="ควรมีในเก๊ะตอนนี้">
               <div className="px-5 py-4">
                 <p className={`text-3xl font-bold tabular-nums ${round.statement.expected < 0 ? "text-red-600" : "text-gray-900"}`}>
                   {formatPrice(round.statement.expected)}
@@ -229,16 +213,13 @@ function DrawerContent() {
 
             <div className="min-w-0 space-y-6">
               <Card
+                className="self-start"
                 title="เงินเข้าออกตั้งแต่นับครั้งก่อน"
                 action={
                   toApprove.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => actions.onApprove(toApprove)}
-                      className="text-sm font-medium text-green-700 hover:underline"
-                    >
+                    <Button onClick={() => actions.onApprove(toApprove)} variant="successLink" size="md">
                       อนุมัติทั้งหมด {toApprove.length} รายการ
-                    </button>
+                    </Button>
                   )
                 }
               >
@@ -247,6 +228,7 @@ function DrawerContent() {
 
               {(inDrawer.length > 0 || unpaid.length > 0 || round.handed_back.length > 0) && (
                 <Card
+                  className="self-start"
                   title="เงินสดจากลูกค้า"
                   action={
                     hasAction("payments", "view") && (
@@ -273,7 +255,7 @@ function DrawerContent() {
                             {p.included && "+ "}
                             {formatPrice(p.amount)}
                           </span>
-                          {!p.verified && <Badge status="pending" />}
+                          {!p.verified && <StatusBadge status="pending" />}
                         </span>
                       </li>
                     ))}

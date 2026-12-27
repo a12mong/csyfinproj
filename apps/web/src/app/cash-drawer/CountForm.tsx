@@ -7,10 +7,10 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { formatDate, formatPrice, round2, sumMoney } from "@/lib/format";
 import { confirm, toastSuccess } from "@/lib/swal";
 import { useLatest } from "../payments/helpers";
-import { Label, Notice, inputClass } from "../payments/ui";
-import { Button, Difference, StatementTable, errorText, paymentDetail, paymentLabel } from "./parts";
+import { Difference, StatementTable, errorText, paymentDetail, paymentLabel } from "./parts";
 import { PiecesInput, countedAmount, countedPieces, emptyCounted } from "./PiecesInput";
 import { PARTS_SALES, type Drawer, type RoundPayment } from "./types";
+import { Button, Input, Label, Notice } from "@/components/ui";
 
 /**
  * Which customers' cash is in the drawer. New payments start ticked. For one entered
@@ -180,9 +180,7 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
               </p>
             ) : (
               <div className="max-w-[12rem]">
-                <Label required htmlFor="count-date">
-                  นับของวันที่
-                </Label>
+                <Label required htmlFor="count-date">นับของวันที่</Label>
                 <DateInput
                   id="count-date"
                   required
@@ -194,7 +192,6 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
                     setError(null);
                     if (day) load(day);
                   }}
-                  className={inputClass}
                 />
               </div>
             )}
@@ -258,16 +255,13 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
             />
             {needsReason && (
               <div>
-                <Label required htmlFor="count-reason">
-                  เงินที่อนุมัติแล้วแต่ไม่อยู่ในเก๊ะ เพราะอะไร
-                </Label>
-                <input
+                <Label required htmlFor="count-reason">เงินที่อนุมัติแล้วแต่ไม่อยู่ในเก๊ะ เพราะอะไร</Label>
+                <Input
                   id="count-reason"
                   maxLength={500}
                   placeholder="เช่น ลูกค้าโอนเข้าบัญชีร้าน"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className={inputClass}
                 />
               </div>
             )}
@@ -275,23 +269,20 @@ export function CountForm({ drawer, onClose, onSaved }: { drawer: Drawer; onClos
         )}
 
         <div>
-          <Label required={!isStart && difference !== null && difference !== 0} htmlFor="count-notes">
-            หมายเหตุ
-          </Label>
-          <input
+          <Label required={!isStart && difference !== null && difference !== 0} htmlFor="count-notes">หมายเหตุ</Label>
+          <Input
             id="count-notes"
             maxLength={500}
             placeholder={difference ? "เงินขาดหรือเกินเพราะอะไร" : "ไม่บังคับ"}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className={inputClass}
           />
         </div>
 
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2 border-t border-gray-100 pt-4">
           <Button onClick={close}>ยกเลิก</Button>
-          <Button type="submit" tone="primary" disabled={saving || loading}>
+          <Button type="submit" variant="primary" disabled={saving || loading}>
             {saving ? "กำลังบันทึก…" : isStart ? "เริ่มใช้ยอดนี้" : "ส่งให้ผู้จัดการอนุมัติ"}
           </Button>
         </div>
