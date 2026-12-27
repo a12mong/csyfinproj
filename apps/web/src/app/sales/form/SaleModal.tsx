@@ -15,9 +15,10 @@ import { formatDate, formatPrice, round2, toNum } from "@/lib/format";
 import { printUrl, type BillsResponse, type Deposit, type DepositsResponse, type ReceiptRef, type WholesaleBill } from "@/lib/sales";
 import { alertInfo, confirm } from "@/lib/swal";
 import { KINDS, saleFigures, wholesaleFigures, type ChosenAddon, type Prices, type SaleKind } from "./figures";
-import { BikeChecklist, BikeSelect, CustomerSelect, Field, INPUT } from "./pickers";
+import { BikeChecklist, BikeSelect, CustomerSelect, Field } from "./pickers";
 import { SingleSale, SingleTotals, type Finance } from "./SingleSale";
 import { BillLines, CreditDays, WholesaleTotals, type BikeLine } from "./Wholesale";
+import { Button, buttonClass, Input, Notice } from "@/components/ui";
 
 export interface SalePreset {
   kind?: SaleKind;
@@ -336,12 +337,12 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
     m && (kind === "wholesale" ? !lines.some((l) => l.id === m.id) : bike?.id !== m.id) ? [m] : []
   );
   const depositTicks = depositsFailed ? (
-    <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+    <Notice role="alert" tone="warning">
       ตรวจไม่ได้ว่าลูกค้ามีมัดจำไว้หรือไม่{" "}
-      <button type="button" onClick={() => selectCustomer(customer)} className="font-semibold underline">
+      <Button variant="link" onClick={() => selectCustomer(customer)}>
         ลองใหม่
-      </button>
-    </p>
+      </Button>
+    </Notice>
   ) : deposits.length > 0 && (
     <div className="space-y-2">
       {held.map((m) => (
@@ -398,9 +399,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
   const footer = (
     <div className="flex flex-wrap items-center justify-between gap-3">
       {error && (
-        <p role="alert" className="w-full rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
-          {error}
-        </p>
+        <Notice tone="error" className="w-full">{error}</Notice>
       )}
       <p className="text-sm text-gray-700">
         {bill ? (
@@ -414,13 +413,13 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
         )}
       </p>
       <div className="flex w-full gap-2 whitespace-nowrap sm:w-auto">
-        <button type="button" onClick={() => save(false)} disabled={saving} className={`${today > 0 ? SECONDARY : PRIMARY} flex-1 sm:flex-none`}>
+        <Button onClick={() => save(false)} disabled={saving} variant={today > 0 ? "plain" : "primary"} size="lg" className="flex-1 sm:flex-none">
           {saving && today <= 0 ? "กำลังบันทึก…" : kind === "wholesale" ? "บันทึกบิลขายส่ง" : "บันทึก"}
-        </button>
+        </Button>
         {today > 0 && (
-          <button type="button" onClick={() => save(true)} disabled={saving} className={`${PRIMARY} flex-[2] sm:flex-none`}>
+          <Button onClick={() => save(true)} disabled={saving} variant="primary" size="lg" className="flex-[2] sm:flex-none">
             {saving ? "กำลังบันทึก…" : "บันทึกและออกใบเสร็จ"}
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -486,7 +485,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
               {depositTicks}
               <WholesaleTotals figures={bill!} paidNow={paidNow} onPaidNow={setPaidNow} how={how} onHow={setHow} />
               <Field label="หมายเหตุ">
-                <input type="text" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="ไม่บังคับ" className={INPUT} />
+                <Input maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="ไม่บังคับ" />
               </Field>
             </div>
           </div>
@@ -526,16 +525,14 @@ function SavedSale({ saved, customer, bike, onClose }: { saved: Saved; customer:
           </a>
         )}
         {saved.kind === "installment" && hasAction("contracts", "edit") && toNum(saved.sale.financeAmount) > 0 && (
-          <Link href={`/contracts?open=new&customer_id=${saved.sale.customerId}&sale_id=${saved.sale.id}`} className={`${PRIMARY} block w-full text-center`}>
+          <Link href={`/contracts?open=new&customer_id=${saved.sale.customerId}&sale_id=${saved.sale.id}`} className={buttonClass({ variant: "primary", size: "lg", className: "block w-full" })}>
             สร้างสัญญาผ่อน
           </Link>
         )}
         <Link href={isBill ? `/sales?tab=wholesale&bill=${saved.bill.id}` : `/sales/${saved.sale.id}`} onClick={isBill ? onClose : undefined} className={link}>
           ดูรายละเอียด
         </Link>
-        <button type="button" onClick={onClose} className={`${SECONDARY} w-full`}>
-          ปิด
-        </button>
+        <Button onClick={onClose} size="lg" className="w-full">ปิด</Button>
       </div>
     </div>
   );

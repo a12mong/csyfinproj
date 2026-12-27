@@ -5,25 +5,25 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { BikeText } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
+import { InstallmentBadge } from "@/components/StatusBadge";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import {
-  installmentLabel,
   formatPrice,
   formatDate,
   outstanding,
   todayLocalISO,
   TH,
 } from "@/lib/format";
-import { paymentState } from "@/lib/paymentStatus";
+import { isPaidUnapproved } from "@/lib/paymentStatus";
 import type { CustomerDetail } from "@/app/customers/[id]/types";
 import type {
   ContractListItem,
   ContractDetail,
   ContractInstallment,
-  ContractPayment,
   PaginatedResponse,
 } from "@csyfinproj/shared";
+import { Notice, PageHeader, Th } from "@/components/ui";
 
 // The API caps list endpoints at 100 rows per page.
 const CONTRACTS_LIMIT = 100;
@@ -34,20 +34,6 @@ const isLive = (contract: ContractDetail) => contract.status === "active" || con
 /** Past its due date and not paid. Due today is not overdue. */
 const isOverdue = (inst: ContractInstallment, today: string) =>
   inst.status !== "paid" && inst.dueDate.slice(0, 10) < today;
-
-/** An installment is marked paid when the money is recorded; it counts once that is approved. */
-const isPaidUnapproved = (inst: ContractInstallment & { payments?: ContractPayment[] }) =>
-  inst.status === "paid" &&
-  (inst.payments ?? []).some((p) => !p.isLateFee && paymentState(p) === "pending");
-
-function statusStyle(inst: ContractInstallment, today: string): string {
-  if (isPaidUnapproved(inst)) return "bg-yellow-50 text-yellow-700";
-  if (inst.status === "paid") return "bg-green-50 text-green-700";
-  if (isOverdue(inst, today)) return "bg-red-50 text-red-700";
-  if (inst.dueDate.slice(0, 10) === today) return "bg-amber-50 text-amber-700";
-  if (inst.status === "partially_paid") return "bg-sky-50 text-sky-700";
-  return "bg-gray-100 text-gray-600";
-}
 
 export default function CustomerFinancePage() {
   const params = useParams<{ customerId: string }>();
@@ -121,9 +107,7 @@ export default function CustomerFinancePage() {
             ))}
           </div>
         ) : error ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
+          <Notice tone="error">{error}</Notice>
         ) : (
           <>
             {/* Customer Header */}
@@ -131,15 +115,11 @@ export default function CustomerFinancePage() {
               <div className="bg-white rounded-xl border border-gray-200 px-6 py-5 mb-6">
                 <div className="flex items-start justify-between">
                   <div>
-                    <h1 className="text-2xl font-bold text-gray-900">
-                      {customer.name}
-                    </h1>
-                    <p className="text-sm text-gray-500 mt-0.5">
-                      {customer.phone}
-                      {customer.email && (
-                        <span className="ml-2">&middot; {customer.email}</span>
-                      )}
-                    </p>
+                    <PageHeader
+                      title={customer.name}
+                      note={<>{customer.phone} {customer.email && ( <span className="ml-2">&middot; {customer.email}</span> )}</>}
+                      className="mb-0"
+                    />
                     <p className="text-xs text-gray-400 font-mono mt-0.5">
                       เลขบัตรประชาชน: {customer.idCardNumber}
                     </p>
@@ -243,25 +223,13 @@ export default function CustomerFinancePage() {
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="border-b border-gray-100">
-                            <th className="text-left px-5 py-3 font-medium text-gray-500">
-                              งวดที่
-                            </th>
-                            <th className="text-left px-5 py-3 font-medium text-gray-500">
-                              ครบกำหนด
-                            </th>
-                            <th className="text-right px-5 py-3 font-medium text-gray-500">
-                              ค่างวด
-                            </th>
-                            <th className="text-right px-5 py-3 font-medium text-gray-500">
-                              ชำระแล้ว
-                            </th>
-                            <th className="text-right px-5 py-3 font-medium text-gray-500">
-                              คงเหลือ
-                            </th>
-                            <th className="text-center px-5 py-3 font-medium text-gray-500">
-                              สถานะ
-                            </th>
-                            <th className="px-5 py-3" />
+                            <Th>งวดที่</Th>
+                            <Th>ครบกำหนด</Th>
+                            <Th align="right">ค่างวด</Th>
+                            <Th align="right">ชำระแล้ว</Th>
+                            <Th align="right">คงเหลือ</Th>
+                            <Th align="center">สถานะ</Th>
+                            <Th />
                           </tr>
                         </thead>
                         <tbody>
@@ -311,11 +279,7 @@ export default function CustomerFinancePage() {
                                   </td>
                                   <td className="px-5 py-3 text-center">
                                     {isLive(contract) || inst.status === "paid" ? (
-                                      <span
-                                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusStyle(inst, today)}`}
-                                      >
-                                        {isPaidUnapproved(inst) ? "จ่ายครบ รออนุมัติ" : installmentLabel(inst, today)}
-                                      </span>
+                                      <InstallmentBadge installment={inst} />
                                     ) : (
                                       <span className="text-xs text-gray-400">—</span>
                                     )}

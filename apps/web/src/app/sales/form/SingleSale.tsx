@@ -5,8 +5,9 @@ import { MoneyChannel, type MoneyHow } from "@/components/MoneyChannel";
 import type { CommissionState } from "@/lib/commission";
 import Select from "@/components/Select";
 import type { BillingOption, ChosenAddon, Prices, SaleKind, saleFigures } from "./figures";
-import { Field, INPUT } from "./pickers";
+import { Field } from "./pickers";
 import { Box, Line, Sum } from "./Totals";
+import { IconButton, Input, inputClass } from "@/components/ui";
 
 export interface Finance {
   company: string;
@@ -54,7 +55,7 @@ export function SingleSale({
 }) {
   const money = (key: keyof Prices, label: string, placeholder = "0", error?: string | null) => (
     <Field label={label} error={error}>
-      <input
+      <Input
         type="number"
         inputMode="decimal"
         min={0}
@@ -62,7 +63,7 @@ export function SingleSale({
         value={prices[key]}
         placeholder={placeholder}
         onChange={(e) => onPrices({ ...prices, [key]: e.target.value })}
-        className={`${INPUT} text-right font-semibold tabular-nums`}
+        className="text-right font-semibold tabular-nums"
       />
     </Field>
   );
@@ -82,14 +83,12 @@ export function SingleSale({
       {kind === "finance_company" && (
         <div className="grid grid-cols-2 gap-3">
           <Field label="บริษัทไฟแนนซ์">
-            <input
-              type="text"
+            <Input
               list="finance-companies"
               maxLength={255}
               value={finance.company}
               onChange={(e) => onFinance({ ...finance, company: e.target.value })}
               placeholder="เลือกหรือพิมพ์ชื่อ"
-              className={INPUT}
             />
             <datalist id="finance-companies">
               {companies.map((name) => (
@@ -98,13 +97,11 @@ export function SingleSale({
             </datalist>
           </Field>
           <Field label="เลขอ้างอิงไฟแนนซ์">
-            <input
-              type="text"
+            <Input
               maxLength={100}
               value={finance.reference}
               onChange={(e) => onFinance({ ...finance, reference: e.target.value })}
               placeholder="ไม่บังคับ"
-              className={INPUT}
             />
           </Field>
           <div className="col-span-2">
@@ -140,14 +137,9 @@ export function SingleSale({
                     </option>
                   ))}
                 </Select>
-                <button
-                  type="button"
-                  aria-label={`เอา ${a.name} ออก`}
-                  onClick={() => onAddons(addons.filter((x) => x.id !== a.id))}
-                  className="px-1 text-lg leading-none text-gray-400 hover:text-red-600"
-                >
+                <IconButton label={`เอา ${a.name} ออก`} onClick={() => onAddons(addons.filter((x) => x.id !== a.id))}>
                   ×
-                </button>
+                </IconButton>
               </li>
             ))}
           </ul>
@@ -160,7 +152,7 @@ export function SingleSale({
             const picked = left.find((a) => a.id === e.target.value);
             if (picked) onAddons([...addons, { id: picked.id, name: picked.name, price: toNum(picked.price), option: "pay_separately" }]);
           }}
-          className={`${INPUT} text-gray-600`}
+          className={`${inputClass} text-gray-600`}
         >
           <option value="">{catalog ? "+ เพิ่มรายการ" : "กำลังโหลด…"}</option>
           {left.map((a) => (
@@ -175,7 +167,7 @@ export function SingleSale({
       <div className="grid gap-3 sm:grid-cols-2">
         {money("transferFee", "รับฝากค่าโอนเล่มทะเบียน", "ไม่มีเว้นว่าง")}
         <Field label="หมายเหตุ">
-          <input type="text" maxLength={1000} value={notes} onChange={(e) => onNotes(e.target.value)} placeholder="ไม่บังคับ" className={INPUT} />
+          <Input maxLength={1000} value={notes} onChange={(e) => onNotes(e.target.value)} placeholder="ไม่บังคับ" />
         </Field>
       </div>
     </div>

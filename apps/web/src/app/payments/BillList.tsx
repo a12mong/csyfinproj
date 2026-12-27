@@ -11,7 +11,7 @@ import { RejectDialog } from "./RejectDialog";
 import { customerOf, listItems, totalOf } from "./bills";
 import { isExpected, isWithoutAmount, itemLabel, makesInvoice, useLatest } from "./helpers";
 import type { BillPayment, BillsResponse, PaymentBill } from "./types";
-import { Notice, inputClass } from "./ui";
+import { Button, Input, Notice, Pager } from "@/components/ui";
 
 type Tab = "pending" | "approved" | "rejected" | "all";
 type Kind = keyof BillsResponse["counts"];
@@ -186,13 +186,10 @@ export function BillList({
     );
   }
 
-  const pages = Math.max(1, Math.ceil((result?.total ?? 0) / PAGE_SIZE));
   const pills = (Object.keys(KINDS) as Kind[]).map((value) => ({
     value,
     label: result ? `${KINDS[value]} ${result.counts[value]}` : KINDS[value],
   }));
-  const pageButton =
-    "rounded-md border border-gray-300 bg-white px-3 py-1 font-medium disabled:opacity-40 enabled:hover:border-gray-400";
 
   return (
     <div>
@@ -219,33 +216,20 @@ export function BillList({
                 className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
               />
               {date && (
-                <button
-                  type="button"
-                  onClick={() => show({ date: "" })}
-                  className="whitespace-nowrap font-medium text-primary-600 hover:text-primary-700"
-                >
-                  ทุกวัน
-                </button>
+                <Button onClick={() => show({ date: "" })} variant="link" className="whitespace-nowrap">ทุกวัน</Button>
               )}
             </div>
           )}
           <div className="w-full lg:w-80">
-            <input
+            <Input
               type="search"
               aria-label="ค้นหาบิล"
               placeholder="ค้นหาชื่อ เบอร์โทร เลขสัญญา เลขตัวถัง เลขเครื่อง…"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
-              className={inputClass}
             />
           </div>
-          <button
-            type="button"
-            onClick={load}
-            className="hidden whitespace-nowrap text-xs font-medium text-primary-600 hover:text-primary-700 lg:block"
-          >
-            รีเฟรช
-          </button>
+          <Button onClick={load} variant="link" size="sm" className="hidden whitespace-nowrap lg:block">รีเฟรช</Button>
         </div>
       </div>
 
@@ -279,30 +263,12 @@ export function BillList({
               ? "ไม่มีรายการรออนุมัติ"
               : "ไม่มีรายการรับชำระตามเงื่อนไข"}
           {day && date && (
-            <button
-              type="button"
-              onClick={() => show({ date: "" })}
-              className="mt-2 block w-full font-medium text-primary-600 hover:underline"
-            >
-              ดูทุกวัน
-            </button>
+            <Button onClick={() => show({ date: "" })} variant="link" className="mt-2 block w-full">ดูทุกวัน</Button>
           )}
         </div>
       )}
 
-      {result && pages > 1 && (
-        <div className="mt-4 flex items-center justify-between text-xs text-gray-600">
-          <button type="button" disabled={page <= 1} onClick={() => show({ page: page - 1 })} className={pageButton}>
-            ก่อนหน้า
-          </button>
-          <span>
-            หน้า {page} / {pages} · ทั้งหมด {result.total} บิล
-          </span>
-          <button type="button" disabled={page >= pages} onClick={() => show({ page: page + 1 })} className={pageButton}>
-            ถัดไป
-          </button>
-        </div>
-      )}
+      {result && <Pager unit="บิล" page={page} pageSize={PAGE_SIZE} total={result.total} onChange={(page) => show({ page })} />}
 
       {rejecting && (
         <RejectDialog
