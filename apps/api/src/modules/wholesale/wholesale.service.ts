@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { BIKE_FIELDS, bikeAnswer, bikeNumberHas } from "../../lib/bike.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { nextBillNumber } from "../../lib/doc-number.js";
 import { NEEDS_SLIP } from "../../lib/form.js";
@@ -29,9 +30,7 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const dueAfter = (day: Date, days: number) => new Date(day.getTime() + days * DAY_MS);
 
 const person = { select: { id: true, name: true } } as const;
-const bikeFields = {
-  select: { id: true, brand: true, model: true, color: true, chassisNumber: true, engineNumber: true },
-} as const;
+const bikeFields = { select: { ...BIKE_FIELDS, id: true } } as const;
 
 const billInclude = {
   customer: { select: { id: true, name: true, phone: true, address: true } },
@@ -79,13 +78,7 @@ function describe(bill: FullBill, today: Date) {
       sale_id: s.id,
       status: s.status,
       price: (satang(s.totalPrice) - satang(s.discountAmount)) / 100,
-      motorcycle: {
-        id: s.motorcycle.id,
-        name: `${s.motorcycle.brand} ${s.motorcycle.model}`,
-        color: s.motorcycle.color,
-        chassis_number: s.motorcycle.chassisNumber,
-        engine_number: s.motorcycle.engineNumber,
-      },
+      motorcycle: bikeAnswer(s.motorcycle),
     })),
     payments: bill.payments.map((p) => ({
       id: p.id,
@@ -133,9 +126,7 @@ export async function listBills(filter: ListBillsInput, { page, limit, skip }: P
         {
           sales: {
             some: {
-              motorcycle: {
-                OR: [{ chassisNumber: { contains: filter.q } }, { engineNumber: { contains: filter.q } }],
-              },
+              motorcycle: bikeNumberHas(filter.q),
             },
           },
         },

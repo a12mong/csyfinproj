@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { BIKE_FIELDS } from "../../lib/bike.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { httpError, parsePaging } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
@@ -22,7 +23,7 @@ const contractSummary = {
     customer: { select: { id: true, name: true, phone: true } },
     contractSales: {
       select: {
-        sale: { select: { motorcycle: { select: { brand: true, model: true, color: true, chassisNumber: true } } } },
+        sale: { select: { motorcycle: { select: BIKE_FIELDS } } },
       },
     },
   },

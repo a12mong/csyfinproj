@@ -320,7 +320,7 @@ endpoints:
       query:
         state?: "open (default) | overdue | paid | cancelled | all"
         customer_id?: string
-        q?: "string — bill number, customer, chassis number"
+        q?: "string — bill number, customer, chassis or engine number"
         page?: number
         limit?: number
       response:
@@ -388,7 +388,7 @@ endpoints:
         state?: "open (default) | closed | waiting (a payout to approve here) | all"
         kind?: "booking | transfer_fee"
         customer_id?: string
-        q?: "string — number, customer"
+        q?: "string — number, customer, chassis or engine number"
       response:
         200:
           data: "Deposit[] — { id, deposit_number, kind, status, customer, motorcycle, wanted, sale_id, notes, received, pending, used, paid_out, balance, movements }"
@@ -445,7 +445,7 @@ endpoints:
       path: /api/v1/receipts
       auth: "sales.view or payments.view"
       query:
-        q?: "string — number, customer"
+        q?: "string — number, customer, chassis or engine number"
         state?: "valid | void | all (default)"
         date?: string
         customer_id?: string
@@ -833,7 +833,7 @@ endpoints:
         installment_id?: string
         sale_id?: string
         payment_channel?: PaymentChannel
-        q?: "string — part of the customer's name or phone, the contract number or the frame number"
+        q?: "string — part of the customer's name or phone, the contract number, the frame or the engine number"
         page?: number
         limit?: number
       response:

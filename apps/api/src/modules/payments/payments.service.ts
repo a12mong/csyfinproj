@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import type { Payment, Prisma, Sale } from "@prisma/client";
+import { BIKE_FIELDS, bikeNumberHas } from "../../lib/bike.js";
 import { bangkokDayRange, todayInBangkok } from "../../lib/dates.js";
 import { httpError, parsePaging } from "../../lib/http-error.js";
 import {
@@ -40,7 +41,7 @@ import { billFigures, settleBill } from "../wholesale/figures.js";
 // ─── List ─────────────────────────────────────────────────────────────────────
 
 export const person = { select: { id: true, name: true } } as const;
-export const bike = { select: { brand: true, model: true, color: true, chassisNumber: true } } as const;
+export const bike = { select: BIKE_FIELDS } as const;
 
 /** Enough to see who paid, for which motorcycle and which item */
 export const saleSummary = {
@@ -57,10 +58,10 @@ export const saleSummary = {
   },
 } as const;
 
-/** Payments of a customer, a document number or a motorcycle's frame number. */
+/** Payments of a customer, a document number or a motorcycle's frame or engine number. */
 function matching(q: string): Prisma.PaymentWhereInput {
   const customer: Prisma.CustomerWhereInput = { OR: [{ name: { contains: q } }, { phone: { contains: q } }] };
-  const motorcycle: Prisma.MotorcycleWhereInput = { chassisNumber: { contains: q } };
+  const motorcycle: Prisma.MotorcycleWhereInput = bikeNumberHas(q);
   const sale: Prisma.SaleWhereInput = { OR: [{ customer }, { buyerCustomer: customer }, { motorcycle }] };
   const contract: Prisma.ContractWhereInput = {
     OR: [{ contractNumber: { contains: q } }, { customer }, { contractSales: { some: { sale: { motorcycle } } } }],
