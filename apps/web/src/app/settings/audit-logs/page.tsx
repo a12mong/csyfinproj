@@ -111,7 +111,7 @@ export default function AuditLogsPage() {
   return (
     <PermissionGuard page="settings">
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           <PageHeader
             title="ประวัติการใช้งานระบบ (Audit Logs)"
             note="บันทึกทุกการกระทำในระบบ — ข้อมูลส่วนบุคคลถูกปกปิด (mask) ตามหลัก PDPA"

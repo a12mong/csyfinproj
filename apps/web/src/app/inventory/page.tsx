@@ -744,61 +744,34 @@ export default function InventoryPage() {
   );
   const filteredServices = addons.filter((a) => a.type === "service");
 
+  function add() {
+    if (activeTab === "cards") return setAddingCard(true);
+    if (activeTab === "motorcycles") return setShowAddMotoModal(true);
+    setEditingAddon(null);
+    setShowAddAddonModal(true);
+  }
+
   return (
     <DashboardLayout>
       <div className="px-8 py-6">
-        {/* Header */}
-        <div className="mb-6 flex items-center justify-between gap-4">
-          <PageHeader
-            title="คลังสินค้า"
-            note={
-              {
-                motorcycles: `รถ${TH.motorcycleStatus[motoStatusFilter] ?? "ทั้งหมด"} ${totalMotorcycles} คัน`,
-                cards: "ข้อมูลหลักของรถแต่ละแบบ (SKU) ใช้เติมยี่ห้อและรุ่นตอนรับรถ",
-                addons: `อะไหล่/อุปกรณ์เสริม ${filteredParts.length} รายการ`,
-                services: `รายการบริการ ${filteredServices.length} รายการ`,
-              }[activeTab]
-            }
-            className="mb-0"
-          />
-
-          {activeTab === "cards" && canEditCards && (
-            <Button onClick={() => setAddingCard(true)} variant="primary" className="shrink-0 whitespace-nowrap">
-              <span>+</span> เพิ่ม item card
+        <PageHeader
+          title="คลังสินค้า"
+          note={
+            {
+              motorcycles: `รถ${TH.motorcycleStatus[motoStatusFilter] ?? "ทั้งหมด"} ${totalMotorcycles} คัน`,
+              cards: "ข้อมูลหลักของรถแต่ละแบบ (SKU) ใช้เติมยี่ห้อและรุ่นตอนรับรถ",
+              addons: `อะไหล่/อุปกรณ์เสริม ${filteredParts.length} รายการ`,
+              services: `รายการบริการ ${filteredServices.length} รายการ`,
+            }[activeTab]
+          }
+        >
+          {(activeTab === "cards" ? canEditCards : canEdit) && (
+            <Button onClick={add} variant="primary" className="shrink-0 whitespace-nowrap">
+              <span>+</span>{" "}
+              {{ motorcycles: "เพิ่มรถ", cards: "เพิ่ม item card", addons: "เพิ่มอะไหล่/อุปกรณ์เสริม", services: "เพิ่มรายการบริการ" }[activeTab]}
             </Button>
           )}
-          {canEdit && activeTab !== "cards" && (
-            <div>
-              {activeTab === "motorcycles" ? (
-                <Button onClick={() => setShowAddMotoModal(true)} variant="primary" className="shrink-0 whitespace-nowrap">
-                  <span>+</span> เพิ่มรถ
-                </Button>
-              ) : activeTab === "addons" ? (
-                <Button
-                  onClick={() => {
-                    setEditingAddon(null);
-                    setShowAddAddonModal(true);
-                  }}
-                  variant="primary"
-                  className="shrink-0 whitespace-nowrap"
-                >
-                  <span>+</span> เพิ่มอะไหล่/อุปกรณ์เสริม
-                </Button>
-              ) : (
-                <Button
-                  onClick={() => {
-                    setEditingAddon(null);
-                    setShowAddAddonModal(true);
-                  }}
-                  variant="primary"
-                  className="shrink-0 whitespace-nowrap"
-                >
-                  <span>+</span> เพิ่มรายการบริการ
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
+        </PageHeader>
 
         <NavTabs tabs={TABS} value={activeTab} onChange={changeTab} className="mb-6" />
 

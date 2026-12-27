@@ -14,7 +14,8 @@ import type {
   NotificationBatch,
   UpcomingDue,
 } from "./types";
-import { Button, Notice } from "@/components/ui";
+import { NavTabs } from "@/components/Tabs";
+import { Button, Notice, PageHeader } from "@/components/ui";
 
 function TabSkeleton() {
   return (
@@ -146,25 +147,23 @@ export default function FinanceDashboard() {
     else setBatches(null);
   };
 
-  const tabs: Array<{ key: TabKey; label: string; count: number | null }> = [
-    { key: "due", label: "งวดครบกำหนด", count: upcomingDue ? upcomingDue.items.length + upcomingDue.late_fee_only.length : null },
-    { key: "contracts", label: "ทะเบียนสัญญา", count: overview?.contracts_count ?? null },
-    { key: "batches", label: "ประวัติแจ้งเตือน", count: batches?.length ?? null },
+  const dueCount = upcomingDue && upcomingDue.items.length + upcomingDue.late_fee_only.length;
+  const tabs: Array<{ value: TabKey; label: string }> = [
+    { value: "due", label: `งวดครบกำหนด ${dueCount ?? ""}`.trim() },
+    { value: "contracts", label: `ทะเบียนสัญญา ${overview?.contracts_count ?? ""}`.trim() },
+    { value: "batches", label: `ประวัติแจ้งเตือน ${batches?.length ?? ""}`.trim() },
   ];
 
   return (
     <DashboardLayout>
-      <div className="h-screen flex flex-col px-6 py-5 gap-4">
-        {/* Header */}
-        <div className="flex items-center justify-between shrink-0">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">การเงินและการติดตามหนี้</h1>
-            <p className="text-xs text-gray-500 mt-0.5">
-              ภาพรวมสัญญาเช่าซื้อ การรับชำระ และรายการเกินกำหนด
-            </p>
-          </div>
+      <div className="h-screen flex flex-col px-8 py-6 gap-4">
+        <PageHeader
+          title="การเงินและการติดตามหนี้"
+          note="ภาพรวมสัญญาเช่าซื้อ การรับชำระ และรายการเกินกำหนด"
+          className="shrink-0"
+        >
           <Button onClick={handleRefresh} size="sm">รีเฟรชข้อมูล</Button>
-        </div>
+        </PageHeader>
 
         {error && (
           <Notice tone="error" className="shrink-0">{error}</Notice>
@@ -240,32 +239,7 @@ export default function FinanceDashboard() {
 
         {/* Tabbed content — fills the rest of the screen, scrolls internally */}
         <div className="flex-1 min-h-0 flex flex-col bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="flex items-center gap-1 px-3 pt-2 border-b border-gray-200 bg-gray-50 shrink-0">
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
-                className={`px-4 py-2.5 text-sm font-medium rounded-t-lg border border-b-0 transition-colors -mb-px ${
-                  activeTab === tab.key
-                    ? "bg-white border-gray-200 text-primary-700"
-                    : "bg-transparent border-transparent text-gray-500 hover:text-gray-800"
-                }`}
-              >
-                {tab.label}
-                {tab.count !== null && (
-                  <span
-                    className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                      activeTab === tab.key
-                        ? "bg-primary-50 text-primary-700"
-                        : "bg-gray-200 text-gray-600"
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
+          <NavTabs tabs={tabs} value={activeTab} onChange={setActiveTab} className="shrink-0 px-2 pt-1" />
 
           <div className="flex-1 min-h-0">
             {activeTab === "due" && (

@@ -83,7 +83,7 @@ export default function LateFeeSettingsPage() {
   return (
     <PermissionGuard page="settings">
       <DashboardLayout>
-        <div className="px-8 py-8 max-w-3xl">
+        <div className="px-8 py-6 max-w-3xl">
           <PageHeader
             title="ตั้งค่าค่าปรับชำระล่าช้า"
             note="เป็นค่าเริ่มต้นของสัญญาใหม่ และแก้เฉพาะสัญญาได้ตอนสร้างสัญญา"

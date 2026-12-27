@@ -100,7 +100,7 @@ export default function SystemSettingsPage() {
   return (
     <PermissionGuard page="settings">
       <DashboardLayout>
-        <div className="px-8 py-8 max-w-3xl">
+        <div className="px-8 py-6 max-w-3xl">
           <PageHeader
             title="ตั้งค่าระบบ"
             note="ข้อมูลร้าน การขายและใบเสร็จ วันที่ในเอกสาร และนโยบายการเก็บข้อมูล (PDPA)"

@@ -21,7 +21,6 @@ const KEPT: Record<string, Partial<Record<Part, number>>> = {
   "app/contracts/page.tsx": { button: 2, badge: 1 },
   "app/customers/[id]/page.tsx": { button: 2, badge: 1, notice: 2 },
   "app/customers/link-line/[id]/page.tsx": { button: 1, input: 1, badge: 3, notice: 2 },
-  "app/finance/page.tsx": { button: 1, badge: 1 },
   "app/inventory/page.tsx": { button: 1, input: 1 },
   "app/payments/BillCard.tsx": { button: 2 },
   "app/payments/BillList.tsx": { button: 1 },

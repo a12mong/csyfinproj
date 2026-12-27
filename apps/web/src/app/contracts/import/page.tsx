@@ -7,25 +7,19 @@ import DashboardLayout from "@/components/DashboardLayout";
 import { Pills } from "@/components/Tabs";
 import PermissionGuard from "@/components/PermissionGuard";
 import { useAuth } from "@/contexts/AuthContext";
-import { ApiError } from "@/lib/api";
+import { API_BASE_URL, postForm } from "@/lib/api";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
 import { formatDate, formatPrice } from "@/lib/format";
 import IncompleteContracts from "./IncompleteContracts";
 import { MISSING_LABELS, type ImportIssue, type ImportPreview, type ImportResult, type PreviewContract } from "./types";
 import { Badge, Button, buttonClass, PageHeader, type Tone } from "@/components/ui";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1";
-
-/** Multipart POST: apiFetch always sends JSON. */
 async function uploadFile<T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
   const form = new FormData();
   // Fields go first so the server has them when it reaches the file
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
   form.append("file", file);
-  const res = await fetch(`${API_BASE_URL}${path}`, { method: "POST", credentials: "include", body: form });
-  const body = await res.json().catch(() => ({ error: res.statusText }));
-  if (!res.ok) throw new ApiError(body.error || res.statusText, res.status);
-  return body as T;
+  return postForm<T>(path, form);
 }
 
 type Filter = "all" | PreviewContract["status"];

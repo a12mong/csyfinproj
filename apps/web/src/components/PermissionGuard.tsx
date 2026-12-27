@@ -2,6 +2,7 @@
 
 import { useEffect, ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import SessionLoading from "./SessionLoading";
 import { useAuth, PermissionPage, PagePermission } from "@/contexts/AuthContext";
 
 interface PermissionGuardProps {
@@ -30,13 +31,7 @@ export default function PermissionGuard({
     }
   }, [isLoading, page, action, router, hasPermission]);
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <span className="text-sm text-gray-500">Loading…</span>
-      </div>
-    );
-  }
+  if (isLoading) return <SessionLoading />;
 
   if (!allowed) return null;
 

@@ -292,7 +292,7 @@ export default function ContractDetailPage() {
   if (loading) {
     return (
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           <div className="space-y-4">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="h-24 bg-gray-100 rounded-xl animate-pulse" />
@@ -306,7 +306,7 @@ export default function ContractDetailPage() {
   if (error || !contract) {
     return (
       <DashboardLayout>
-        <div className="px-8 py-8">
+        <div className="px-8 py-6">
           <Notice tone="error">{error ?? "ไม่พบสัญญา"}</Notice>
           <Link href="/contracts" className="mt-4 inline-block text-sm text-primary-600 hover:underline">
             ← กลับไปหน้าสัญญา

@@ -1,5 +1,5 @@
 import type { Money } from "@/components/MoneyForm";
-import { API_BASE_URL, apiErrorFrom, apiFetch } from "@/lib/api";
+import { apiFetch, postForm } from "@/lib/api";
 import type { ReceiptRef } from "@/lib/sales";
 import { alertInfo, toastSuccess } from "@/lib/swal";
 
@@ -25,9 +25,7 @@ export async function receiveMoney(
   form.append("payment_channel", money.channel ?? "cash");
   if (money.notes) form.append("notes", money.notes);
   if (money.slip) form.append("slip_image", money.slip);
-  const res = await fetch(`${API_BASE_URL}/payments`, { method: "POST", credentials: "include", body: form });
-  if (!res.ok) throw await apiErrorFrom(res);
-  const { data, warnings = [] } = (await res.json()) as { data: { batchId: string }; warnings?: string[] };
+  const { data, warnings = [] } = await postForm<{ data: { batchId: string }; warnings?: string[] }>("/payments", form);
 
   let done = "บันทึกรับเงินแล้ว รออนุมัติ";
   if (withReceipt) {
