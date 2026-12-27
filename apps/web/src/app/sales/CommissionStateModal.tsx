@@ -7,6 +7,7 @@ import type { BikeLike } from "@/lib/bike";
 import type { CommissionState } from "@/lib/commission";
 import { toNum } from "@/lib/format";
 import { toastSuccess } from "@/lib/swal";
+import { Button, Notice } from "@/components/ui";
 
 const DONE: Record<CommissionState, string> = {
   awaited: "อยู่ในรายการรอค่าคอมแล้ว",
@@ -60,18 +61,11 @@ export function CommissionStateModal({
           <p className="text-xs text-gray-500">ยังไม่นับเป็นรายได้ จนกว่าจะบันทึกว่าเงินเข้าบัญชีและอนุมัติแล้ว</p>
         )}
         {error && (
-          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </p>
+          <Notice tone="error">{error}</Notice>
         )}
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving}
-          className="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
-        >
+        <Button onClick={save} disabled={saving} variant="primary" size="lg" className="w-full">
           {saving ? "กำลังบันทึก…" : "บันทึก"}
-        </button>
+        </Button>
       </div>
     </FormModal>
   );

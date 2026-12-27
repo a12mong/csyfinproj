@@ -12,15 +12,13 @@ import { printUrl } from "@/lib/sales";
 import { CommissionStateModal } from "../CommissionStateModal";
 import FinanceMoney from "./FinanceMoney";
 import type { Receivable, SaleDetail, SalePayment } from "./types";
+import { Button, buttonClass, HeadRow, Notice, Th } from "@/components/ui";
 
 function receiveUrl(saleId: string, row: Receivable): string {
   const params = new URLSearchParams({ saleId, purpose: row.purpose });
   if (row.addon_id) params.set("addonId", row.addon_id);
   return `/payments?${params}`;
 }
-
-const BUTTON = "rounded-lg px-4 py-2 text-sm font-medium shadow-sm transition-colors";
-const PLAIN = "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50";
 
 const isFinanceMoney = (purpose: string) => purpose === "finance_payout" || purpose === "commission";
 
@@ -78,29 +76,23 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
         {mayTakeFinance && (
           <div className="flex flex-wrap gap-2">
             {mayStateCommission && (
-              <button type="button" onClick={() => setStatingCommission(true)} className={`${BUTTON} ${PLAIN}`}>
-                {promised > 0 ? "แก้ค่าคอม" : "ระบุค่าคอม"}
-              </button>
+              <Button onClick={() => setStatingCommission(true)}>{promised > 0 ? "แก้ค่าคอม" : "ระบุค่าคอม"}</Button>
             )}
-            <button
-              type="button"
-              onClick={() => setTakingFinance(true)}
-              className={`${BUTTON} ${waiting > 0 || awaited ? "bg-primary-600 text-white hover:bg-primary-700" : PLAIN}`}
-            >
+            <Button variant={waiting > 0 || awaited ? "primary" : "plain"} onClick={() => setTakingFinance(true)}>
               {waiting > 0 ? "บันทึกเงินไฟแนนซ์เข้า" : awaited ? "บันทึกค่าคอมเข้า" : "บันทึกค่าคอมเพิ่ม"}
-            </button>
+            </Button>
           </div>
         )}
       </div>
       {(waiting > 0 || awaited) && (
-        <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+        <Notice tone="warning" className="mb-3">
           {[
             waiting > 0 && `รอ ${sale.financeCompanyName ?? "ไฟแนนซ์"} โอน ${formatPrice(waiting)}`,
             awaited && "รอทราบยอดค่าคอม ยังไม่นับเป็นรายได้",
           ]
             .filter(Boolean)
             .join(" · ")}
-        </p>
+        </Notice>
       )}
       {statingCommission && (
         <CommissionStateModal
@@ -128,14 +120,14 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-gray-100 bg-gray-50">
-                <th className="text-left px-5 py-3 font-medium text-gray-500">รายการ</th>
-                <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดที่ต้องรับ</th>
-                <th className="text-right px-5 py-3 font-medium text-gray-500">{PAYMENT_STATE_LABELS.approved}</th>
-                <th className="text-right px-5 py-3 font-medium text-gray-500">{PAYMENT_STATE_LABELS.pending}</th>
-                <th className="text-right px-5 py-3 font-medium text-gray-500">{PAYMENT_STATE_LABELS.rejected}</th>
-                <th className="text-right px-5 py-3 font-medium text-gray-500">ยังไม่ได้รับ</th>
-              </tr>
+              <HeadRow>
+                <Th>รายการ</Th>
+                <Th align="right">ยอดที่ต้องรับ</Th>
+                <Th align="right">{PAYMENT_STATE_LABELS.approved}</Th>
+                <Th align="right">{PAYMENT_STATE_LABELS.pending}</Th>
+                <Th align="right">{PAYMENT_STATE_LABELS.rejected}</Th>
+                <Th align="right">ยังไม่ได้รับ</Th>
+              </HeadRow>
             </thead>
             <tbody>
               {rows.map((r) => (
@@ -154,7 +146,7 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
                         {canReceive && !isFinanceMoney(r.purpose) && (
                           <Link
                             href={receiveUrl(sale.id, r)}
-                            className="px-2.5 py-1 rounded-md bg-primary-600 text-white text-xs font-medium hover:bg-primary-700 transition-colors"
+                            className={buttonClass({ variant: "primary", size: "sm" })}
                           >
                             รับเงิน
                           </Link>

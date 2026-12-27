@@ -7,7 +7,8 @@ import { apiFetch } from "@/lib/api";
 import { TH, formatDate, formatPrice, installmentLabel } from "@/lib/format";
 import { bikesOf, fetchOpenInstallments, isLive, lookupError, owedOn, useLatest } from "./helpers";
 import type { ContractRow, OpenInstallment, Target } from "./types";
-import { Label, Notice, ResultButton, SearchBox, inputClass } from "./ui";
+import { ResultButton, SearchBox } from "./ui";
+import { Button, Input, Label, Notice } from "@/components/ui";
 
 export interface PickerProps {
   /** Preselected through the address (?installmentId= / ?contractId= / ?saleId=) */
@@ -121,18 +122,14 @@ export function CustomerPicker({ target, onSelect }: PickerProps) {
   if (!customer) {
     return (
       <div className="space-y-2">
-        <Label required htmlFor="customer-search">
-          ค้นหาลูกค้า
-        </Label>
-        <input
+        <Label required htmlFor="customer-search">ค้นหาลูกค้า</Label>
+        <Input
           id="customer-search"
-          type="text"
           placeholder="พิมพ์ชื่อ เบอร์โทร หรือเลขบัตรประชาชน…"
           value={search}
           onChange={(e) => changeSearch(e.target.value)}
           // Enter here must not submit the payment
           onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
-          className={inputClass}
         />
         {error && <Notice tone="error">{error}</Notice>}
         {query.length >= 2 && !results && !error && <p className="text-xs text-gray-400">กำลังค้นหา…</p>}
@@ -153,13 +150,7 @@ export function CustomerPicker({ target, onSelect }: PickerProps) {
           <p className="text-sm font-semibold text-primary-900">{customer.name}</p>
           <p className="text-xs text-primary-700">โทร {customer.phone}</p>
         </div>
-        <button
-          type="button"
-          onClick={changeCustomer}
-          className="text-xs font-medium text-primary-600 hover:text-primary-800 underline"
-        >
-          เปลี่ยนลูกค้า
-        </button>
+        <Button onClick={changeCustomer} variant="link" size="sm">เปลี่ยนลูกค้า</Button>
       </div>
       {(error ?? choice.error) && <Notice tone="error">{error ?? choice.error}</Notice>}
       {!contracts && !error && <p className="text-xs text-gray-400">กำลังโหลดสัญญา…</p>}
@@ -249,9 +240,7 @@ export function ContractPicker({ initialId, target, onSelect }: PickerProps) {
 
   return (
     <div className="space-y-2">
-      <Label required htmlFor="contract-search">
-        เลขที่สัญญา
-      </Label>
+      <Label required htmlFor="contract-search">เลขที่สัญญา</Label>
       <SearchBox
         id="contract-search"
         placeholder="เช่น CTR-202601-001"
@@ -335,14 +324,11 @@ export function InstallmentPicker({ initialId, onSelect }: PickerProps) {
 
   return (
     <div className="space-y-2">
-      <Label required htmlFor="installment">
-        งวดชำระ
-      </Label>
+      <Label required htmlFor="installment">งวดชำระ</Label>
       <Select
         id="installment"
         value={list?.rows.some((i) => i.id === chosenId) ? chosenId : ""}
         onChange={(e) => pick(list?.rows.find((i) => i.id === e.target.value))}
-        className={inputClass}
       >
         <option value="">{list ? "เลือกงวด…" : "กำลังโหลด…"}</option>
         {list?.rows.map((inst) => (

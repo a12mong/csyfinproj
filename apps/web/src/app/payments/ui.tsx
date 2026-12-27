@@ -1,32 +1,7 @@
 import type { ReactNode } from "react";
 import { BikeText } from "@/components/Bike";
+import { Button, Input } from "@/components/ui";
 import type { Bike } from "./types";
-
-export const inputClass =
-  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
-
-export function Label({ children, required, htmlFor }: { children: ReactNode; required?: boolean; htmlFor?: string }) {
-  return (
-    <label htmlFor={htmlFor} className="block text-sm font-medium text-gray-700 mb-1">
-      {children} {required && <span className="text-red-500">*</span>}
-    </label>
-  );
-}
-
-const TONES = {
-  info: "border-sky-200 bg-sky-50 text-sky-800",
-  success: "border-green-200 bg-green-50 text-green-800",
-  warning: "border-amber-200 bg-amber-50 text-amber-800",
-  error: "border-red-200 bg-red-50 text-red-700",
-} as const;
-
-export function Notice({ tone, children }: { tone: keyof typeof TONES; children: ReactNode }) {
-  return (
-    <div role={tone === "error" ? "alert" : undefined} className={`rounded-lg border px-3 py-2 text-sm ${TONES[tone]}`}>
-      {children}
-    </div>
-  );
-}
 
 /** Text box with a search button; Enter searches too, without submitting the form around it. */
 export function SearchBox({
@@ -46,9 +21,8 @@ export function SearchBox({
 }) {
   return (
     <div className="flex gap-2">
-      <input
+      <Input
         id={id}
-        type="text"
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -57,16 +31,10 @@ export function SearchBox({
           e.preventDefault();
           onSearch();
         }}
-        className={inputClass}
       />
-      <button
-        type="button"
-        onClick={onSearch}
-        disabled={loading || !value.trim()}
-        className="shrink-0 px-3 py-2 text-sm font-medium rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 disabled:opacity-50 transition-colors"
-      >
+      <Button onClick={onSearch} disabled={loading || !value.trim()} className="shrink-0">
         {loading ? "กำลังค้นหา…" : "ค้นหา"}
-      </button>
+      </Button>
     </div>
   );
 }

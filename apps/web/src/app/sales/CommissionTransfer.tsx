@@ -10,14 +10,12 @@ import { formatPrice, round2, todayLocalISO, toNum } from "@/lib/format";
 import { receiptFor } from "@/lib/receive";
 import type { ReceiptRef } from "@/lib/sales";
 import { alertInfo } from "@/lib/swal";
-import { Field, INPUT } from "./form/pickers";
+import { Field } from "./form/pickers";
 import { Box, Line, Sum } from "./form/Totals";
+import { Button, Input, Notice } from "@/components/ui";
 
 const PRIMARY =
   "rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50";
-const SECONDARY =
-  "rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50";
-const MONEY = `${INPUT} text-right font-semibold tabular-nums`;
 
 interface Saved {
   batchId: string;
@@ -94,23 +92,30 @@ export function CommissionTransfer({ group, onClose, onSaved }: { group: Waiting
       footer={
         <div className="space-y-2">
           {error && (
-            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
-            </p>
+            <Notice tone="error">{error}</Notice>
           )}
-          <button type="button" onClick={save} disabled={saving} className={`${PRIMARY} w-full`}>
+          <Button onClick={save} disabled={saving} variant="primary" size="lg" className="w-full">
             {saving ? "กำลังบันทึก…" : `บันทึก${f.sales.length > 0 ? ` ${f.sales.length} คัน` : ""}`}
-          </button>
+          </Button>
         </div>
       }
     >
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label="ยอดที่เข้าบัญชี">
-            <input type="number" inputMode="decimal" min={0} step="0.01" value={received} placeholder="0" onChange={(e) => setReceived(e.target.value)} className={MONEY} />
+            <Input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              value={received}
+              placeholder="0"
+              onChange={(e) => setReceived(e.target.value)}
+              className="text-right font-semibold tabular-nums"
+            />
           </Field>
           <Field label="วันที่เงินเข้าบัญชี">
-            <DateInput required max={todayLocalISO()} value={date} onChange={setDate} className={INPUT} />
+            <DateInput required max={todayLocalISO()} value={date} onChange={setDate} />
           </Field>
         </div>
 
@@ -138,12 +143,12 @@ export function CommissionTransfer({ group, onClose, onSaved }: { group: Waiting
                     <p className="mt-0.5 text-xs text-gray-500">{sale.customer.name}</p>
                     {/* What was stated includes VAT */}
                     {sale.commission !== null && includesVat && typed === "" && (
-                      <button type="button" onClick={() => type(String(sale.commission))} className="text-xs font-semibold text-primary-600 hover:underline">
+                      <Button onClick={() => type(String(sale.commission))} variant="link" size="sm">
                         ใช้ยอดที่แจ้งไว้ {formatPrice(sale.commission)}
-                      </button>
+                      </Button>
                     )}
                   </div>
-                  <input
+                  <Input
                     type="number"
                     inputMode="decimal"
                     min={0}
@@ -152,7 +157,7 @@ export function CommissionTransfer({ group, onClose, onSaved }: { group: Waiting
                     value={typed}
                     placeholder="0"
                     onChange={(e) => type(e.target.value)}
-                    className={`${MONEY} !w-28 shrink-0`}
+                    className="text-right font-semibold tabular-nums !w-28 shrink-0"
                   />
                 </li>
               );
@@ -161,7 +166,16 @@ export function CommissionTransfer({ group, onClose, onSaved }: { group: Waiting
         </div>
 
         <Field label="ภาษีหัก ณ ที่จ่าย รวมทุกคัน (ถ้ามี)">
-          <input type="number" inputMode="decimal" min={0} step="0.01" value={withheld} placeholder="0" onChange={(e) => setWithheld(e.target.value)} className={MONEY} />
+          <Input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="0.01"
+            value={withheld}
+            placeholder="0"
+            onChange={(e) => setWithheld(e.target.value)}
+            className="text-right font-semibold tabular-nums"
+          />
         </Field>
         {mayBeTax && (
           <button
@@ -231,13 +245,11 @@ function SavedTransfer({ company, saved, onClose }: { company: string; saved: Sa
         {receipt ? (
           <ReceiptLink receipt={receipt} className={`${PRIMARY} block w-full text-center`} />
         ) : (
-          <button type="button" onClick={issue} disabled={issuing} className={`${SECONDARY} w-full`}>
+          <Button onClick={issue} disabled={issuing} size="lg" className="w-full">
             {issuing ? "กำลังออก…" : "ออกใบเสร็จให้ไฟแนนซ์ใบเดียว"}
-          </button>
+          </Button>
         )}
-        <button type="button" onClick={onClose} className={`${SECONDARY} w-full`}>
-          ปิด
-        </button>
+        <Button onClick={onClose} size="lg" className="w-full">ปิด</Button>
       </div>
     </div>
   );

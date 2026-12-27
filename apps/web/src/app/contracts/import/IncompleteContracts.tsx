@@ -10,6 +10,7 @@ import { toastSuccess } from "@/lib/swal";
 import { formatDate, formatPrice } from "@/lib/format";
 import { confirmIdCard } from "@/lib/idCard";
 import { MISSING_LABELS, type IncompleteContract } from "./types";
+import { Button, Input, Notice, Th } from "@/components/ui";
 
 /** Imported contracts whose card didn't have everything, and the form to fill the gaps. */
 export default function IncompleteContracts() {
@@ -31,7 +32,7 @@ export default function IncompleteContracts() {
   useEffect(load, [load]);
 
   if (error) {
-    return <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>;
+    return <Notice tone="error">{error}</Notice>;
   }
   if (!contracts) return <div className="h-24 bg-gray-100 rounded-xl animate-pulse" />;
 
@@ -46,13 +47,12 @@ export default function IncompleteContracts() {
           <p className="text-xs text-gray-500 mt-0.5">รับชำระและแจ้งเตือนได้ตามปกติ เติมข้อมูลเมื่อไรก็ได้</p>
         </div>
         {contracts.length > 0 && (
-          <input
-            type="text"
+          <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="ค้นหาเลขที่สัญญาหรือชื่อ…"
             aria-label="ค้นหาสัญญาที่ข้อมูลไม่ครบ"
-            className="ml-auto w-64 rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            className="ml-auto !w-64"
           />
         )}
       </div>
@@ -65,12 +65,12 @@ export default function IncompleteContracts() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50 text-gray-500">
-                <th className="text-left px-5 py-3 font-medium">เลขที่สัญญา</th>
-                <th className="text-left px-5 py-3 font-medium">ผู้เช่าซื้อ</th>
-                <th className="text-left px-5 py-3 font-medium">วันที่ทำสัญญา</th>
-                <th className="text-right px-5 py-3 font-medium">คงเหลือ</th>
-                <th className="text-left px-5 py-3 font-medium">ยังขาด</th>
-                <th className="px-5 py-3" />
+                <Th>เลขที่สัญญา</Th>
+                <Th>ผู้เช่าซื้อ</Th>
+                <Th>วันที่ทำสัญญา</Th>
+                <Th align="right">คงเหลือ</Th>
+                <Th>ยังขาด</Th>
+                <Th />
               </tr>
             </thead>
             <tbody>
@@ -85,13 +85,9 @@ export default function IncompleteContracts() {
                   <td className="px-5 py-3 text-gray-600 whitespace-normal min-w-[12rem]">{c.missing.map((m) => MISSING_LABELS[m]).join(", ")}</td>
                   <td className="px-5 py-3 text-right">
                     {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => setEditing(c)}
-                        className="text-primary-600 hover:text-primary-700 text-xs font-medium whitespace-nowrap"
-                      >
+                      <Button onClick={() => setEditing(c)} variant="link" size="sm" className="whitespace-nowrap">
                         เติมข้อมูล
-                      </button>
+                      </Button>
                     )}
                   </td>
                 </tr>
@@ -127,13 +123,7 @@ function Field({ label, value, onChange, hint, ...input }: {
   return (
     <label className="block">
       <span className="block text-sm font-medium text-gray-700 mb-1">{label}</span>
-      <input
-        {...input}
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-      />
+      <Input {...input} value={value} onChange={(e) => onChange(e.target.value)} />
       {hint && <span className="block text-xs text-gray-500 mt-1">{hint}</span>}
     </label>
   );
@@ -226,13 +216,7 @@ function CompleteForm({ contract, onSaved }: { contract: IncompleteContract; onS
         />
       )}
       {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
-      <button
-        type="submit"
-        disabled={saving}
-        className="w-full px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-      >
-        {saving ? "กำลังบันทึก…" : "บันทึก"}
-      </button>
+      <Button type="submit" disabled={saving} variant="primary" className="w-full">{saving ? "กำลังบันทึก…" : "บันทึก"}</Button>
     </form>
   );
 }

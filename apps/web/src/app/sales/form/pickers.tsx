@@ -5,9 +5,8 @@ import { apiFetch } from "@/lib/api";
 import { notForSale } from "@/lib/bikeCards";
 import { formatPrice } from "@/lib/format";
 import { loadError, useLatest } from "../../payments/helpers";
+import { Button, Input } from "@/components/ui";
 
-export const INPUT =
-  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder-gray-400 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
 
 export function Field({ label, error, children }: { label: string; error?: string | null; children: ReactNode }) {
   return (
@@ -79,9 +78,7 @@ function Chosen({ children, onClear }: { children: ReactNode; onClear: () => voi
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2.5">
       {children}
-      <button type="button" onClick={onClear} className="shrink-0 text-sm font-medium text-primary-600 hover:text-primary-700">
-        เปลี่ยน
-      </button>
+      <Button onClick={onClear} variant="link" size="md" className="shrink-0">เปลี่ยน</Button>
     </div>
   );
 }
@@ -138,12 +135,11 @@ function CustomerSearch({ label, onChange }: { label: string; onChange: (custome
   return (
     <div className="space-y-1.5">
       <Field label={label}>
-        <input
+        <Input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="ค้นหาชื่อ เบอร์โทร หรือเลขบัตร"
-          className={INPUT}
         />
       </Field>
       {error ? (
@@ -211,7 +207,7 @@ function BikeSearch({ onChange }: { onChange: (bike: Motorcycle) => void }) {
   return (
     <div className="space-y-1.5">
       <Field label="รถ">
-        <input
+        <Input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -221,7 +217,6 @@ function BikeSearch({ onChange }: { onChange: (bike: Motorcycle) => void }) {
             takeOnly();
           }}
           placeholder="ค้นหารุ่น สี เลขตัวถัง เลขเครื่อง หรือสแกน"
-          className={INPUT}
         />
       </Field>
       {error ? (
@@ -285,7 +280,7 @@ export function BikeChecklist({
   return (
     <div className="space-y-2">
       <Field label={result && !search ? `รถพร้อมขาย ${result.total} คัน` : "รถพร้อมขาย"}>
-        <input
+        <Input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -295,7 +290,6 @@ export function BikeChecklist({
             tickOnly();
           }}
           placeholder="ค้นหารุ่น สี เลขตัวถัง เลขเครื่อง หรือสแกน"
-          className={INPUT}
         />
       </Field>
       {error ? (
