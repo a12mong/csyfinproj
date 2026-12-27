@@ -220,7 +220,7 @@ export function BillList({
               )}
             </div>
           )}
-          <div className="w-full lg:w-80">
+          <div className="w-full lg:w-96">
             <Input
               type="search"
               aria-label="ค้นหาบิล"
