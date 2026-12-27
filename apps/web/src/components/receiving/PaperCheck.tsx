@@ -73,7 +73,7 @@ export function DoubtField({ bike, doubt, noteId, busy, save }: { bike: BikeApi;
           className={isCode ? CODE : ""}
         />
         <Button type="submit" variant="successPlain" disabled={busy || !typed} className="shrink-0">
-          {typed === doubt.value ? "ตรงกัน" : "บันทึก"}
+          {typed && typed === doubt.value ? "ตรงกัน" : "บันทึก"}
         </Button>
       </div>
     </form>
