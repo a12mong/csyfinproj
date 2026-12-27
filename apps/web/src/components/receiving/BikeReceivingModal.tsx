@@ -25,10 +25,13 @@ import {
   uploadFile,
 } from "@/lib/bikeReceiving";
 import { formatDate, formatDateTime, formatPrice, todayLocalISO, toNum } from "@/lib/format";
+import { MAX_LABEL_PHOTOS, useLabelPhotos, type LabelPhotos as PhotoQueue } from "@/lib/labelPhotos";
 import type { SupplierDefaultsApi } from "@/lib/receiving";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
 import BikeFacts, { describe, Engine, Frame, ModelColor } from "./BikeFacts";
-import BikeScanner, { signal } from "./BikeScanner";
+import BikeScanner, { signal, type TakePicture } from "./BikeScanner";
+import LabelPhotos, { TakePhoto } from "./LabelPhotos";
+import ReceivedBike, { type Mark } from "./ReceivedBike";
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
 
@@ -124,6 +127,54 @@ function Files({ note }: { note: BikeNoteApi }) {
   );
 }
 
+/** The pictures of a bike's label, and a button for the first one or another */
+function BikePhotos({
+  note,
+  bike,
+  photos,
+  canAdd,
+  onDelete,
+}: {
+  note: BikeNoteApi;
+  bike: BikeApi;
+  photos: PhotoQueue;
+  canAdd: boolean;
+  onDelete?: (id: string) => Promise<unknown>;
+}) {
+  const unsent = photos.unsent.filter((p) => p.bikeId === bike.id);
+  const count = bike.label_photos.length + unsent.length;
+  return (
+    <div className="flex w-16 shrink-0 flex-col items-center gap-1">
+      <LabelPhotos
+        bike={bike}
+        photos={bike.label_photos}
+        urlOf={(photo) => `${API_BASE_URL}/bike-receivings/${note.id}/files/${photo.id}`}
+        unsent={unsent}
+        onDelete={onDelete}
+      />
+      {canAdd && count < MAX_LABEL_PHOTOS ? (
+        <TakePhoto
+          onPhoto={(picture) => photos.add(bike.id, picture, true)}
+          aria-label={`ถ่ายรูปป้าย คัน ${bike.chassis_number.slice(-6)}`}
+          className={
+            count > 0
+              ? "rounded py-1 text-xs font-medium text-primary-600"
+              : "flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-gray-400 px-1 text-center text-xs font-medium text-primary-600 hover:border-primary-500"
+          }
+        >
+          {count > 0 ? "ถ่ายเพิ่ม" : "ถ่ายรูปป้าย"}
+        </TakePhoto>
+      ) : (
+        count === 0 && (
+          <span className="flex h-16 w-16 items-center justify-center rounded-lg bg-gray-50 px-1 text-center text-xs text-gray-500">
+            ไม่มีรูปป้าย
+          </span>
+        )
+      )}
+    </div>
+  );
+}
+
 // ─── Modal ────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -193,6 +244,8 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
       .then((opened) => setStep(opened.bikes.length > 0 ? 1 : 0))
       .catch((err) => setLoadError(messageOf(err, "โหลดใบรับรถไม่สำเร็จ")));
   }, [noteId, load]);
+
+  const photos = useLabelPhotos(id, load);
 
   // Another phone may be scanning the same note, or a manager looking at it
   const open = note?.stage === "receiving" || note?.stage === "submitted";
@@ -283,7 +336,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
       text:
         missing > 0
           ? "คันที่ไม่ได้สแกนจะไม่เข้าสต็อก ถ้ามาส่งทีหลังให้เปิดใบรับใหม่"
-          : "ผู้จัดการจะตรวจ ใส่ราคาขาย แล้วอนุมัติเข้าสต็อก",
+          : "ผู้จัดการจะตรวจ แล้วอนุมัติเข้าสต็อก",
       confirmText: missing > 0 ? `ส่งเฉพาะ ${got} คัน` : "ส่งให้ผู้จัดการ",
       cancelText: "กลับไปสแกน",
       icon: missing > 0 ? "warning" : "question",
@@ -385,16 +438,25 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
               key={note.id}
               note={note}
               canApprove={canApprove}
+              canEdit={canEdit}
               busy={busy}
               change={change}
+              photos={photos}
               onCancel={canEdit && stage === "submitted" ? cancel : undefined}
             />
           ) : comparison ? (
-            <Compare note={note} comparison={comparison} busy={busy} change={change} onAnswer={setAnswers} />
+            <Compare note={note} comparison={comparison} busy={busy} change={change} photos={photos} onAnswer={setAnswers} />
           ) : step === 0 ? (
             <Paper note={note} editable={editable} busy={busy} change={change} onRead={showNote} onChanged={onChanged} />
           ) : (
-            <Scanning note={note} editable={editable} change={change} showNote={showNote} onChanged={onChanged} />
+            <Scanning
+              note={note}
+              editable={editable}
+              change={change}
+              photos={photos}
+              showNote={showNote}
+              onChanged={onChanged}
+            />
           )}
         </>
       )}
@@ -909,12 +971,14 @@ function Scanning({
   note,
   editable,
   change,
+  photos,
   showNote,
   onChanged,
 }: {
   note: BikeNoteApi;
   editable: boolean;
   change: Change;
+  photos: PhotoQueue;
   showNote: (note: BikeNoteApi) => void;
   onChanged: () => void;
 }) {
@@ -922,7 +986,13 @@ function Scanning({
   const [typed, setTyped] = useState("");
   const [filter, setFilter] = useState<"open" | "done">("open");
   const [opened, setOpened] = useState<string | null>(null);
-  const [asking, setAsking] = useState<{ code: string; method: "camera" | "scanner"; question: ScanQuestion } | null>(null);
+  const [asking, setAsking] = useState<{
+    code: string;
+    method: "camera" | "scanner";
+    /** Of the label it is about, for the bike that it turns out to be */
+    picture?: Promise<Blob | null>;
+    question: ScanQuestion;
+  } | null>(null);
   /** The label scanned last, and the bike it is on */
   const last = useRef<{ code: string; bike: BikeApi | null; at: number } | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -933,7 +1003,12 @@ function Scanning({
   }, []);
 
   /** `answer`: what staff said when the label alone didn't settle which bike it is */
-  async function send(code: string, method: "camera" | "scanner", answer?: { bike_id: string } | { chassis_number: string }) {
+  async function send(
+    code: string,
+    method: "camera" | "scanner",
+    answer?: { bike_id: string } | { chassis_number: string },
+    picture?: TakePicture
+  ) {
     const recent = last.current;
     if (method === "camera" && !answer && recent) {
       if (asking?.code === code) return; // the question about it is on the screen
@@ -950,13 +1025,20 @@ function Scanning({
       );
       showNote(data.note);
       onChanged();
-      show(data.scan, data.note, code, method);
+      show(data.scan, data.note, code, method, picture);
     } catch (err) {
       signal("error");
       setFeedback({ tone: "error", title: messageOf(err, "บันทึกการสแกนไม่สำเร็จ ลองใหม่") });
       // Don't repeat the same complaint while the label is still in view
       last.current = { code, bike: null, at: Date.now() };
     }
+  }
+
+  /** The same scan again, with what staff said about it */
+  function answer(said: { bike_id: string } | { chassis_number: string }) {
+    if (!asking) return;
+    const { code, method, picture } = asking;
+    void send(code, method, said, picture && (() => picture));
   }
 
   /** A barcode that says nothing about any bike, held in front of the camera or typed */
@@ -970,17 +1052,19 @@ function Scanning({
     });
   }
 
-  function show(scan: ScanOutcome, after: BikeNoteApi, code: string, method: "camera" | "scanner") {
+  function show(scan: ScanOutcome, after: BikeNoteApi, code: string, method: "camera" | "scanner", picture?: TakePicture) {
     if (scan.result === "choose") {
       signal("warn");
       last.current = { code, bike: null, at: Date.now() };
       setFeedback(null);
-      setAsking({ code, method, question: scan });
+      setAsking({ code, method, question: scan, picture: picture?.() });
       return;
     }
     setAsking(null);
     const bike = after.bikes.find((b) => b.id === scan.bike_id);
     last.current = { code, bike: bike ?? null, at: Date.now() };
+    // One is enough: its other barcode is on the same label
+    if (picture && bike && !photos.has(bike)) photos.add(bike.id, picture());
     if (scan.result === "already") {
       signal("warn");
       setFeedback({ tone: "warn", title: "คันนี้สแกนไปแล้ว", bike });
@@ -1038,6 +1122,24 @@ function Scanning({
   const saveBike = (bike: BikeApi, changes: Record<string, unknown>) =>
     change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: bike.id, ...changes }] });
 
+  const onDelete = (bike: BikeApi) =>
+    editable ? (id: string) => change("DELETE", `/${note.id}/bikes/${bike.id}/photos/${id}`, undefined, "ลบรูปไม่สำเร็จ") : undefined;
+
+  async function undo(bike: BikeApi) {
+    if (bike.label_photos.length > 0) {
+      const ok = await confirm({
+        title: "ยกเลิกการรับคันนี้?",
+        text: "รูปป้ายของคันนี้จะถูกลบด้วย",
+        confirmText: "ยกเลิกการรับ",
+        cancelText: "กลับ",
+        icon: "warning",
+      });
+      if (!ok) return;
+    }
+    photos.drop(bike.id);
+    await change("PUT", `/${note.id}/bikes/${bike.id}/received`, { received: false });
+  }
+
   const listed = note.bikes.some((b) => b.on_document);
   const done = note.bikes.filter((b) => b.received_at);
   // A row that is probably a scanned bike, read wrongly, is nothing to look for any more
@@ -1074,7 +1176,7 @@ function Scanning({
 
         {editable && (
           <>
-            <BikeScanner bikes={note.bikes} onCode={(text) => send(text, "camera")} onOther={tellOther} />
+            <BikeScanner bikes={note.bikes} onCode={(text, picture) => send(text, "camera", undefined, picture)} onOther={tellOther} />
             <form onSubmit={submitTyped} className="flex gap-2">
               <input
                 ref={field}
@@ -1100,7 +1202,12 @@ function Scanning({
               {feedback.tone === "ok" && "✓ "}
               {feedback.title}
             </p>
-            {shown && <BikeFacts bike={shown} />}
+            {shown && (
+              <div className="flex items-start justify-between gap-3">
+                <BikeFacts bike={shown} />
+                {shown.received_at && <BikePhotos note={note} bike={shown} photos={photos} canAdd={editable} onDelete={onDelete(shown)} />}
+              </div>
+            )}
             {feedback.aside && <p className="mt-1 break-words text-xs text-gray-600">{feedback.aside}</p>}
             {editable && shown?.received_at && frameUnsure(shown) && (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-green-200 pt-2">
@@ -1116,13 +1223,21 @@ function Scanning({
             )}
           </div>
         )}
+        {photos.unsent.some((p) => p.failed) && (
+          <p role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+            <span>รูปป้าย {photos.unsent.filter((p) => p.failed).length} รูปยังส่งไม่ได้ สแกนต่อได้เลย</span>
+            <button type="button" onClick={photos.retry} className="shrink-0 rounded-lg border border-amber-400 bg-white px-3 py-1.5 font-medium text-amber-900">
+              ส่งอีกครั้ง
+            </button>
+          </p>
+        )}
         {asking && (
           <WhichBike
             key={asking.code}
             question={asking.question}
             note={note}
-            onBike={(bike) => send(asking.code, asking.method, { bike_id: bike.id })}
-            onNew={(chassis) => send(asking.code, asking.method, { chassis_number: chassis })}
+            onBike={(bike) => answer({ bike_id: bike.id })}
+            onNew={(chassis) => answer({ chassis_number: chassis })}
             onClose={() => setAsking(null)}
           />
         )}
@@ -1163,7 +1278,18 @@ function Scanning({
                 editable={editable}
                 onToggle={() => setOpened(opened === bike.id ? null : bike.id)}
                 onReceive={() => receiveByHand(bike)}
-                onUndo={() => change("PUT", `/${note.id}/bikes/${bike.id}/received`, { received: false })}
+                onUndo={() => undo(bike)}
+                photos={
+                  bike.received_at && (
+                    <BikePhotos
+                      note={note}
+                      bike={bike}
+                      photos={photos}
+                      canAdd={editable && (opened === bike.id || !photos.has(bike))}
+                      onDelete={onDelete(bike)}
+                    />
+                  )
+                }
                 onSave={(changes) => saveBike(bike, changes)}
               />
             ))}
@@ -1300,6 +1426,34 @@ function FrameCheck({ bike, save }: { bike: BikeApi; save: (bike: BikeApi, chang
   );
 }
 
+/** The same on a bike's card, which shows the number already: a field only for one that is wrong */
+function FrameQuestion({ bike, busy, save }: { bike: BikeApi; busy: boolean; save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null> }) {
+  const [editing, setEditing] = useState(false);
+  const button = "flex-1 rounded-lg border bg-white px-3 py-2 text-sm font-medium disabled:opacity-50";
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-amber-900">เลขตัวถังอ่านจากรูปใบส่งของ ตรงกับใบจริงหรือบนป้ายไหม</p>
+      {editing ? (
+        <FrameCheck bike={bike} save={save} />
+      ) : (
+        <div className="flex gap-2">
+          <button type="button" disabled={busy} onClick={() => setEditing(true)} className={`${button} border-gray-300 text-gray-700 hover:bg-gray-50`}>
+            แก้เลข
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => save(bike, { chassis_number: bike.chassis_number })}
+            className={`${button} border-green-600 text-green-700 hover:bg-green-50`}
+          >
+            ตรงกัน
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Says of several bikes at once that their frame numbers are right */
 function AllFramesRight({
   note,
@@ -1333,6 +1487,7 @@ function ScanRow({
   differs,
   open,
   editable,
+  photos,
   onToggle,
   onReceive,
   onUndo,
@@ -1343,6 +1498,8 @@ function ScanRow({
   differs: boolean;
   open: boolean;
   editable: boolean;
+  /** Of its label */
+  photos: ReactNode;
   onToggle: () => void;
   onReceive: () => void;
   onUndo: () => void;
@@ -1350,31 +1507,37 @@ function ScanRow({
 }) {
   return (
     <li>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-gray-50"
-      >
-        <span
-          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-            bike.received_at ? "bg-green-500 text-white" : "border-2 border-gray-300"
-          }`}
+      <div className="flex items-center gap-2 py-1 pr-3">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left hover:bg-gray-50"
         >
-          {bike.received_at ? "✓" : ""}
-        </span>
-        <span className="min-w-0 flex-1">
-          <BikeFacts bike={bike} />
-          {bike.condition_note && <span className="block text-xs text-red-600">ตำหนิ: {bike.condition_note}</span>}
-        </span>
-        {differs && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">ไม่ตรงกับรูป</span>}
-        {bike.scan_method === "manual" && (
-          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">รับด้วยมือ</span>
-        )}
-        {bike.received_at && frameUnsure(bike) && (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">เทียบเลขตัวถัง</span>
-        )}
-      </button>
+          <span
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+              bike.received_at ? "bg-green-500 text-white" : "border-2 border-gray-300"
+            }`}
+          >
+            {bike.received_at ? "✓" : ""}
+          </span>
+          <span className="min-w-0 flex-1">
+            <BikeFacts bike={bike} />
+            {bike.condition_note && <span className="block text-xs text-red-600">ตำหนิ: {bike.condition_note}</span>}
+            {/* Under the numbers: beside them they would cover them on a phone */}
+            <span className="flex flex-wrap gap-1">
+              {differs && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">ไม่ตรงกับรูป</span>}
+              {bike.scan_method === "manual" && (
+                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">รับด้วยมือ</span>
+              )}
+              {bike.received_at && frameUnsure(bike) && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">เทียบเลขตัวถัง</span>
+              )}
+            </span>
+          </span>
+        </button>
+        {photos}
+      </div>
       {open && editable && (
         <div className="space-y-2 bg-gray-50 px-3 py-3">
           {bike.received_at && frameUnsure(bike) && (
@@ -1505,12 +1668,14 @@ function Compare({
   comparison,
   busy,
   change,
+  photos,
   onAnswer,
 }: {
   note: BikeNoteApi;
   comparison: Comparison;
   busy: boolean;
   change: Change;
+  photos: PhotoQueue;
   onAnswer: (update: (all: Answers) => Answers) => void;
 }) {
   const { rows, open, missing, extra } = comparison;
@@ -1549,14 +1714,17 @@ function Compare({
             )}
           </div>
           <p className="mb-2 text-xs text-gray-600">
-            บาร์โค้ดบนป้ายไม่มีเลขตัวถังเต็ม เทียบกับตัวรถหรือใบส่งของ คันที่ยังไม่ได้เทียบ ผู้จัดการจะเห็นตอนอนุมัติ
+            บาร์โค้ดบนป้ายไม่มีเลขตัวถังเต็ม เทียบกับตัวรถ รูปป้าย หรือใบส่งของ คันที่ยังไม่ได้เทียบ ผู้จัดการจะเห็นตอนอนุมัติ
           </p>
           <ul className="space-y-3">
             {unchecked.map((bike) => (
-              <li key={bike.id} className="grid gap-x-6 gap-y-1 sm:grid-cols-[1fr_2fr_1fr] sm:items-center">
-                <ModelColor bike={bike} />
-                <FrameCheck bike={bike} save={(b, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })} />
-                <Engine number={bike.engine_number} />
+              <li key={bike.id} className="flex items-start gap-3">
+                <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 sm:grid-cols-[1fr_2fr_1fr] sm:items-center">
+                  <ModelColor bike={bike} />
+                  <FrameCheck bike={bike} save={(b, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })} />
+                  <Engine number={bike.engine_number} />
+                </div>
+                <BikePhotos note={note} bike={bike} photos={photos} canAdd />
               </li>
             ))}
           </ul>
@@ -1661,17 +1829,39 @@ function groupByCard(bikes: BikeApi[]) {
   return [...groups.values()];
 }
 
+/** Why a bike is worth a look before it is approved, the most pressing first. Only the first one has to be settled. */
+const REASONS: Array<Mark & { of: (bike: BikeApi, note: BikeNoteApi) => boolean }> = [
+  { text: "ยังไม่ได้เทียบเลขตัวถัง", tone: "look", of: frameUnsure },
+  { text: "ไม่อยู่ในใบส่งของ", tone: "look", of: (bike, note) => oddBikes(note).includes(bike) },
+  { text: "มีตำหนิ", tone: "bad", of: (bike) => !!bike.condition_note },
+  { text: "ไม่ระบุสี", tone: "look", of: (bike) => !bike.color },
+];
+
+function BikeSection({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="text-base font-semibold text-gray-900">{title}</h3>
+      {hint}
+      <ul className="mt-2 grid gap-3 md:grid-cols-2">{children}</ul>
+    </section>
+  );
+}
+
 function Approval({
   note,
   canApprove,
+  canEdit,
   busy,
   change,
+  photos,
   onCancel,
 }: {
   note: BikeNoteApi;
   canApprove: boolean;
+  canEdit: boolean;
   busy: boolean;
   change: Change;
+  photos: PhotoQueue;
   onCancel?: () => void;
 }) {
   const { hasAction } = useAuth();
@@ -1680,7 +1870,6 @@ function Approval({
   const canPrice = hasAction("inventory", "set_selling_price");
   const received = note.bikes.filter((b) => b.received_at);
   const missing = note.bikes.filter((b) => !b.received_at);
-  const extra = oddBikes(note);
   const damaged = received.filter((b) => b.condition_note);
   const waiting = note.stage === "submitted";
   const editable = waiting && canApprove;
@@ -1696,7 +1885,7 @@ function Approval({
     setForms((all) => ({ ...all, [key]: { ...all[key], ...patch } }));
 
   async function approve() {
-    if (unchecked.length > 0) return alertError(`เทียบเลขตัวถังอีก ${unchecked.length} คันกับใบส่งของก่อน (ช่องสีเหลือง)`);
+    if (unchecked.length > 0) return alertError(`เทียบเลขตัวถังอีก ${unchecked.length} คันกับใบส่งของก่อน (ปุ่ม ตรงกัน ในการ์ดของรถ)`);
     const bikes: Array<Record<string, unknown>> = [];
     const cards: Array<Record<string, unknown>> = [];
     for (const group of groups.filter((g) => !g.known)) {
@@ -1729,6 +1918,62 @@ function Approval({
   }
 
   const invoiced = received.filter((b) => b.invoice?.status === "confirmed").length;
+
+  // One model after another, and its colours together, as someone counts them
+  const inOrder = groups.flatMap((g) => [...g.rows].sort((a, b) => (a.color ?? "").localeCompare(b.color ?? "", "th")));
+  // Until it is decided, the bikes that need a look come first, by what presses most
+  const rank = (bike: BikeApi) => REASONS.findIndex((r) => r.of(bike, note));
+  const look = waiting ? inOrder.filter((b) => rank(b) >= 0).sort((a, b) => rank(a) - rank(b)) : [];
+  const fine = inOrder.filter((b) => !look.includes(b));
+  const typed = new Map(groups.flatMap((g) => g.rows.map((b) => [b.id, g.known ? null : formOf(g)] as const)));
+
+  const card = (bike: BikeApi) => {
+    const marks: Mark[] = REASONS.filter((r) => r.of(bike, note));
+    if (bike.scan_method === "manual") marks.push({ text: "รับด้วยมือ", tone: "plain" });
+    if (note.stage === "approved") {
+      marks.push(
+        !bike.invoice
+          ? { text: "รอใบกำกับ", tone: "plain" }
+          : bike.invoice.status === "confirmed"
+            ? { text: `ใบกำกับ ${bike.invoice.invoice_number}`, tone: "good" }
+            : { text: `ใบกำกับ ${bike.invoice.invoice_number} (ร่าง)`, tone: "look" }
+      );
+    }
+    // As it will be once approved
+    const form = typed.get(bike.id);
+    const shown = form ? { ...bike, model: form.model.trim() || null, model_version: bike.model_version ?? (splitCode(form.code).model_version || null) } : bike;
+    const save = (b: BikeApi, changes: Record<string, unknown>) => saveBikes([{ id: b.id, ...changes }]);
+    const askFrame = editable && frameUnsure(bike);
+    const askColor = editable && !bike.color;
+    return (
+      <ReceivedBike
+        key={bike.id}
+        bike={shown}
+        marks={marks}
+        tone={look.includes(bike) ? "look" : "plain"}
+        photo={
+          <BikePhotos
+            note={note}
+            bike={bike}
+            photos={photos}
+            canAdd={canEdit && waiting && bike.label_photos.length === 0}
+            onDelete={
+              canEdit && editable
+                ? (id) => change("DELETE", `/${note.id}/bikes/${bike.id}/photos/${id}`, undefined, "ลบรูปไม่สำเร็จ")
+                : undefined
+            }
+          />
+        }
+      >
+        {(askFrame || askColor) && (
+          <div className="mt-3 space-y-3 border-t border-gray-100 pt-3">
+            {askFrame && <FrameQuestion bike={bike} busy={busy} save={save} />}
+            {askColor && <Cell bike={bike} field="color" label="สี (เติมทีหลังได้)" disabled={busy} save={save} />}
+          </div>
+        )}
+      </ReceivedBike>
+    );
+  };
 
   return (
     <div className="space-y-5">
@@ -1774,55 +2019,62 @@ function Approval({
         )}
       </div>
 
+      {look.length > 0 && (
+        <BikeSection
+          title={`รถที่ควรดูก่อน ${look.length} คัน`}
+          hint={
+            editable &&
+            unchecked.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                <p>เลขตัวถัง {unchecked.length} คันอ่านจากรูป ยังไม่มีใครเทียบ ต้องเทียบก่อนจึงอนุมัติได้</p>
+                {unchecked.length > 1 && (
+                  <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} text={`ตรงกันทั้ง ${unchecked.length} คัน`} />
+                )}
+              </div>
+            )
+          }
+        >
+          {look.map(card)}
+        </BikeSection>
+      )}
       {missing.length > 0 && (
-        <div className="rounded-xl border border-red-200 px-4 py-3 text-sm">
-          <p className="font-medium text-red-700">อยู่ในใบส่งของแต่ไม่ได้สแกน จะไม่เข้าสต็อก</p>
-          <ul className="mt-1 space-y-0.5">
-            {missing.map((b) => (
-              <li key={b.id}>
-                <BikeFacts bike={b} />
-              </li>
-            ))}
-          </ul>
-        </div>
+        <BikeSection
+          title={`ขาดจากใบส่งของ ${missing.length} คัน`}
+          hint={<p className="text-sm text-gray-600">อยู่ในใบแต่ไม่ได้สแกน จะไม่เข้าสต็อก</p>}
+        >
+          {missing.map((b) => (
+            <ReceivedBike key={b.id} bike={b} marks={[]} tone="bad" />
+          ))}
+        </BikeSection>
       )}
 
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-gray-900">รถที่รับ</h3>
-        {editable && unchecked.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            <p>เลขตัวถัง {unchecked.length} คันอ่านจากรูป ยังไม่มีใครเทียบ ดูช่องสีเหลืองกับใบส่งของก่อนอนุมัติ</p>
-            {unchecked.length > 1 && (
-              <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} text={`ตรงกันทั้ง ${unchecked.length} คัน`} />
-            )}
-          </div>
-        )}
-        {groups.map((group) => {
-          const form = formOf(group);
-          const head = group.rows[0]!;
-          const near = head.near_card;
-          return (
-            <div key={group.key} className="rounded-xl border border-gray-200">
-              <div className="space-y-3 rounded-t-xl border-b border-gray-100 bg-gray-50 px-4 py-3">
-                <div className="flex items-start justify-between gap-3">
+      <section>
+        <h3 className="text-base font-semibold text-gray-900">แบบรถที่รับ {groups.length} แบบ {received.length} คัน</h3>
+        <ul className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-200">
+          {groups.map((group) => {
+            const form = formOf(group);
+            const head = group.rows[0]!;
+            const near = head.near_card;
+            return (
+              <li key={group.key} className="space-y-3 px-4 py-3">
+                <div className="flex items-start justify-between gap-3 text-sm">
                   <div className="min-w-0">
                     <p className="font-semibold text-gray-900">
                       {head.brand} {form.model || (group.known ? "" : "ยังไม่ทราบรุ่น")}
+                      <span className="ml-2 whitespace-nowrap font-mono text-xs font-normal text-gray-500">
+                        {head.model_version ?? `เลขตัวถัง ${head.chassis_number.slice(0, 8)}…`}
+                      </span>
                     </p>
-                    <p className="text-sm text-gray-600">
-                      {head.model_version && <span className="mr-2 font-mono">{head.model_version}</span>}
-                      {group.rows.length} คัน · {countColors(group.rows.map((b) => b.color))}
-                    </p>
+                    <p className="text-gray-600">{countColors(group.rows.map((b) => b.color))}</p>
                   </div>
-                  {editable && (
-                    <span
-                      className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
-                        group.known ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"
-                      }`}
-                    >
-                      {group.known ? "✓ ตรงกับ item card" : "ยังไม่มี item card"}
-                    </span>
-                  )}
+                  <div className="shrink-0 text-right">
+                    <p className="font-semibold tabular-nums text-gray-900">{group.rows.length} คัน</p>
+                    {editable && (
+                      <p className={`text-xs font-medium ${group.known ? "text-green-700" : "text-amber-700"}`}>
+                        {group.known ? "✓ ตรงกับ item card" : "ยังไม่มี item card"}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 {editable && !group.known && near && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -1874,47 +2126,15 @@ function Approval({
                     </p>
                   </div>
                 )}
-              </div>
-              <ul className="grid gap-x-6 px-4 py-2 sm:grid-cols-2">
-                {group.rows.map((b) => (
-                  <li key={b.id} className="flex flex-wrap items-baseline justify-between gap-x-2 border-b border-gray-50 py-1.5">
-                    <BikeFacts
-                      bike={b}
-                      frame={
-                        editable && frameUnsure(b) ? (
-                          <span className="my-1 block w-full">
-                            <FrameCheck bike={b} save={(_, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })} />
-                          </span>
-                        ) : undefined
-                      }
-                    />
-                    {editable && !b.color && (
-                      <span className="my-1 w-full">
-                        <Cell bike={b} field="color" label="สี (เติมทีหลังได้)" disabled={busy} save={(bike, changes) => saveBikes([{ id: bike.id, ...changes }])} />
-                      </span>
-                    )}
-                    <span className="text-xs text-gray-500">
-                      {extra.includes(b) && <span className="mr-1 text-amber-700">นอกใบ</span>}
-                      {b.scan_method === "manual" && <span className="mr-1">รับด้วยมือ</span>}
-                      {waiting && !canApprove && frameUnsure(b) && <span className="mr-1 text-amber-700">รอเทียบเลขตัวถัง</span>}
-                      {note.stage === "approved" &&
-                        (b.invoice ? (
-                          <span className={b.invoice.status === "confirmed" ? "text-green-700" : "text-amber-700"}>
-                            ใบกำกับ {b.invoice.invoice_number}
-                            {b.invoice.status === "draft" && " (ร่าง)"}
-                          </span>
-                        ) : (
-                          <span className="text-amber-700">รอใบกำกับ</span>
-                        ))}
-                    </span>
-                    {b.condition_note && <span className="w-full text-xs text-red-600">ตำหนิ: {b.condition_note}</span>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
+              </li>
+            );
+          })}
+        </ul>
       </section>
+
+      {fine.length > 0 && (
+        <BikeSection title={look.length > 0 ? `รถที่เรียบร้อยแล้ว ${fine.length} คัน` : `รถที่รับ ${fine.length} คัน`}>{fine.map(card)}</BikeSection>
+      )}
 
       {note.stage === "approved" && (
         <div className="flex flex-wrap gap-3">
