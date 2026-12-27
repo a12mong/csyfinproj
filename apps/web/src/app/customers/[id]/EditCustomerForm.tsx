@@ -6,9 +6,8 @@ import { apiFetch } from "@/lib/api";
 import { confirmIdCard } from "@/lib/idCard";
 import { toastSuccess } from "@/lib/swal";
 import type { CustomerDetail } from "./types";
+import { Button, Input, Label, Notice, Textarea } from "@/components/ui";
 
-const INPUT =
-  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
 
 interface EditCustomerFormProps {
   customer: CustomerDetail;
@@ -70,15 +69,12 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
 
   const input = (field: keyof typeof initial, label: string, options: { type?: string; required?: boolean; hint?: string } = {}) => (
     <div>
-      <label htmlFor={`customer-${field}`} className="block text-sm font-medium text-gray-700 mb-1">
-        {label} {options.required && <span className="text-red-500">*</span>}
-      </label>
-      <input
+      <Label htmlFor={`customer-${field}`} required={options.required}>{label}</Label>
+      <Input
         id={`customer-${field}`}
         type={options.type ?? "text"}
         value={form[field]}
         onChange={(e) => set(field, e.target.value)}
-        className={INPUT}
       />
       {options.hint && <p className="mt-1 text-xs text-gray-400">{options.hint}</p>}
     </div>
@@ -87,9 +83,7 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
+        <Notice tone="error">{error}</Notice>
       )}
       {input("name", "ชื่อ-นามสกุล", { required: true })}
       {input("phone", "เบอร์โทรศัพท์", { type: "tel", required: true })}
@@ -100,28 +94,19 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
           input("line_id", "LINE ID", { hint: "จดไว้ดูเท่านั้น ข้อความจะส่งได้หลังลูกค้าเชื่อมบัญชี LINE" })}
       </div>
       <div>
-        <label htmlFor="customer-address" className="block text-sm font-medium text-gray-700 mb-1">
-          ที่อยู่
-        </label>
-        <textarea
+        <Label htmlFor="customer-address">ที่อยู่</Label>
+        <Textarea
           id="customer-address"
           rows={2}
           value={form.address}
           onChange={(e) => set("address", e.target.value)}
-          className={`${INPUT} resize-none`}
+          className="resize-none"
         />
       </div>
       {canViewPii && (
         <div>
-          <label htmlFor="customer-type" className="block text-sm font-medium text-gray-700 mb-1">
-            ประเภทลูกค้า
-          </label>
-          <Select
-            id="customer-type"
-            value={form.type}
-            onChange={(e) => set("type", e.target.value)}
-            className={`${INPUT} bg-white`}
-          >
+          <Label htmlFor="customer-type">ประเภทลูกค้า</Label>
+          <Select id="customer-type" value={form.type} onChange={(e) => set("type", e.target.value)}>
             <option value="personal">บุคคลทั่วไป</option>
             <option value="finance">ไฟแนนซ์/สถาบันการเงิน</option>
           </Select>
@@ -149,20 +134,10 @@ export default function EditCustomerForm({ customer, canViewPii, onSaved, onCanc
         </label>
       )}
       <div className="flex gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-        >
-          ยกเลิก
-        </button>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-        >
+        <Button onClick={onCancel} size="lg">ยกเลิก</Button>
+        <Button type="submit" disabled={submitting} variant="primary" size="lg" className="flex-1">
           {submitting ? "กำลังบันทึก…" : "บันทึก"}
-        </button>
+        </Button>
       </div>
     </form>
   );

@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { ApiError, apiFetch } from "@/lib/api";
 import { TH, formatPrice, formatDate, formatDateTime } from "@/lib/format";
 import { PAYMENT_STATE_LABELS, paymentState } from "@/lib/paymentStatus";
+import { Button, Notice, PageHeader } from "@/components/ui";
 
 interface DashboardSummary {
   generated_at: string;
@@ -154,32 +155,15 @@ export default function DashboardPage() {
     <DashboardLayout>
       <div className="px-8 py-6">
         {/* Header */}
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">แดชบอร์ด</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              ภาพรวมธุรกิจขายรถจักรยานยนต์ของคุณ
-              {summary && (
-                <span className="text-gray-400">
-                  {" "}
-                  · อัปเดตล่าสุด {formatDateTime(summary.generated_at)}
-                </span>
-              )}
-            </p>
-          </div>
-          <button
-            onClick={() => fetchSummary(true)}
-            disabled={refreshing}
-            className="px-3.5 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 transition-colors"
-          >
-            {refreshing ? "กำลังโหลด…" : "รีเฟรชข้อมูล"}
-          </button>
-        </div>
+        <PageHeader
+          title="แดชบอร์ด"
+          note={<>ภาพรวมธุรกิจขายรถจักรยานยนต์ของคุณ {summary && ( <span className="text-gray-400"> {" "} · อัปเดตล่าสุด {formatDateTime(summary.generated_at)} </span> )}</>}
+        >
+          <Button onClick={() => fetchSummary(true)} disabled={refreshing} size="sm">{refreshing ? "กำลังโหลด…" : "รีเฟรชข้อมูล"}</Button>
+        </PageHeader>
 
         {error && (
-          <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
+          <Notice tone="error" className="mb-6">{error}</Notice>
         )}
 
         {loading ? (

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { bahtText } from "../../src/lib/baht-text";
 import { RECEIPT_NUMBER } from "../../src/lib/doc-number";
-import { figuresOf as billFigures } from "../../src/modules/wholesale/figures";
-import { figuresOf as depositFigures } from "../../src/modules/deposits/ledger";
+import { billFiguresOf as billFigures } from "../../src/modules/balances/wholesale";
+import { depositFiguresOf as depositFigures } from "../../src/modules/balances/deposits";
 
 describe("bahtText", () => {
   it.each([

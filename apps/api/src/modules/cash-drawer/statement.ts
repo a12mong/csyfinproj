@@ -1,7 +1,7 @@
 import type { CashDirection } from "@prisma/client";
 import { todayInBangkok } from "../../lib/dates.js";
 import type { PaymentPurpose } from "../../lib/sale-receivables.js";
-import { satang } from "../finance/money.js";
+import { satang } from "../../lib/money.js";
 import { CASH_CATEGORIES, categoryOf } from "./categories.js";
 
 // The arithmetic of one count, without the database:

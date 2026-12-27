@@ -1,6 +1,9 @@
 import { prisma } from "../../lib/prisma.js";
-import type { PermissionPage, BulkUpdatePermissionsInput } from "./permissions.schemas.js";
-import { PERMISSION_PAGES } from "./permissions.schemas.js";
+import {
+  type BulkUpdatePermissionsInput,
+  PERMISSION_PAGES,
+  type PermissionPage,
+} from "./permissions.schemas.js";
 
 export interface PermissionDto {
   page: PermissionPage;

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { BikeText } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -213,20 +214,10 @@ export default function CustomerFinancePage() {
                       <div>
                         <p className="text-sm font-semibold text-gray-900">
                           {contract.contractNumber}
-                          {(contract.contractSales ?? []).length > 0 && (
-                            <span className="ml-2 font-normal text-gray-600">
-                              {contract.contractSales
-                                .map((cs) =>
-                                  cs.sale?.motorcycle
-                                    ? `${cs.sale.motorcycle.brand} ${cs.sale.motorcycle.model}${
-                                        cs.sale.motorcycle.year ? ` (${cs.sale.motorcycle.year})` : ""
-                                      }`
-                                    : "รถจักรยานยนต์"
-                                )
-                                .join(", ")}
-                            </span>
-                          )}
                         </p>
+                        {(contract.contractSales ?? []).map(
+                          (cs) => cs.sale?.motorcycle && <BikeText key={cs.id} bike={cs.sale.motorcycle} className="mt-0.5" />
+                        )}
                         <p className="text-xs text-gray-500 mt-0.5">
                           เริ่มสัญญา {formatDate(contract.startDate)} &middot;{" "}
                           {contract.numInstallments} งวด &middot;{" "}

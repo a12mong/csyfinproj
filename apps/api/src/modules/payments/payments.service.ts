@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import type { Payment, Prisma, Sale } from "@prisma/client";
+import { BIKE_FIELDS, bikeNumberHas } from "../../lib/bike.js";
 import { bangkokDayRange, todayInBangkok } from "../../lib/dates.js";
 import { httpError, parsePaging } from "../../lib/http-error.js";
 import {
@@ -26,21 +27,22 @@ import {
 } from "../../lib/sale-receivables.js";
 import type { CreatePaymentInput, VerifyPaymentInput, ListPaymentsQuery } from "./payments.schemas.js";
 import { createTaxInvoice, type InvoiceType } from "./invoices.service.js";
-import { DEPOSIT_PURPOSE, depositApproved, settleDeposit } from "../deposits/ledger.js";
-import { sendPaymentConfirmation } from "../notifications/notifications.service.js";
 import {
-  assessContract,
-  completeContractIfSettled,
-  reopenContract,
-} from "../late-fees/late-fees.service.js";
-import { voidReceiptsOf } from "../receipts/receipts.service.js";
-import { afterFinanceRejection, isExpected } from "../sales/finance-money.js";
-import { billFigures, settleBill } from "../wholesale/figures.js";
+  billFigures,
+  DEPOSIT_PURPOSE,
+  depositApproved,
+  settleBill,
+  settleDeposit,
+} from "../balances/index.js";
+import { sendPaymentConfirmation } from "../notifications/index.js";
+import { assessContract, completeContractIfSettled, reopenContract } from "../late-fees/index.js";
+import { voidReceiptsOf } from "../receipts/index.js";
+import { afterFinanceRejection, isExpected } from "./finance-money.js";
 
 // ─── List ─────────────────────────────────────────────────────────────────────
 
 export const person = { select: { id: true, name: true } } as const;
-export const bike = { select: { brand: true, model: true, color: true, chassisNumber: true } } as const;
+export const bike = { select: BIKE_FIELDS } as const;
 
 /** Enough to see who paid, for which motorcycle and which item */
 export const saleSummary = {
@@ -57,10 +59,10 @@ export const saleSummary = {
   },
 } as const;
 
-/** Payments of a customer, a document number or a motorcycle's frame number. */
+/** Payments of a customer, a document number or a motorcycle's frame or engine number. */
 function matching(q: string): Prisma.PaymentWhereInput {
   const customer: Prisma.CustomerWhereInput = { OR: [{ name: { contains: q } }, { phone: { contains: q } }] };
-  const motorcycle: Prisma.MotorcycleWhereInput = { chassisNumber: { contains: q } };
+  const motorcycle: Prisma.MotorcycleWhereInput = bikeNumberHas(q);
   const sale: Prisma.SaleWhereInput = { OR: [{ customer }, { buyerCustomer: customer }, { motorcycle }] };
   const contract: Prisma.ContractWhereInput = {
     OR: [{ contractNumber: { contains: q } }, { customer }, { contractSales: { some: { sale: { motorcycle } } } }],
@@ -224,7 +226,7 @@ async function recordedOnContract(tx: Tx, contractId: string, input: CreatePayme
   const isLateFee = input.amount <= 0;
   const amount = isLateFee ? input.late_fee_amount ?? 0 : input.amount;
   const rows = await tx.payment.findMany({
-    where: { ...ofContract(contractId), isLateFee, paymentDate: new Date(input.payment_date), rejectedAt: null },
+    where: { ...(await ofContract(tx, contractId)), isLateFee, paymentDate: new Date(input.payment_date), rejectedAt: null },
     select: { id: true, batchId: true, amount: true },
   });
   const slips = new Map<string, number>();

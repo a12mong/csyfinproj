@@ -11,21 +11,20 @@ import { messageOf } from "@/lib/bikeReceiving";
 import { formatDate } from "@/lib/format";
 import {
   INVOICE_STATUS_LABELS,
-  INVOICE_STATUS_STYLES,
+  INVOICE_STATUS_TONES,
   type InvoiceStatus,
   type PurchaseInvoiceRowApi,
 } from "@/lib/purchaseInvoices";
 import { amountText } from "@/lib/receiving";
+import { Badge, Button, filterClass, Input, Notice, PageHeader, Pager } from "@/components/ui";
+
+const PAGE_SIZE = 20;
 
 interface ListResponse {
   data: PurchaseInvoiceRowApi[];
   total: number;
-  totalPages: number;
   waiting_bikes: number;
 }
-
-const FILTER =
-  "rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
 
 export default function PurchaseInvoicesPage() {
   return (
@@ -63,7 +62,7 @@ function PurchaseInvoices() {
     const request = ++latest.current;
     setError(null);
     try {
-      const query = new URLSearchParams({ page: String(page) });
+      const query = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
       if (status) query.set("status", status);
       if (search.trim()) query.set("search", search.trim());
       const res = await apiFetch<ListResponse>(`/purchase-invoices?${query}`);
@@ -87,9 +86,7 @@ function PurchaseInvoices() {
     return (
       <DashboardLayout>
         <div className="px-4 py-6 sm:px-8">
-          <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            ไม่มีสิทธิ์ทำใบกำกับภาษีซื้อ
-          </p>
+          <Notice tone="error">ไม่มีสิทธิ์ทำใบกำกับภาษีซื้อ</Notice>
         </div>
       </DashboardLayout>
     );
@@ -98,19 +95,11 @@ function PurchaseInvoices() {
   return (
     <DashboardLayout>
       <div className="px-4 py-6 sm:px-8">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">ใบกำกับภาษีซื้อ</h1>
-            <p className="mt-1 text-sm text-gray-500">ผูกรถที่รับแล้วกับใบกำกับ และบันทึกต้นทุนต่อคัน</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setOpened({ id: null })}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-primary-700"
-          >
+        <PageHeader title="ใบกำกับภาษีซื้อ" note="ผูกรถที่รับแล้วกับใบกำกับ และบันทึกต้นทุนต่อคัน" className="mb-5">
+          <Button onClick={() => setOpened({ id: null })} variant="primary">
             <span>+</span> บันทึกใบกำกับ
-          </button>
-        </div>
+          </Button>
+        </PageHeader>
 
         {list && list.waiting_bikes > 0 && (
           <button
@@ -130,7 +119,7 @@ function PurchaseInvoices() {
               setStatus(e.target.value as InvoiceStatus | "");
               setPage(1);
             }}
-            className={FILTER}
+            className={filterClass}
           >
             <option value="">ทุกสถานะ</option>
             {(Object.keys(INVOICE_STATUS_LABELS) as InvoiceStatus[]).map((value) => (
@@ -139,7 +128,7 @@ function PurchaseInvoices() {
               </option>
             ))}
           </Select>
-          <input
+          <Input
             type="search"
             value={search}
             onChange={(e) => {
@@ -147,14 +136,12 @@ function PurchaseInvoices() {
               setPage(1);
             }}
             placeholder="ค้นหาเลขใบกำกับ ผู้จำหน่าย เลขตัวถัง ใบส่งของ…"
-            className={`${FILTER} w-full sm:w-96`}
+            className="sm:w-96"
           />
         </div>
 
         {error && (
-          <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </p>
+          <Notice tone="error" className="mb-4">{error}</Notice>
         )}
 
         <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -182,11 +169,7 @@ function PurchaseInvoices() {
                       <span className="block truncate text-xs text-gray-500">{invoice.supplier_name}</span>
                     </span>
                     <span className="justify-self-end sm:order-last sm:col-span-2">
-                      <span
-                        className={`rounded-full px-2.5 py-1 text-xs font-medium ${INVOICE_STATUS_STYLES[invoice.status]}`}
-                      >
-                        {INVOICE_STATUS_LABELS[invoice.status]}
-                      </span>
+                      <Badge tone={INVOICE_STATUS_TONES[invoice.status]}>{INVOICE_STATUS_LABELS[invoice.status]}</Badge>
                     </span>
                     <span className="min-w-0 text-xs text-gray-600 sm:col-span-4">
                       <span className="block">
@@ -205,31 +188,7 @@ function PurchaseInvoices() {
               ))}
             </ul>
           )}
-          {list && list.totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-gray-100 bg-gray-50 px-5 py-3">
-              <span className="text-xs text-gray-500">
-                หน้า {page} จาก {list.totalPages}
-              </span>
-              <div className="flex gap-2">
-                {(
-                  [
-                    ["ก่อนหน้า", page - 1],
-                    ["ถัดไป", page + 1],
-                  ] as const
-                ).map(([label, target]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    disabled={target < 1 || target > list.totalPages}
-                    onClick={() => setPage(target)}
-                    className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-40"
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {list && <Pager inCard page={page} pageSize={PAGE_SIZE} total={list.total} onChange={setPage} />}
         </div>
       </div>
       {opened && (

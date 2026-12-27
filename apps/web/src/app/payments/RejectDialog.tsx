@@ -5,7 +5,7 @@ import FormModal from "@/components/FormModal";
 import { formatPrice } from "@/lib/format";
 import { isWithoutAmount, itemLabel } from "./helpers";
 import type { BillPayment } from "./types";
-import { Label, Notice, inputClass } from "./ui";
+import { Button, Label, Notice, Textarea } from "@/components/ui";
 
 /** Ask why payments are rejected; the person who recorded them reads the answer in the list. */
 export function RejectDialog({
@@ -56,10 +56,8 @@ export function RejectDialog({
           </Notice>
         )}
         <div>
-          <Label required htmlFor="reject-reason">
-            เหตุผล
-          </Label>
-          <textarea
+          <Label required htmlFor="reject-reason">เหตุผล</Label>
+          <Textarea
             id="reject-reason"
             rows={3}
             maxLength={500}
@@ -70,25 +68,13 @@ export function RejectDialog({
               setReason(e.target.value);
               setError(null);
             }}
-            className={`${inputClass} resize-none`}
+            className="resize-none"
           />
         </div>
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-sm font-medium rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
-          >
-            ปิดหน้าต่าง
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-4 py-2 text-sm font-medium rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
-          >
-            {saving ? "กำลังบันทึก…" : "ยืนยันปฏิเสธ"}
-          </button>
+          <Button onClick={onClose}>ปิดหน้าต่าง</Button>
+          <Button type="submit" disabled={saving} variant="danger">{saving ? "กำลังบันทึก…" : "ยืนยันปฏิเสธ"}</Button>
         </div>
       </form>
     </FormModal>

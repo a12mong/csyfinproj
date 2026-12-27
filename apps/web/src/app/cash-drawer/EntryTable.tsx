@@ -1,8 +1,9 @@
 "use client";
 
 import { formatDate, formatPrice } from "@/lib/format";
-import { Badge } from "./parts";
+import { StatusBadge } from "./parts";
 import { FROM_DEPOSITS, type Entry } from "./types";
+import { Button } from "@/components/ui";
 
 export interface EntryActions {
   userId: string | undefined;
@@ -19,7 +20,6 @@ export interface EntryActions {
 export const approvable = (entries: Entry[], { canApprove, approvesOwn, userId }: EntryActions) =>
   entries.filter((e) => e.status === "pending" && canApprove && (approvesOwn || e.recorded_by.id !== userId));
 
-const linkClass = "text-xs font-medium hover:underline";
 
 /** Money in and out. Without `actions` it is only for reading. */
 export function EntryTable({ entries, actions }: { entries: Entry[]; actions?: EntryActions }) {
@@ -65,29 +65,21 @@ export function EntryTable({ entries, actions }: { entries: Entry[]; actions?: E
                   {e.direction === "cash_in" ? "+" : "−"} {formatPrice(e.amount)}
                 </td>
                 <td className="px-4 py-2.5">
-                  <Badge status={e.status} />
+                  <StatusBadge status={e.status} />
                   {actions && (
                     <span className="mt-1 flex gap-3">
                       {canDecide && (
-                        <button type="button" onClick={() => actions.onApprove([e])} className={`${linkClass} text-green-700`}>
-                          อนุมัติ
-                        </button>
+                        <Button onClick={() => actions.onApprove([e])} variant="successLink" size="sm">อนุมัติ</Button>
                       )}
                       {/* One's own waiting row has "cancel" instead */}
                       {actions.canApprove && (mine ? e.status === "approved" : e.status !== "rejected") && (
-                        <button type="button" onClick={() => actions.onReject(e)} className={`${linkClass} text-red-600`}>
-                          ปฏิเสธ
-                        </button>
+                        <Button onClick={() => actions.onReject(e)} variant="dangerLink" size="sm">ปฏิเสธ</Button>
                       )}
                       {actions.canEdit && mine && !fromDeposit && e.status !== "approved" && (
-                        <button type="button" onClick={() => actions.onEdit(e)} className={`${linkClass} text-primary-600`}>
-                          แก้ไข
-                        </button>
+                        <Button onClick={() => actions.onEdit(e)} variant="link" size="sm">แก้ไข</Button>
                       )}
                       {mine && e.status === "pending" && (
-                        <button type="button" onClick={() => actions.onTakeBack(e)} className={`${linkClass} text-red-600`}>
-                          ยกเลิก
-                        </button>
+                        <Button onClick={() => actions.onTakeBack(e)} variant="dangerLink" size="sm">ยกเลิก</Button>
                       )}
                     </span>
                   )}

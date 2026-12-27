@@ -48,7 +48,8 @@ function fit(text: string, width: number, bold = false): Text {
   // A little to spare for rounding
   const room = (width - CELL_PADDING.x * 2) * 0.98;
   const scale = Math.min(1, Math.max(0.5, Math.floor((room / longestPiece(text, { ...FONT, bold })) * 20) / 20));
-  return { lines: breakLines(text, room, { size: FONT.size * scale, bold }), scale };
+  const font = { size: FONT.size * scale, bold };
+  return { lines: text.split("\n").flatMap((line) => breakLines(line, room, font)), scale };
 }
 
 const heightOf = (texts: Text[]) => Math.max(...texts.map((t) => t.lines.length)) * LINE + CELL_PADDING.y * 2;
@@ -67,12 +68,16 @@ function rowTexts(row: Row, widths: number[]): { texts: Text[]; span: number } {
 const rowHeight = (row: Row, widths: number[]) =>
   heightOf(rowTexts(row, widths).texts) + (row.kind === "total" ? RULE : 0);
 
+/** The notes below the list, each in lines no wider than the paper */
+const noteLines = ({ footnotes = [], orientation }: Sheet): string[][] =>
+  footnotes.map((note) => breakLines(note, PAPER[orientation].width * 0.98, FONT));
+
 const hasGroups = (columns: Column[]) => columns.some((c) => c.group);
 
 /** Where everything stands on the pages of a sheet, from the top. The same on each of them. */
 function placesOf(sheet: Sheet, widths: number[]) {
   const labels = heightOf(sheet.columns.map((c, i) => fit(c.label, widths[i]!))) + (hasGroups(sheet.columns) ? heightOf([{ lines: [""], scale: 1 }]) : 0);
-  const closing = ((sheet.summary?.length ?? 0) + (sheet.footnotes?.length ?? 0)) * NOTE_LINE;
+  const closing = ((sheet.summary?.length ?? 0) + noteLines(sheet).flat().length) * NOTE_LINE;
   const list = (3 + (sheet.heading?.length ?? 0)) * TITLE_LINE + 1;
   const foot = PAPER[sheet.orientation].height - FOOT;
   const summary = foot - closing - (closing > 0 ? 2 : 0);
@@ -130,7 +135,8 @@ const alignment = ({ align = "left" }: Column) => (align === "left" ? "" : ` cla
 
 const textHtml = ({ lines, scale }: Text) => {
   const html = lines.map(esc).join("<br>");
-  return scale < 1 ? `<span style="font-size:${mm(FONT.size * scale)}">${html}</span>` : html;
+  // Smaller text sits off the middle of its line and would make the row higher than counted: it takes no height
+  return scale < 1 ? `<span style="font-size:${mm(FONT.size * scale)};line-height:0">${html}</span>` : html;
 };
 
 function headRows(columns: Column[], widths: number[]): string {
@@ -159,7 +165,7 @@ function bodyRow(row: Row, columns: Column[], widths: number[]): string {
 
 function sheetHtml(sheet: Sheet, shop: Shop, printedAt: string): string {
   const pages = splitIntoPages(sheet);
-  const { columns, summary = [], footnotes = [] } = sheet;
+  const { columns, summary = [] } = sheet;
   const widths = columnWidths(sheet);
   const places = placesOf(sheet, widths);
   const colgroup = widths.map((w) => `<col style="width:${mm(w)}">`).join("");
@@ -189,7 +195,7 @@ function sheetHtml(sheet: Sheet, shop: Shop, printedAt: string): string {
         ? `<dl>${summary.map((s) => `<div><dt>${esc(s.label)}</dt><dd>${esc(s.value)}</dd></div>`).join("")}</dl>`
         : ""
     }
-    ${isLast ? footnotes.map((note) => `<p class="note">${esc(note)}</p>`).join("") : ""}
+    ${isLast ? noteLines(sheet).map((lines) => `<p class="note">${lines.map(esc).join("<br>")}</p>`).join("") : ""}
   </div>
   <footer style="top:${mm(places.foot)}"><span class="more">${isLast ? "" : "*** ยังมีหน้าต่อไป ***"}</span><span class="printed">พิมพ์เมื่อ ${esc(printedAt)}</span></footer>
 </div></section>`;

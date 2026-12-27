@@ -285,9 +285,3 @@ export function rateLabel(method: InterestMethod, rate: number): string {
     ? `${rate.toFixed(2)}% ต่อเดือน (คงที่)`
     : `${rate.toFixed(2)}% ต่อปี (ลดต้นลดดอก)`;
 }
-
-/** Today's date in Thailand as a UTC-midnight, date-only value (the server runs in UTC). */
-export function todayInBangkok(now: Date = new Date()): Date {
-  const local = new Date(now.getTime() + 7 * 3_600_000);
-  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
-}

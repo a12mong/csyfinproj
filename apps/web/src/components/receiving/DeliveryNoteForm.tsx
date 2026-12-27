@@ -1,12 +1,13 @@
 "use client";
 
 import { useAuth } from "@/contexts/AuthContext";
-import { ClipboardEvent, FormEvent, KeyboardEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ClipboardEvent, FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Select from "@/components/Select";
 import { apiErrorFrom, apiFetch, API_BASE_URL } from "@/lib/api";
 import DateInput from "@/components/DateInput";
+import { Segments } from "@/components/Tabs";
 import { confirm, toastSuccess, alertError } from "@/lib/swal";
 import { formatPrice, toNum, todayLocalISO } from "@/lib/format";
 import {
@@ -32,37 +33,7 @@ import {
   splitFrameEngine,
 } from "@/lib/receiving";
 import { priceDocument, sameMoney, toBaht, toSatang } from "@/lib/document-math";
-
-// ─── Small inputs ─────────────────────────────────────────────────────────────
-
-const INPUT =
-  "w-full rounded-lg border px-2.5 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
-const PLAIN = "border-gray-300 bg-white";
-const MARKED = "border-amber-400 bg-amber-50";
-
-function Field({
-  label,
-  required,
-  hint,
-  className,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  hint?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <label className={`block ${className ?? ""}`}>
-      <span className="block text-xs font-medium text-gray-600 mb-1">
-        {label} {required && <span className="text-red-500">*</span>}
-      </span>
-      {children}
-      {hint && <span className="block text-xs text-gray-400 mt-1">{hint}</span>}
-    </label>
-  );
-}
+import { Button, buttonClass, Field, Input, inputLook, Notice, Textarea } from "@/components/ui";
 
 /** The goods will be added to a stock item that sales can't pick */
 const isSwitchedOff = (part: KnownPart | null) => part !== null && "active" in part && part.active === false;
@@ -769,12 +740,12 @@ export default function DeliveryNoteForm({ note }: Props) {
   // ── Render ──────────────────────────────────────────────────────────────────
 
   const headerInput = (key: HeaderKey, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <input
-      type="text"
+    <Input
       value={header[key]}
       onChange={(e) => setField(key, e.target.value)}
       {...props}
-      className={`${INPUT} ${headerCheck.includes(key) ? MARKED : PLAIN}`}
+      dense
+      marked={headerCheck.includes(key)}
     />
   );
   const dateInput = (key: HeaderKey, required = false) => (
@@ -782,7 +753,7 @@ export default function DeliveryNoteForm({ note }: Props) {
       value={header[key]}
       onChange={(day) => setField(key, day)}
       required={required}
-      className={`${INPUT} ${headerCheck.includes(key) ? MARKED : PLAIN}`}
+      className={inputLook({ dense: true, marked: headerCheck.includes(key) })}
     />
   );
 
@@ -797,33 +768,25 @@ export default function DeliveryNoteForm({ note }: Props) {
       className="space-y-5"
     >
       {/* Document type. New motorcycles are received by scanning, not on this form. */}
-      <div className={`flex bg-gray-100 p-1 rounded-lg w-fit ${note ? "" : "hidden"}`}>
-        {(
-          [
-            ["parts", "ใบอะไหล่ / อุปกรณ์"],
-            ["motorcycle", "ใบรถจักรยานยนต์"],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => changeMode(value)}
-            className={`px-4 py-2 text-sm font-semibold rounded-md transition-colors ${
-              mode === value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {note && (
+        <div className="w-fit">
+          <Segments
+            label="ชนิดเอกสาร"
+            options={[
+              { value: "parts", label: "ใบอะไหล่ / อุปกรณ์" },
+              { value: "motorcycle", label: "ใบรถจักรยานยนต์" },
+            ]}
+            value={mode}
+            onChange={changeMode}
+          />
+        </div>
+      )}
 
       {/* Fill from the document */}
       <section className="bg-primary-50 border border-blue-200 rounded-xl p-4">
         <div className="flex flex-wrap items-center gap-3">
           <label
-            className={`px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg transition-colors ${
-              reading ? "opacity-60" : "hover:bg-primary-700 cursor-pointer"
-            }`}
+            className={buttonClass({ variant: "primary", size: "lg", className: reading ? "opacity-60" : "cursor-pointer" })}
           >
             {reading ? "กำลังอ่านเอกสาร…" : "ถ่ายรูป / เลือกรูปเอกสาร"}
             <input
@@ -838,14 +801,7 @@ export default function DeliveryNoteForm({ note }: Props) {
               }}
             />
           </label>
-          <button
-            type="button"
-            disabled={reading}
-            onClick={() => setShowPaste((v) => !v)}
-            className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-60 transition-colors"
-          >
-            วางข้อความจาก PDF / Excel
-          </button>
+          <Button disabled={reading} onClick={() => setShowPaste((v) => !v)} size="lg">วางข้อความจาก PDF / Excel</Button>
           <p className="text-xs text-gray-600">
             ระบบกรอกให้จากเอกสาร แล้วคุณตรวจเทียบกับกระดาษ หรือจะพิมพ์เองด้านล่างก็ได้
           </p>
@@ -853,21 +809,17 @@ export default function DeliveryNoteForm({ note }: Props) {
 
         {showPaste && (
           <div className="mt-3 space-y-2">
-            <textarea
+            <Textarea
               rows={6}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
               placeholder="คัดลอกรายการจากไฟล์ของผู้จำหน่ายแล้ววางที่นี่ บรรทัดละ 1 รายการ"
-              className={`${INPUT} ${PLAIN} font-mono`}
+              dense
+              className="font-mono"
             />
-            <button
-              type="button"
-              disabled={reading || !pasteText.trim()}
-              onClick={() => readDocument(pasteText)}
-              className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50"
-            >
+            <Button disabled={reading || !pasteText.trim()} onClick={() => readDocument(pasteText)} variant="primary">
               กรอกให้
-            </button>
+            </Button>
           </div>
         )}
 
@@ -880,16 +832,16 @@ export default function DeliveryNoteForm({ note }: Props) {
                   ช่องสีเหลือง {marksLeft} ช่องต้องเทียบกับกระดาษ
                 </span>
                 {paperMarks > 0 && (
-                  <button
-                    type="button"
+                  <Button
                     onClick={() => {
                       setHeaderCheck([]);
                       setParts((rows) => rows.map((r) => ({ ...r, check: [] })));
                     }}
-                    className="ml-3 text-green-700 hover:text-green-800 font-medium"
+                    variant="successLink"
+                    className="ml-3"
                   >
                     ✓ เทียบแล้ว ตรงกับกระดาษทุกช่อง
-                  </button>
+                  </Button>
                 )}
               </>
             ) : (
@@ -941,14 +893,14 @@ export default function DeliveryNoteForm({ note }: Props) {
                       ["+1 เดือน", { months: 1 }],
                     ] as const
                   ).map(([label, add]) => (
-                    <button
+                    <Button
                       key={label}
-                      type="button"
                       onClick={() => setField("due_date", addToDate(header.document_date, add))}
-                      className="mr-2 text-primary-600 hover:underline"
+                      variant="link"
+                      className="mr-2"
                     >
                       {label}
-                    </button>
+                    </Button>
                   ))}
                 </>
               ) : undefined
@@ -1017,12 +969,13 @@ export default function DeliveryNoteForm({ note }: Props) {
           <h2 className="text-sm font-semibold text-gray-900">รถจักรยานยนต์</h2>
           {bikes.map((bike, idx) => {
             const cell = (key: keyof BikeRow, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-              <input
-                type="text"
+              <Input
                 value={bike[key] as string}
                 onChange={(e) => updateBike(bike.localId, { [key]: e.target.value })}
                 {...props}
-                className={`${INPUT} ${bike.check.includes(key) ? MARKED : PLAIN} ${props.className ?? ""}`}
+                dense
+                marked={bike.check.includes(key)}
+                className={props.className}
               />
             );
             return (
@@ -1031,22 +984,18 @@ export default function DeliveryNoteForm({ note }: Props) {
                   <span className="text-xs font-semibold text-gray-600">คันที่ {idx + 1}</span>
                   <div className="flex gap-3">
                     {bike.check.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => updateBike(bike.localId, { check: [] })}
-                        className="text-xs text-green-700 hover:text-green-800 font-medium"
-                      >
+                      <Button onClick={() => updateBike(bike.localId, { check: [] })} variant="successLink" size="sm">
                         ✓ ตรงกับกระดาษและตัวรถ
-                      </button>
+                      </Button>
                     )}
                     {bikes.length > 1 && (
-                      <button
-                        type="button"
+                      <Button
                         onClick={() => setBikes((rows) => rows.filter((r) => r.localId !== bike.localId))}
-                        className="text-xs text-red-500 hover:text-red-700"
+                        variant="dangerLink"
+                        size="sm"
                       >
                         ลบ
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -1118,8 +1067,7 @@ export default function DeliveryNoteForm({ note }: Props) {
               </div>
             );
           })}
-          <button
-            type="button"
+          <Button
             onClick={() =>
               setBikes((rows) => {
                 // The next bike is usually the same model
@@ -1140,10 +1088,10 @@ export default function DeliveryNoteForm({ note }: Props) {
                 ];
               })
             }
-            className="text-sm text-primary-600 hover:text-primary-700 font-medium"
+            variant="link" size="md"
           >
             + เพิ่มรถอีกคัน
-          </button>
+          </Button>
         </section>
       )}
 
@@ -1184,13 +1132,14 @@ export default function DeliveryNoteForm({ note }: Props) {
               <tbody>
                 {parts.map((part) => {
                   const cell = (key: keyof PartRow, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-                    <input
-                      type="text"
+                    <Input
                       aria-label={key}
                       value={part[key] as string}
                       onChange={(e) => updatePart(part.localId, { [key]: e.target.value })}
                       {...props}
-                      className={`${INPUT} ${part.check.includes(key) ? MARKED : PLAIN} ${props.className ?? ""}`}
+                      dense
+                      marked={part.check.includes(key)}
+                      className={props.className}
                     />
                   );
                   const line = lineOf.get(part.localId);
@@ -1262,7 +1211,6 @@ export default function DeliveryNoteForm({ note }: Props) {
                           onChange={(e) =>
                             updatePart(part.localId, { item_type: e.target.value as PartRow["item_type"] })
                           }
-                          className={`${INPUT} ${PLAIN} disabled:text-gray-400`}
                         >
                           <option value="part">อะไหล่</option>
                           <option value="accessory">อุปกรณ์</option>
@@ -1292,26 +1240,25 @@ export default function DeliveryNoteForm({ note }: Props) {
                       </td>
                       <td className="pb-2 pt-2 text-right whitespace-nowrap">
                         {part.check.length > 0 && (
-                          <button
-                            type="button"
+                          <Button
                             title="ตรงกับกระดาษแล้ว"
                             aria-label="ตรงกับกระดาษแล้ว"
                             onClick={() => updatePart(part.localId, { check: [] })}
-                            className="text-green-700 hover:text-green-800 font-bold mr-2"
+                            variant="successLink"
+                            className="mr-2"
                           >
                             ✓
-                          </button>
+                          </Button>
                         )}
                         {parts.length > 1 && (
-                          <button
-                            type="button"
+                          <Button
                             title="ลบรายการ"
                             aria-label="ลบรายการ"
                             onClick={() => setParts((rows) => rows.filter((r) => r.localId !== part.localId))}
-                            className="text-red-500 hover:text-red-700"
+                            variant="dangerLink"
                           >
                             ×
-                          </button>
+                          </Button>
                         )}
                       </td>
                     </tr>
@@ -1320,13 +1267,7 @@ export default function DeliveryNoteForm({ note }: Props) {
               </tbody>
             </table>
           </div>
-          <button
-            type="button"
-            onClick={() => setParts((rows) => [...rows, makePart()])}
-            className="text-sm text-primary-600 hover:text-primary-700 font-medium"
-          >
-            + เพิ่มรายการ
-          </button>
+          <Button onClick={() => setParts((rows) => [...rows, makePart()])} variant="link" size="md">+ เพิ่มรายการ</Button>
         </section>
       )}
 
@@ -1349,7 +1290,7 @@ export default function DeliveryNoteForm({ note }: Props) {
                 </td>
                 <td className="py-1 px-3 text-right tabular-nums">{amountText(calculated[key])}</td>
                 <td className="py-1">
-                  <input
+                  <Input
                     type="number"
                     min={0}
                     step={0.01}
@@ -1360,7 +1301,9 @@ export default function DeliveryNoteForm({ note }: Props) {
                       setPaper((p) => ({ ...p, [key]: e.target.value }));
                       setHeaderCheck((c) => c.filter((k) => k !== check));
                     }}
-                    className={`${INPUT} ${headerCheck.includes(check) ? MARKED : PLAIN} !w-36 text-right tabular-nums`}
+                    dense
+                    marked={headerCheck.includes(check)}
+                    className="!w-36 text-right tabular-nums"
                   />
                 </td>
               </tr>
@@ -1391,35 +1334,29 @@ export default function DeliveryNoteForm({ note }: Props) {
       </section>
 
       {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
+        <Notice tone="error">{error}</Notice>
       )}
 
       <div className="flex flex-wrap gap-2 justify-end">
         <Link
           href={note ? `/receiving/${note.id}` : "/receiving"}
-          className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+          className={buttonClass({ size: "lg" })}
         >
           ยกเลิก
         </Link>
-        <button
-          type="submit"
-          disabled={submitting !== null || reading || vatIsNegative}
-          className="px-5 py-2.5 text-sm font-medium text-primary-700 bg-white border border-primary-600 rounded-lg hover:bg-primary-50 disabled:opacity-50 transition-colors"
-        >
+        <Button type="submit" size="lg" disabled={submitting !== null || reading || vatIsNegative}>
           {submitting === "pending" ? "กำลังบันทึก…" : "บันทึกไว้ รอตรวจรับ"}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           disabled={submitting !== null || reading || vatIsNegative}
           onClick={() => {
             if (formRef.current?.reportValidity()) save(true);
           }}
-          className="px-5 py-2.5 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
+          variant="success"
+          size="lg"
         >
           {submitting === "verify" ? "กำลังบันทึก…" : "ตรวจครบแล้ว รับเข้าสต็อก"}
-        </button>
+        </Button>
       </div>
     </form>
   );

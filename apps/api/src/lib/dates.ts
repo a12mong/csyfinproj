@@ -1,11 +1,8 @@
 import { z } from "zod";
-import { todayInBangkok } from "../modules/contracts/installment-schedule.js";
-import { gregorianDate } from "../modules/grn/document-math.js";
+import { gregorianDate } from "./document-math.js";
 
 // Date columns (@db.Date) hold a calendar day as UTC midnight. "Today" is the
 // day in Thailand, whatever zone the server runs in.
-
-export { todayInBangkok };
 
 const BANGKOK_OFFSET_MS = 7 * 3_600_000;
 const DAY_MS = 86_400_000;
@@ -13,6 +10,12 @@ const DAY_MS = 86_400_000;
 /** The current moment shifted so that its UTC fields read as the clock in Thailand. */
 export function bangkokNow(now: Date = new Date()): Date {
   return new Date(now.getTime() + BANGKOK_OFFSET_MS);
+}
+
+/** Today's date in Thailand as a UTC-midnight, date-only value (the server runs in UTC). */
+export function todayInBangkok(now: Date = new Date()): Date {
+  const local = bangkokNow(now);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
 }
 
 export interface DateRange {

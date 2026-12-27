@@ -7,6 +7,7 @@ import BikeFacts from "@/components/receiving/BikeFacts";
 import { apiFetch } from "@/lib/api";
 import { formatPrice, toNum } from "@/lib/format";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
+import { Button, Input } from "@/components/ui";
 
 /** The owner sets a price for each bike that has none. Costs are shown to help, to those who may see them. */
 export default function PricesModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
@@ -73,14 +74,9 @@ export default function PricesModal({ onClose, onSaved }: { onClose: () => void;
           <span className="text-sm text-gray-600">
             ใส่แล้ว {ready.length} จาก {total} คัน
           </span>
-          <button
-            type="submit"
-            form="bike-prices"
-            disabled={saving || typed.length === 0}
-            className="rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50"
-          >
+          <Button type="submit" form="bike-prices" disabled={saving || typed.length === 0} variant="primary" size="lg">
             {saving ? "กำลังบันทึก…" : "บันทึกราคา"}
-          </button>
+          </Button>
         </div>
       }
     >
@@ -98,13 +94,13 @@ export default function PricesModal({ onClose, onSaved }: { onClose: () => void;
                   {name} <span className="text-xs font-normal text-gray-600">{rows.length} คัน</span>
                 </h3>
                 {first && empty.length > 0 && (
-                  <button
-                    type="button"
+                  <Button
                     onClick={() => setPrices((all) => ({ ...all, ...Object.fromEntries(empty.map((b) => [b.id, first])) }))}
-                    className="text-xs font-medium text-primary-600 hover:text-primary-700"
+                    variant="link"
+                    size="sm"
                   >
                     ใส่ {toNum(first).toLocaleString("th-TH")} ให้ {empty.length} คันที่ว่าง
-                  </button>
+                  </Button>
                 )}
               </div>
               <ul className="divide-y divide-gray-100">
@@ -128,7 +124,7 @@ export default function PricesModal({ onClose, onSaved }: { onClose: () => void;
                         </span>
                       )}
                     </span>
-                    <input
+                    <Input
                       type="number"
                       inputMode="decimal"
                       min={0}
@@ -137,9 +133,8 @@ export default function PricesModal({ onClose, onSaved }: { onClose: () => void;
                       placeholder="ราคาขาย"
                       aria-label={`ราคาขาย คัน ${b.chassisNumber.slice(-6)}`}
                       onChange={(e) => setPrices((all) => ({ ...all, [b.id]: e.target.value }))}
-                      className={`w-28 shrink-0 rounded-lg border px-3 py-2 text-right text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 ${
-                        toNum(prices[b.id] ?? "") > 0 ? "border-gray-300 bg-white" : "border-amber-400 bg-amber-50"
-                      }`}
+                      marked={toNum(prices[b.id] ?? "") <= 0}
+                      className="!w-28 shrink-0 text-right"
                     />
                   </li>
                 ))}

@@ -1,7 +1,8 @@
 "use client";
 
-import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import DateInput from "@/components/DateInput";
+import { Segments } from "@/components/Tabs";
 import FormModal from "@/components/FormModal";
 import BikeFacts, { Frame, ModelColor } from "@/components/receiving/BikeFacts";
 import { apiFetch, API_BASE_URL } from "@/lib/api";
@@ -11,7 +12,7 @@ import { formatDate, toNum } from "@/lib/format";
 import {
   AvailableNoteApi,
   INVOICE_STATUS_LABELS,
-  INVOICE_STATUS_STYLES,
+  INVOICE_STATUS_TONES,
   LastPriceApi,
   PurchaseInvoiceApi,
   ReadInvoiceApi,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/purchaseInvoices";
 import { amountText, type SupplierDefaultsApi } from "@/lib/receiving";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
+import { Badge, Button, Field, IconButton, Input, inputLook, Notice } from "@/components/ui";
 
 // ─── Form state (inputs hold text) ────────────────────────────────────────────
 
@@ -97,35 +99,17 @@ const LINE_PROBLEMS: Record<Exclude<ReadInvoiceLineApi["state"], "matched">, (l:
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
 
-const INPUT =
-  "w-full rounded-lg border px-2.5 py-1.5 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:border-transparent disabled:bg-transparent disabled:px-0 disabled:text-gray-900";
-const PLAIN = "border-gray-300 bg-white";
-const MARKED = "border-amber-400 bg-amber-50";
-const PRIMARY =
-  "rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50";
-const SECONDARY =
-  "rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50";
-
-function Label({ text: label, hint, children }: { text: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-gray-600">{label}</span>
-      {children}
-      {hint && <span className="mt-0.5 block text-xs text-gray-500">{hint}</span>}
-    </label>
-  );
-}
-
 /** Keeps what is typed to itself until the field is left, so that rows don't regroup under the cursor */
 function LazyInput({ value, onCommit, ...props }: { value: string; onCommit: (value: string) => void } & Omit<
-  React.InputHTMLAttributes<HTMLInputElement>,
+  ComponentProps<typeof Input>,
   "value" | "onChange" | "onBlur"
 >) {
   const [typed, setTyped] = useState(value);
   useEffect(() => setTyped(value), [value]);
   return (
-    <input
-      type="text"
+    <Input
+      dense
+      textWhenDisabled
       {...props}
       value={typed}
       onChange={(e) => setTyped(e.target.value)}
@@ -525,19 +509,20 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
   // ── Render ──────────────────────────────────────────────────────────────────
 
   const headerInput = (key: HeaderKey, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <input
-      type="text"
+    <Input
       value={header[key]}
       onChange={(e) => setField(key, e.target.value)}
       {...props}
-      className={`${INPUT} ${headerCheck.includes(key) ? MARKED : PLAIN}`}
+      dense
+      textWhenDisabled
+      marked={headerCheck.includes(key)}
     />
   );
   const dateInput = (key: "invoice_date" | "due_date") => (
     <DateInput
       value={header[key]}
       onChange={(day) => setField(key, day)}
-      className={`${INPUT} ${headerCheck.includes(key) ? MARKED : PLAIN}`}
+      className={inputLook({ dense: true, textWhenDisabled: true, marked: headerCheck.includes(key) })}
     />
   );
 
@@ -546,9 +531,7 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
   const footer = (
     <div className="flex flex-wrap items-center justify-between gap-3">
       {error && (
-        <p role="alert" className="w-full rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
-          {error}
-        </p>
+        <Notice tone="error" className="w-full">{error}</Notice>
       )}
       <p className="text-sm text-gray-700">
         <span className="font-semibold">{rows.length} คัน</span> · รวม VAT{" "}
@@ -562,24 +545,23 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
       {editable ? (
         <div className="flex w-full gap-2 whitespace-nowrap sm:w-auto">
           {invoice?.status !== "confirmed" && (
-            <button type="button" onClick={() => save(false)} disabled={saving !== null || reading} className={SECONDARY}>
+            <Button onClick={() => save(false)} disabled={saving !== null || reading} size="lg">
               {saving === "draft" ? "กำลังบันทึก…" : "บันทึกร่าง"}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
+          <Button
             onClick={() => save(true)}
             disabled={saving !== null || reading}
-            className={`${PRIMARY} flex-1 sm:flex-none`}
+            variant="primary"
+            size="lg"
+            className="flex-1 sm:flex-none"
           >
             {saving === "confirm" ? "กำลังบันทึก…" : "ยืนยันและบันทึกต้นทุน"}
-          </button>
+          </Button>
         </div>
       ) : (
         invoice?.status === "confirmed" && (
-          <button type="button" onClick={() => setUnlocked(true)} className={SECONDARY}>
-            แก้ไข
-          </button>
+          <Button onClick={() => setUnlocked(true)} size="lg">แก้ไข</Button>
         )
       )}
     </div>
@@ -597,9 +579,7 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
       footer={loading || loadError ? undefined : footer}
     >
       {loadError ? (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {loadError}
-        </p>
+        <Notice tone="error">{loadError}</Notice>
       ) : loading ? (
         <div className="space-y-3">
           {[0, 1, 2, 3, 4].map((i) => (
@@ -609,24 +589,16 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
       ) : (
         <>
           {editable && (
-            <div className="mb-4 flex rounded-lg bg-gray-100 p-1 lg:hidden">
-              {(
-                [
-                  ["bikes", "เลือกรถ"],
-                  ["invoice", `ใบกำกับ (${rows.length} คัน)`],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setPane(value)}
-                  className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold ${
-                    pane === value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="mb-4 lg:hidden">
+              <Segments
+                label="ส่วนที่แสดง"
+                options={[
+                  { value: "bikes", label: "เลือกรถ" },
+                  { value: "invoice", label: `ใบกำกับ (${rows.length} คัน)` },
+                ]}
+                value={pane}
+                onChange={setPane}
+              />
             </div>
           )}
 
@@ -640,16 +612,12 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
             <div className={`${editable && pane !== "invoice" ? "hidden" : ""} space-y-5 lg:col-span-8 lg:block`}>
               {invoice && (
                 <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${INVOICE_STATUS_STYLES[invoice.status]}`}
-                  >
-                    {INVOICE_STATUS_LABELS[invoice.status]}
-                  </span>
+                  <Badge tone={INVOICE_STATUS_TONES[invoice.status]}>{INVOICE_STATUS_LABELS[invoice.status]}</Badge>
                   <span>บันทึกโดย {invoice.confirmed_by?.name ?? invoice.created_by?.name ?? "—"}</span>
                   {invoice.status !== "cancelled" && (
-                    <button type="button" onClick={cancelInvoice} className="font-medium text-red-600 hover:text-red-700">
+                    <Button onClick={cancelInvoice} variant="dangerLink">
                       {invoice.status === "draft" ? "ทิ้งร่าง" : "ยกเลิกใบกำกับ"}
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -664,45 +632,42 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
               />
 
               {duplicate && (
-                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                  ใบกำกับเลขที่ {duplicate} บันทึกไว้ในระบบแล้ว
-                </p>
+                <Notice tone="error">ใบกำกับเลขที่ {duplicate} บันทึกไว้ในระบบแล้ว</Notice>
               )}
               {marks > 0 && editable && (
-                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+                <Notice tone="warning" className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   ช่องสีเหลือง {marks} ช่องอ่านจากรูป เทียบกับใบกำกับก่อนยืนยัน
-                  <button
-                    type="button"
+                  <Button
                     onClick={() => {
                       setHeaderCheck([]);
                       setRows((all) => all.map((r) => ({ ...r, check: [] })));
                     }}
-                    className="font-medium text-green-700 hover:text-green-800"
+                    variant="successLink"
                   >
                     ✓ เทียบแล้ว ตรงทุกช่อง
-                  </button>
-                </p>
+                  </Button>
+                </Notice>
               )}
 
               <fieldset disabled={!editable} className="space-y-5">
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  <Label text="เลขที่ใบกำกับภาษี">{headerInput("invoice_number")}</Label>
-                  <Label text="วันที่">
+                  <Field label="เลขที่ใบกำกับภาษี">{headerInput("invoice_number")}</Field>
+                  <Field label="วันที่">
                     {dateInput("invoice_date")}
-                  </Label>
-                  <Label text="ครบกำหนดชำระ">
+                  </Field>
+                  <Field label="ครบกำหนดชำระ">
                     {dateInput("due_date")}
-                  </Label>
-                  <Label text="ผู้จำหน่าย">
+                  </Field>
+                  <Field label="ผู้จำหน่าย">
                     {headerInput("supplier_name", { list: "invoice-suppliers" })}
                     <datalist id="invoice-suppliers">
                       {[...new Set(suppliers.map((s) => s.supplier_name))].map((name) => (
                         <option key={name} value={name} />
                       ))}
                     </datalist>
-                  </Label>
-                  <Label
-                    text="เลขผู้เสียภาษีของผู้จำหน่าย"
+                  </Field>
+                  <Field
+                    label="เลขผู้เสียภาษีของผู้จำหน่าย"
                     hint={
                       editable && header.supplier_tax_id && !/^\d{13}$/.test(header.supplier_tax_id.replace(/\D/g, "")) ? (
                         <span className="text-amber-700">ปกติมี 13 หลัก</span>
@@ -710,26 +675,22 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
                     }
                   >
                     {headerInput("supplier_tax_id", { inputMode: "numeric" })}
-                  </Label>
-                  <Label text="สำนักงานใหญ่ / สาขา">{headerInput("supplier_branch")}</Label>
+                  </Field>
+                  <Field label="สำนักงานใหญ่ / สาขา">{headerInput("supplier_branch")}</Field>
                   {moreFields && (
                     <>
-                      <Label text="เลขที่ใบสั่งซื้อ">{headerInput("order_number")}</Label>
-                      <Label text="หมายเหตุ">{headerInput("notes")}</Label>
+                      <Field label="เลขที่ใบสั่งซื้อ">{headerInput("order_number")}</Field>
+                      <Field label="หมายเหตุ">{headerInput("notes")}</Field>
                     </>
                   )}
                 </div>
               </fieldset>
-              <button
-                type="button"
-                onClick={() => setMoreFields((v) => !v)}
-                className="!mt-2 text-xs font-medium text-primary-600 hover:text-primary-700"
-              >
+              <Button onClick={() => setMoreFields((v) => !v)} variant="link" size="sm" className="!mt-2">
                 {moreFields ? "ซ่อนใบสั่งซื้อและหมายเหตุ" : "เพิ่มใบสั่งซื้อหรือหมายเหตุ"}
-              </button>
+              </Button>
 
               {leftOut.length > 0 && (
-                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <Notice tone="warning">
                   <p className="font-medium">มีในใบกำกับอีก {leftOut.length} คันที่ใส่ให้ไม่ได้</p>
                   <ul className="mt-1 space-y-0.5">
                     {leftOut.map((l) => (
@@ -739,7 +700,7 @@ export default function PurchaseInvoiceModal({ invoiceId, fromNoteId, onClose, o
                       </li>
                     ))}
                   </ul>
-                </div>
+                </Notice>
               )}
 
               <fieldset disabled={!editable} className="space-y-4">
@@ -854,13 +815,15 @@ function Picker({
   return (
     <div className="lg:sticky lg:top-4">
       <h3 className="mb-2 text-sm font-semibold text-gray-900">รถที่รับแล้ว ยังไม่มีใบกำกับ</h3>
-      <input
+      <Input
         type="search"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="ค้นหาเลขตัวถัง SKU สี เลขใบส่งของ"
         aria-label="ค้นหารถที่รับแล้ว"
-        className={`${INPUT} ${PLAIN} mb-3`}
+        dense
+        textWhenDisabled
+        className="mb-3"
       />
       {shown.length === 0 ? (
         <p className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
@@ -1007,9 +970,7 @@ function PaperFile({
           <a href={preview} target="_blank" rel="noreferrer" className="font-medium text-primary-600 hover:text-primary-700">
             {file.name}
           </a>{" "}
-          <button type="button" onClick={onRemove} aria-label="ไม่แนบไฟล์นี้" className="text-red-500 hover:text-red-700">
-            ✕
-          </button>
+          <Button onClick={onRemove} aria-label="ไม่แนบไฟล์นี้" variant="dangerLink">✕</Button>
         </span>
       ) : (
         editable && stored.length === 0 && (
@@ -1056,14 +1017,15 @@ function Group({
     <section className="overflow-hidden rounded-xl border border-gray-200">
       <div className="grid grid-cols-2 items-end gap-3 bg-gray-50 px-3 py-3 md:grid-cols-12">
         <div className="md:col-span-3">
-          <Label text="SKU (แบบ/Version)">
+          <Field label="SKU (แบบ/Version)">
             <LazyInput
               value={sku ?? ""}
               onCommit={(v) => onChange(ids, { sku: v.toUpperCase().replace(/\s+/g, "") }, ["sku"])}
               placeholder="ตามใบกำกับ"
-              className={`${INPUT} ${rows.some((r) => r.check.includes("sku")) ? MARKED : PLAIN} font-mono uppercase placeholder:font-sans placeholder:normal-case`}
+              marked={rows.some((r) => r.check.includes("sku"))}
+              className="font-mono uppercase placeholder:font-sans placeholder:normal-case"
             />
-          </Label>
+          </Field>
         </div>
         <div className="text-sm md:col-span-4 md:pb-1.5">
           <p className="truncate font-medium text-gray-900">{models}</p>
@@ -1072,8 +1034,8 @@ function Group({
           </p>
         </div>
         <div className="col-span-2 md:col-span-5">
-          <Label text={`ราคาต่อคัน ${includesVat ? "รวม VAT" : "ก่อน VAT"}`}>
-            <input
+          <Field label={`ราคาต่อคัน ${includesVat ? "รวม VAT" : "ก่อน VAT"}`}>
+            <Input
               type="number"
               inputMode="decimal"
               min={0}
@@ -1081,26 +1043,25 @@ function Group({
               value={samePrice ? rows[0]!.price : ""}
               placeholder={samePrice ? "ตามใบกำกับ" : "แต่ละคันราคาไม่เท่ากัน"}
               onChange={(e) => onChange(ids, { price: e.target.value }, ["price"])}
-              className={`${INPUT} ${priceMarked || rows.some((r) => toNum(r.price) <= 0) ? MARKED : PLAIN} text-right font-semibold tabular-nums`}
+              dense
+              textWhenDisabled
+              marked={priceMarked || rows.some((r) => toNum(r.price) <= 0)}
+              className="text-right font-semibold tabular-nums"
             />
-          </Label>
+          </Field>
           {editable && (
             <p className="mt-1 flex justify-between gap-3 text-xs">
               {showLast ? (
-                <button
-                  type="button"
-                  onClick={() => onChange(ids, { price: String(last.price) }, ["price"])}
-                  className="font-medium text-primary-600 hover:text-primary-700"
-                >
+                <Button onClick={() => onChange(ids, { price: String(last.price) }, ["price"])} variant="link">
                   ใช้ราคาครั้งก่อน {amountText(last.price)}
-                </button>
+                </Button>
               ) : (
                 <span />
               )}
               {rows.length > 1 && samePrice && (
-                <button type="button" onClick={() => setApart((v) => !v)} className="text-gray-500 hover:text-gray-700">
+                <Button onClick={() => setApart((v) => !v)} variant="quietLink">
                   {apart ? "ใช้ราคาเดียวกัน" : "แยกราคารายคัน"}
-                </button>
+                </Button>
               )}
             </p>
           )}
@@ -1121,19 +1082,19 @@ function Group({
                 )}
                 {r.readAs && <span className="block text-xs text-amber-700">ในรูปอ่านได้ {r.readAs}</span>}
               </div>
-              <input
-                type="text"
+              <Input
                 aria-label={`เลขเครื่องยนต์ คัน ${r.bike.chassis_number.slice(-6)}`}
                 placeholder="เลขเครื่องยนต์"
                 value={r.engine}
                 onChange={(e) => onChange([r.bike.id], { engine: e.target.value.toUpperCase() }, ["engine"])}
-                className={`${INPUT} ${
-                  r.check.includes("engine") || !r.engine.trim() ? MARKED : PLAIN
-                } font-mono placeholder:font-sans md:col-span-3`}
+                dense
+                textWhenDisabled
+                marked={r.check.includes("engine") || !r.engine.trim()}
+                className="font-mono placeholder:font-sans md:col-span-3"
               />
               <div className="col-span-2 flex items-center justify-end gap-3 text-right text-xs text-gray-500 md:col-span-5">
                 {perBike && editable ? (
-                  <input
+                  <Input
                     type="number"
                     inputMode="decimal"
                     min={0}
@@ -1141,7 +1102,10 @@ function Group({
                     aria-label={`ราคา คัน ${r.bike.chassis_number.slice(-6)}`}
                     value={r.price}
                     onChange={(e) => onChange([r.bike.id], { price: e.target.value }, ["price"])}
-                    className={`${INPUT} ${toNum(r.price) > 0 ? PLAIN : MARKED} !w-28 text-right tabular-nums`}
+                    dense
+                    textWhenDisabled
+                    marked={!(toNum(r.price) > 0)}
+                    className="!w-28 text-right tabular-nums"
                   />
                 ) : (
                   <Figure label="ก่อน VAT" value={line.unitCost} />
@@ -1149,14 +1113,9 @@ function Group({
                 <Figure label="VAT" value={line.unitVat} />
                 <Figure label="รวม VAT" value={line.total} strong />
                 {editable && (
-                  <button
-                    type="button"
-                    onClick={() => onRemove(r.bike)}
-                    aria-label={`เอาคัน ${r.bike.chassis_number} ออก`}
-                    className="rounded p-1 text-base leading-none text-gray-400 hover:bg-red-50 hover:text-red-600"
-                  >
+                  <IconButton label={`เอาคัน ${r.bike.chassis_number} ออก`} onClick={() => onRemove(r.bike)}>
                     ✕
-                  </button>
+                  </IconButton>
                 )}
               </div>
             </li>
@@ -1221,7 +1180,7 @@ function TotalsBox({
               {label}
               {key === "vat" && (
                 <span className="flex items-center gap-1 text-xs">
-                  <input
+                  <Input
                     type="number"
                     aria-label="อัตรา VAT"
                     min={0}
@@ -1229,7 +1188,9 @@ function TotalsBox({
                     step={0.01}
                     value={vatRate}
                     onChange={(e) => onVatRate(e.target.value)}
-                    className={`${INPUT} ${PLAIN} !w-14 !px-1.5 !py-1 text-right`}
+                    dense
+                    textWhenDisabled
+                    className="!w-14 !px-1.5 !py-1 text-right"
                   />
                   %
                 </span>
@@ -1238,7 +1199,7 @@ function TotalsBox({
             <span key={`${key}-sum`} className="text-right tabular-nums text-gray-900">
               {amountText(priced.calculated[key])}
             </span>,
-            <input
+            <Input
               key={`${key}-paper`}
               type="number"
               inputMode="decimal"
@@ -1247,9 +1208,11 @@ function TotalsBox({
               aria-label={`${label} ตามใบกำกับ`}
               value={paper[key]}
               onChange={(e) => onPaper(key, e.target.value)}
-              className={`${INPUT} ${
-                wrong ? "border-red-400 bg-red-50" : marked.includes(`document_${key}`) ? MARKED : PLAIN
-              } text-right tabular-nums`}
+              dense
+              textWhenDisabled
+              wrong={wrong}
+              marked={marked.includes(`document_${key}`)}
+              className="text-right tabular-nums"
             />,
           ];
         })}
@@ -1269,16 +1232,16 @@ function TotalsBox({
       </p>
       {hasPaper && !priced.inconsistent && priced.differs && (
         <div className="ml-auto mt-3 max-w-xl">
-          <Label text="ถ้าใบกำกับต่างจากของจริงแน่นอน ใส่เหตุผลเพื่อยืนยันทั้งที่ยอดไม่ตรง">
-            <input
-              type="text"
+          <Field label="ถ้าใบกำกับต่างจากของจริงแน่นอน ใส่เหตุผลเพื่อยืนยันทั้งที่ยอดไม่ตรง">
+            <Input
               value={reason}
               maxLength={500}
               onChange={(e) => onReason(e.target.value)}
               placeholder="เช่น ในใบมีค่าขนส่งรวมอยู่"
-              className={`${INPUT} ${PLAIN}`}
+              dense
+              textWhenDisabled
             />
-          </Label>
+          </Field>
         </div>
       )}
     </div>

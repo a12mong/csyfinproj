@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { cardSchema } from "../bike-cards/schemas.js";
-import { normalizeCode } from "../grn/document-math.js";
-import { isoDate, optionalText } from "../grn/delivery-notes.schemas.js";
+import { cardSchema } from "../bike-cards/index.js";
+import { normalizeCode } from "../../lib/document-math.js";
+import { isoDate, optionalText } from "../grn/index.js";
 
 /** Text that may be cleared: "" and null both store nothing. Left out = unchanged. */
 const clearable = (max: number) =>

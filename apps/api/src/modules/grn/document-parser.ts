@@ -1,4 +1,4 @@
-import { discountedUnitCost, normalizeCode, toSatang, vatOn } from "./document-math.js";
+import { discountedUnitCost, normalizeCode, toSatang, vatOn } from "../../lib/document-math.js";
 
 /**
  * Turns the text of a Yamaha tax invoice (read from a photo, or copied from a

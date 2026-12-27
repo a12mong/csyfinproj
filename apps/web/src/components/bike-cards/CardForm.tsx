@@ -5,9 +5,7 @@ import FormModal from "@/components/FormModal";
 import { apiFetch } from "@/lib/api";
 import type { BikeCardApi } from "@/lib/bikeCards";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
-
-const INPUT =
-  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
+import { Button, Field, Input } from "@/components/ui";
 
 interface Props {
   /** The card to correct, or what is known of a new one */
@@ -25,17 +23,15 @@ export default function CardForm({ card, onClose, onSaved }: Props) {
   });
   const [saving, setSaving] = useState(false);
   const field = (key: keyof typeof form, label: string, code = false) => (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-gray-600">{label}</span>
-      <input
-        type="text"
+    <Field label={label}>
+      <Input
         value={form[key]}
         required
         autoComplete="off"
         onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-        className={`${INPUT} ${code ? "font-mono uppercase" : ""}`}
+        className={code ? "font-mono uppercase" : undefined}
       />
-    </label>
+    </Field>
   );
 
   async function run(method: string, path: string, body: object | undefined, done: string) {
@@ -82,21 +78,11 @@ export default function CardForm({ card, onClose, onSaved }: Props) {
         <p className="text-xs text-gray-500">สี รหัสสี และราคาไม่อยู่ในการ์ด เพราะเป็นของรถแต่ละคัน</p>
         <div className="flex items-center justify-between gap-3 border-t border-gray-100 pt-4">
           {card.id && !card.in_stock ? (
-            <button type="button" onClick={remove} disabled={saving} className="text-sm font-medium text-red-600 hover:text-red-700">
-              ลบการ์ด
-            </button>
+            <Button onClick={remove} disabled={saving} variant="dangerLink" size="md">ลบการ์ด</Button>
           ) : (
-            <button type="button" onClick={onClose} className="text-sm font-medium text-gray-700 hover:text-gray-900">
-              ยกเลิก
-            </button>
+            <Button onClick={onClose} variant="quietLink" size="md">ยกเลิก</Button>
           )}
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50"
-          >
-            {saving ? "กำลังบันทึก…" : "บันทึก"}
-          </button>
+          <Button type="submit" disabled={saving} variant="primary" size="lg">{saving ? "กำลังบันทึก…" : "บันทึก"}</Button>
         </div>
       </form>
     </FormModal>

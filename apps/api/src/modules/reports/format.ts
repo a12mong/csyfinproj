@@ -25,11 +25,11 @@ export const dayAfter = (day: Date): Date => new Date(day.getTime() + DAY_MS);
 
 export const monthOf = (day: Date): DateRange => bangkokMonthRange(day.getUTCFullYear(), day.getUTCMonth() + 1);
 
-/** Date-only bounds as moments, for a column that holds a time: a day in Thailand starts at 17:00 UTC. */
-export const asMoments = ({ start, end }: DateRange) => ({
-  gte: new Date(`${start.toISOString().slice(0, 10)}T00:00:00+07:00`),
-  lt: new Date(`${end.toISOString().slice(0, 10)}T00:00:00+07:00`),
-});
+/** The moment a date-only day starts in Thailand: 17:00 UTC of the day before. */
+export const startOf = (day: Date): Date => new Date(`${day.toISOString().slice(0, 10)}T00:00:00+07:00`);
+
+/** Date-only bounds as moments, for a column that holds a time. */
+export const asMoments = ({ start, end }: DateRange) => ({ gte: startOf(start), lt: startOf(end) });
 
 /** วันที่ 01/12/2026 ถึง 25/12/2026 */
 export function periodText({ from, to }: Period, dates: DateWriter): string {

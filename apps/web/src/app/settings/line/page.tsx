@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, alertInfo } from "@/lib/swal";
 import { TH, formatDateTime } from "@/lib/format";
 import { useAuth } from "@/contexts/AuthContext";
+import { Badge, Button, EmptyRow, HeadRow, Input, LoadingRows, Notice, PageHeader, Pager, Th, type Tone } from "@/components/ui";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -38,10 +39,10 @@ interface LogsResponse {
 
 const PAGE_SIZE = 20;
 
-const STATUS_STYLES: Record<string, string> = {
-  sent: "bg-green-50 text-green-700",
-  failed: "bg-red-50 text-red-700",
-  pending: "bg-yellow-50 text-yellow-700",
+const STATUS_TONES: Record<string, Tone> = {
+  sent: "green",
+  failed: "red",
+  pending: "amber",
 };
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
@@ -156,29 +157,17 @@ export default function LineSettingsPage() {
     }
   }
 
-  const totalPages = Math.max(1, Math.ceil(logsTotal / PAGE_SIZE));
-
   return (
     <PermissionGuard page="settings">
       <DashboardLayout>
         <div className="px-8 py-8">
           {/* Header */}
-          <div className="mb-6">
-            <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-              <a
-                href="/settings"
-                className="hover:text-primary-600 transition-colors"
-              >
-                ตั้งค่า
-              </a>
-              <span>/</span>
-              <span className="text-gray-700 font-medium">LINE</span>
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900">ตั้งค่า LINE</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              การเชื่อมต่อ LINE และการส่งแจ้งเตือนถึงลูกค้า
-            </p>
-          </div>
+          <PageHeader
+            title="ตั้งค่า LINE"
+            note="การเชื่อมต่อ LINE และการส่งแจ้งเตือนถึงลูกค้า"
+            trail={[{ href: "/settings", label: "ตั้งค่า" }]}
+            here="LINE"
+          />
 
           {/* Connection Status Card */}
           <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
@@ -256,17 +245,17 @@ export default function LineSettingsPage() {
                     <code className="text-sm text-gray-700 break-all flex-1">
                       {lineStatus.webhookUrl}
                     </code>
-                    <button
-                      type="button"
+                    <Button
                       onClick={() => {
                         navigator.clipboard
                           .writeText(lineStatus.webhookUrl)
                           .then(() => toastSuccess("คัดลอก Webhook URL แล้ว"));
                       }}
-                      className="shrink-0 px-2.5 py-1 text-xs font-medium rounded-md border border-gray-300 bg-white text-gray-600 hover:bg-gray-100 transition-colors"
+                      size="sm"
+                      className="shrink-0"
                     >
                       คัดลอก
-                    </button>
+                    </Button>
                   </div>
                   <p className="mt-1.5 text-[11px] text-gray-400">
                     หมายเหตุ: LINE ต้องเข้าถึง URL นี้ได้จากอินเทอร์เน็ต (HTTPS) —
@@ -300,12 +289,12 @@ export default function LineSettingsPage() {
                   </ul>
                 </div>
                 {!lineStatus.configured && (
-                  <div className="mt-3 rounded-md border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-700">
+                  <Notice tone="warning" className="mt-3">
                     ต้องตั้งค่า{" "}
                     <code className="font-mono text-xs bg-yellow-100 px-1 py-0.5 rounded">LINE_CHANNEL_ACCESS_TOKEN</code> และ{" "}
                     <code className="font-mono text-xs bg-yellow-100 px-1 py-0.5 rounded">LINE_CHANNEL_SECRET</code>{" "}
                     บนเซิร์ฟเวอร์ก่อน จึงจะส่งข้อความ LINE ได้
-                  </div>
+                  </Notice>
                 )}
               </div>
             ) : (
@@ -325,22 +314,17 @@ export default function LineSettingsPage() {
               เชื่อมบัญชีลูกค้าแบบสแกนแล้วกดส่งข้อความรหัสได้ทันที โดยไม่ต้อง LINE Login
             </p>
             <div className="flex gap-2 max-w-md">
-              <input
-                type="text"
+              <Input
                 placeholder="@yourOAid"
                 value={oaBasicId}
                 onChange={(e) => setOaBasicId(e.target.value)}
                 disabled={!oaLoaded || !isAdmin}
-                className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:bg-gray-50"
+                className="flex-1 font-mono"
               />
               {isAdmin && (
-                <button
-                  onClick={handleSaveOaBasicId}
-                  disabled={savingOa || !oaLoaded}
-                  className="px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
-                >
+                <Button onClick={handleSaveOaBasicId} disabled={savingOa || !oaLoaded} variant="primary">
                   {savingOa ? "กำลังบันทึก…" : "บันทึก"}
-                </button>
+                </Button>
               )}
             </div>
             {oaLoaded && !oaBasicId.trim() && (
@@ -363,13 +347,9 @@ export default function LineSettingsPage() {
                 </p>
               </div>
               {canSendReminder && (
-                <button
-                  onClick={handleSendReminders}
-                  disabled={sending}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors shrink-0"
-                >
+                <Button onClick={handleSendReminders} disabled={sending} variant="success" className="shrink-0">
                   {sending ? "กำลังส่ง…" : "ส่งแจ้งเตือน"}
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -386,49 +366,24 @@ export default function LineSettingsPage() {
             </div>
 
             {logsError && (
-              <div className="mx-6 mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                {logsError}
-              </div>
+              <Notice tone="error" className="mx-6 mt-4">{logsError}</Notice>
             )}
 
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-gray-100 bg-gray-50">
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      ลูกค้า
-                    </th>
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      ข้อความ
-                    </th>
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      สถานะ
-                    </th>
-                    <th className="text-left px-5 py-3 font-medium text-gray-500">
-                      วันเวลา
-                    </th>
-                  </tr>
+                  <HeadRow>
+                    <Th>ลูกค้า</Th>
+                    <Th>ข้อความ</Th>
+                    <Th>สถานะ</Th>
+                    <Th>วันเวลา</Th>
+                  </HeadRow>
                 </thead>
                 <tbody>
                   {logsLoading ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <tr key={i} className="border-b border-gray-50">
-                        {Array.from({ length: 4 }).map((__, j) => (
-                          <td key={j} className="px-5 py-3">
-                            <div className="h-4 bg-gray-100 rounded animate-pulse" />
-                          </td>
-                        ))}
-                      </tr>
-                    ))
+                    <LoadingRows columns={4} rows={5} />
                   ) : logs.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={4}
-                        className="px-5 py-12 text-center text-sm text-gray-400"
-                      >
-                        ยังไม่มีประวัติการส่งข้อความ LINE
-                      </td>
-                    </tr>
+                    <EmptyRow columns={4}>ยังไม่มีประวัติการส่งข้อความ LINE</EmptyRow>
                   ) : (
                     logs.map((log) => (
                       <tr
@@ -442,14 +397,9 @@ export default function LineSettingsPage() {
                           {log.message}
                         </td>
                         <td className="px-5 py-3">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                              STATUS_STYLES[log.status] ??
-                              "bg-gray-100 text-gray-600"
-                            }`}
-                          >
+                          <Badge tone={STATUS_TONES[log.status] ?? "gray"}>
                             {TH.notificationStatus[log.status] ?? log.status}
-                          </span>
+                          </Badge>
                         </td>
                         <td className="px-5 py-3 text-gray-500 text-xs">
                           {formatDateTime(log.sentAt ?? log.createdAt)}
@@ -462,29 +412,7 @@ export default function LineSettingsPage() {
             </div>
 
             {/* Pagination */}
-            {!logsLoading && totalPages > 1 && (
-              <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 bg-gray-50">
-                <span className="text-xs text-gray-500">
-                  หน้า {logsPage} จาก {totalPages}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    disabled={logsPage <= 1}
-                    onClick={() => setLogsPage((p) => p - 1)}
-                    className="px-3 py-1.5 text-xs rounded-md border border-gray-300 text-gray-600 disabled:opacity-40 hover:bg-white transition-colors"
-                  >
-                    ก่อนหน้า
-                  </button>
-                  <button
-                    disabled={logsPage >= totalPages}
-                    onClick={() => setLogsPage((p) => p + 1)}
-                    className="px-3 py-1.5 text-xs rounded-md border border-gray-300 text-gray-600 disabled:opacity-40 hover:bg-white transition-colors"
-                  >
-                    ถัดไป
-                  </button>
-                </div>
-              </div>
-            )}
+            <Pager inCard page={logsPage} pageSize={PAGE_SIZE} total={logsTotal} disabled={logsLoading} onChange={setLogsPage} />
           </div>
         </div>
       </DashboardLayout>

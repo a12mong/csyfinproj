@@ -1,11 +1,11 @@
 import ExcelJS from "exceljs";
 import {
   CONTRACT_COLUMNS,
-  PAYMENT_COLUMNS,
-  SHEETS,
   type ContractKey,
+  PAYMENT_COLUMNS,
   type PaymentKey,
-} from "../modules/contract-import/columns.js";
+  SHEETS,
+} from "../modules/contract-import/columns.js"; // not index.js: main.ts prepares the clock and closes the network before the API loads
 import type { Json } from "./api.js";
 import { ACCESSORIES, MODELS, PARTS, SERVICES } from "./catalog.js";
 import { addDays, addMonths } from "./clock.js";

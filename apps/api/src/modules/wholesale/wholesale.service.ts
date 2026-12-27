@@ -1,20 +1,26 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { BIKE_FIELDS, bikeAnswer, bikeNumberHas } from "../../lib/bike.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { nextBillNumber } from "../../lib/doc-number.js";
 import { NEEDS_SLIP } from "../../lib/form.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
 import { FRESH_READS, lockBill, lockDeposits, retryOnDeadlock, type Tx } from "../../lib/locks.js";
-import { claimBike, restockBike } from "../deposits/bikes.js";
-import { planUse, settleDeposits, takeFromDeposits } from "../deposits/ledger.js";
-import { satang } from "../finance/money.js";
-import { createTaxInvoice } from "../payments/invoices.service.js";
-import { rejectUndecided } from "../payments/undecided.js";
-import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/receipt-of.js";
-import { receiptAfterwards } from "../receipts/receipts.service.js";
-import { getSetting } from "../settings/settings.service.js";
-import { billFigures, billLedger, figuresOf, settleBill } from "./figures.js";
+import { claimBike, restockBike } from "../inventory/index.js";
+import {
+  billFigures,
+  billFiguresOf,
+  billLedger,
+  planUse,
+  settleBill,
+  settleDeposits,
+  takeFromDeposits,
+} from "../balances/index.js";
+import { satang } from "../../lib/money.js";
+import { createTaxInvoice, rejectUndecided } from "../payments/index.js";
+import { RECEIPT_OF_PAYMENT, receiptAfterwards, receiptOf } from "../receipts/index.js";
+import { getSetting } from "../settings/index.js";
 import type { CancelBillInput, CreateBillInput, ListBillsInput, UpdateBillInput } from "./wholesale.schemas.js";
 
 const DAY_MS = 86_400_000;
@@ -29,9 +35,7 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const dueAfter = (day: Date, days: number) => new Date(day.getTime() + days * DAY_MS);
 
 const person = { select: { id: true, name: true } } as const;
-const bikeFields = {
-  select: { id: true, brand: true, model: true, color: true, chassisNumber: true, engineNumber: true },
-} as const;
+const bikeFields = { select: { ...BIKE_FIELDS, id: true } } as const;
 
 const billInclude = {
   customer: { select: { id: true, name: true, phone: true, address: true } },
@@ -57,7 +61,7 @@ const live = (bill: FullBill) => ({
 });
 
 function describe(bill: FullBill, today: Date) {
-  const figures = figuresOf(live(bill));
+  const figures = billFiguresOf(live(bill));
   const late = bill.status === "open" ? Math.round((today.getTime() - bill.dueDate.getTime()) / DAY_MS) : 0;
   return {
     id: bill.id,
@@ -79,13 +83,7 @@ function describe(bill: FullBill, today: Date) {
       sale_id: s.id,
       status: s.status,
       price: (satang(s.totalPrice) - satang(s.discountAmount)) / 100,
-      motorcycle: {
-        id: s.motorcycle.id,
-        name: `${s.motorcycle.brand} ${s.motorcycle.model}`,
-        color: s.motorcycle.color,
-        chassis_number: s.motorcycle.chassisNumber,
-        engine_number: s.motorcycle.engineNumber,
-      },
+      motorcycle: bikeAnswer(s.motorcycle),
     })),
     payments: bill.payments.map((p) => ({
       id: p.id,
@@ -133,9 +131,7 @@ export async function listBills(filter: ListBillsInput, { page, limit, skip }: P
         {
           sales: {
             some: {
-              motorcycle: {
-                OR: [{ chassisNumber: { contains: filter.q } }, { engineNumber: { contains: filter.q } }],
-              },
+              motorcycle: bikeNumberHas(filter.q),
             },
           },
         },
@@ -158,7 +154,7 @@ export async function listBills(filter: ListBillsInput, { page, limit, skip }: P
   ]);
 
   // As on each bill: money that waits for approval is not asked for again, but it is shown
-  const owed = open.map((b) => ({ dueDate: b.dueDate, ...figuresOf(b) }));
+  const owed = open.map((b) => ({ dueDate: b.dueDate, ...billFiguresOf(b) }));
   const add = (bills: typeof owed, what: "outstanding" | "pending") =>
     bills.reduce((n, b) => n + satang(b[what]), 0) / 100;
   const sum = (bills: typeof owed) => ({

@@ -11,6 +11,8 @@ import { toastSuccess, alertError } from "@/lib/swal";
 import { TH } from "@/lib/format";
 import { confirmIdCard } from "@/lib/idCard";
 import type { Customer, PaginatedResponse } from "@csyfinproj/shared";
+import { NavTabs } from "@/components/Tabs";
+import { Badge, Button, EmptyRow, HeadRow, Input, Label, LoadingRows, Notice, PageHeader, Pager, Textarea, Th } from "@/components/ui";
 
 const PAGE_SIZE = 20;
 
@@ -130,48 +132,27 @@ function AddCustomerForm({ onSuccess, onCancel }: AddCustomerFormProps) {
       </label>
 
       {submitError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {submitError}
-        </div>
+        <Notice tone="error">{submitError}</Notice>
       )}
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          ชื่อ-นามสกุล <span className="text-red-500">*</span>
-        </label>
-        <input
-          type="text"
-          value={form.name}
-          onChange={(e) => set("name", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-          placeholder="สมชาย ใจดี"
-        />
+        <Label required>ชื่อ-นามสกุล</Label>
+        <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="สมชาย ใจดี" />
         <FieldError message={errors.name} />
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          เบอร์โทรศัพท์ <span className="text-red-500">*</span>
-        </label>
-        <input
-          type="tel"
-          value={form.phone}
-          onChange={(e) => set("phone", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-          placeholder="081-234-5678"
-        />
+        <Label required>เบอร์โทรศัพท์</Label>
+        <Input type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="081-234-5678" />
         <FieldError message={errors.phone} />
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          เลขบัตรประชาชน <span className="text-red-500">*</span>
-        </label>
-        <input
-          type="text"
+        <Label required>เลขบัตรประชาชน</Label>
+        <Input
           value={form.id_card_number}
           onChange={(e) => set("id_card_number", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+          className="font-mono"
           placeholder="1234567890123"
           maxLength={17}
         />
@@ -180,24 +161,17 @@ function AddCustomerForm({ onSuccess, onCancel }: AddCustomerFormProps) {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">อีเมล</label>
-          <input
+          <Label>อีเมล</Label>
+          <Input
             type="email"
             value={form.email}
             onChange={(e) => set("email", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
             placeholder="somchai@example.com"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">LINE ID</label>
-          <input
-            type="text"
-            value={form.line_id}
-            onChange={(e) => set("line_id", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-            placeholder="@somchai"
-          />
+          <Label>LINE ID</Label>
+          <Input value={form.line_id} onChange={(e) => set("line_id", e.target.value)} placeholder="@somchai" />
           <p className="mt-1 text-xs text-gray-400">
             จดไว้ดูเท่านั้น ข้อความจะส่งได้หลังลูกค้าเชื่อมบัญชี LINE
           </p>
@@ -205,31 +179,21 @@ function AddCustomerForm({ onSuccess, onCancel }: AddCustomerFormProps) {
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">ที่อยู่</label>
-        <textarea
+        <Label>ที่อยู่</Label>
+        <Textarea
           rows={2}
           value={form.address}
           onChange={(e) => set("address", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 resize-none"
+          className="resize-none"
           placeholder="123 หมู่ 4 ตำบล…"
         />
       </div>
 
       <div className="flex gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-        >
-          ยกเลิก
-        </button>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-        >
+        <Button onClick={onCancel} size="lg">ยกเลิก</Button>
+        <Button type="submit" disabled={submitting} variant="primary" size="lg" className="flex-1">
           {submitting ? "กำลังเพิ่ม…" : "เพิ่มลูกค้า"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -298,63 +262,35 @@ export default function CustomersPage() {
     router.push(`/customers/${customer.id}`);
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
   return (
     <DashboardLayout>
       <div className="px-8 py-6">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">ลูกค้า</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              ทั้งหมด {total} ราย
-            </p>
-          </div>
+        <PageHeader title="ลูกค้า" note={`ทั้งหมด ${total} ราย`}>
           {canEdit && (
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-            >
+            <Button onClick={() => setShowAddModal(true)} variant="primary">
               <span>+</span> เพิ่มลูกค้า
-            </button>
+            </Button>
           )}
-        </div>
+        </PageHeader>
 
         {/* Navigation Tabs (สไตล์เดียวกับหน้า /inventory) */}
-        <div className="flex border-b border-gray-200 mb-6">
-          {TYPE_FILTERS.map((f) => (
-            <button
-              key={f.value}
-              onClick={() => handleTypeFilter(f.value)}
-              className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
-                typeFilter === f.value
-                  ? "border-primary-600 text-primary-600"
-                  : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <NavTabs tabs={TYPE_FILTERS} value={typeFilter} onChange={handleTypeFilter} className="mb-6" />
 
         {/* Search */}
         <div className="mb-6">
-          <input
-            type="text"
+          <Input
             placeholder={`ค้นหาด้วยชื่อ เบอร์โทร หรือเลขบัตรประชาชน${
               hasAction("customers", "view_pii") ? "" : " (ครบ 13 หลัก)"
             }…`}
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
-            className="w-full max-w-md rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            className="max-w-md"
           />
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
+          <Notice tone="error" className="mb-4">{error}</Notice>
         )}
 
         {/* Table */}
@@ -362,43 +298,23 @@ export default function CustomersPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-gray-100 bg-gray-50">
-                  <th className="text-left px-5 py-3 font-medium text-gray-500">ชื่อ</th>
-                  <th className="text-left px-5 py-3 font-medium text-gray-500">ประเภท</th>
-                  <th className="text-left px-5 py-3 font-medium text-gray-500">เบอร์โทร</th>
-                  <th className="text-left px-5 py-3 font-medium text-gray-500">เลขบัตรประชาชน</th>
-                  <th className="text-left px-5 py-3 font-medium text-gray-500">อีเมล</th>
-                  <th className="px-5 py-3" />
-                </tr>
+                <HeadRow>
+                  <Th>ชื่อ</Th>
+                  <Th>ประเภท</Th>
+                  <Th>เบอร์โทร</Th>
+                  <Th>เลขบัตรประชาชน</Th>
+                  <Th>อีเมล</Th>
+                  <Th />
+                </HeadRow>
               </thead>
               <tbody>
                 {loading ? (
-                  Array.from({ length: 8 }).map((_, i) => (
-                    <tr key={i} className="border-b border-gray-50">
-                      {Array.from({ length: 6 }).map((__, j) => (
-                        <td key={j} className="px-5 py-3">
-                          <div className="h-4 bg-gray-100 rounded animate-pulse" />
-                        </td>
-                      ))}
-                    </tr>
-                  ))
+                  <LoadingRows columns={6} rows={8} />
                 ) : customers.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-5 py-12 text-center text-sm text-gray-400"
-                    >
-                      ไม่พบลูกค้า{" "}
+                  <EmptyRow columns={6}>ไม่พบลูกค้า{" "}
                       {canEdit && (
-                        <button
-                          onClick={() => setShowAddModal(true)}
-                          className="text-primary-600 hover:underline"
-                        >
-                          เพิ่มลูกค้าใหม่?
-                        </button>
-                      )}
-                    </td>
-                  </tr>
+                        <Button onClick={() => setShowAddModal(true)} variant="link">เพิ่มลูกค้าใหม่?</Button>
+                      )}</EmptyRow>
                 ) : (
                   customers.map((customer) => (
                     <tr
@@ -409,15 +325,9 @@ export default function CustomersPage() {
                         {customer.name}
                       </td>
                       <td className="px-5 py-3">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${
-                            customer.type === "finance"
-                              ? "bg-indigo-50 text-indigo-700"
-                              : "bg-gray-100 text-gray-600"
-                          }`}
-                        >
+                        <Badge tone={customer.type === "finance" ? "indigo" : "gray"}>
                           {TH.customerType[customer.type ?? "personal"] ?? "บุคคลทั่วไป"}
-                        </span>
+                        </Badge>
                       </td>
                       <td className="px-5 py-3 text-gray-600">
                         {customer.phone}
@@ -444,29 +354,7 @@ export default function CustomersPage() {
           </div>
 
           {/* Pagination */}
-          {!loading && totalPages > 1 && (
-            <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 bg-gray-50">
-              <span className="text-xs text-gray-500">
-                หน้า {page} จาก {totalPages}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                  className="px-3 py-1.5 text-xs rounded-md border border-gray-300 bg-white text-gray-600 disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                >
-                  ก่อนหน้า
-                </button>
-                <button
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="px-3 py-1.5 text-xs rounded-md border border-gray-300 bg-white text-gray-600 disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                >
-                  ถัดไป
-                </button>
-              </div>
-            </div>
-          )}
+          <Pager inCard page={page} pageSize={PAGE_SIZE} total={total} disabled={loading} onChange={setPage} />
         </div>
       </div>
 

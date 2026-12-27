@@ -2,16 +2,8 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { sendError } from "../../lib/http-error.js";
-import {
-  listRoles,
-  createRole,
-  updateRole,
-  deleteRole,
-  setRolePermissions,
-  getEffectivePermissions,
-  PAGES,
-  actionsForPage,
-} from "./roles.service.js";
+import { listRoles, createRole, updateRole, deleteRole, setRolePermissions } from "./roles.service.js";
+import { getEffectivePermissions, PAGES, actionsForPage } from "../../lib/permissions.js";
 import type { PermissionPage } from "@prisma/client";
 
 export const rolesRouter: IRouter = Router();

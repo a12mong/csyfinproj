@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
 import { alertError, toastSuccess } from "@/lib/swal";
+import { Button, Input, Notice } from "@/components/ui";
 
 type Shop = Record<"name" | "short_name" | "branch" | "tax_id" | "address" | "phone", string>;
 type Field = keyof Shop;
@@ -17,8 +18,6 @@ const FIELDS: Array<{ key: Field; label: string; hint?: string; maxLength: numbe
   { key: "address", label: "ที่อยู่", maxLength: 300, wide: true },
 ];
 
-const INPUT =
-  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none disabled:bg-gray-50 disabled:text-gray-600";
 
 /** The shop as it is printed on tax invoices and contracts. */
 export function ShopCard({ canEdit }: { canEdit: boolean }) {
@@ -64,27 +63,26 @@ export function ShopCard({ canEdit }: { canEdit: boolean }) {
       ) : (
         <>
           {samples.length > 0 && (
-            <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <Notice role="status" tone="warning" className="mt-4">
               ยังเป็นข้อมูลตัวอย่าง:{" "}
               {FIELDS.filter((f) => samples.includes(f.key))
                 .map((f) => f.label)
                 .join(", ")}{" "}
               กรุณาแก้เป็นข้อมูลจริงก่อนออกใบกำกับภาษีให้ลูกค้า
-            </p>
+            </Notice>
           )}
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {FIELDS.map((f) => (
               <label key={f.key} className={`block ${f.wide ? "sm:col-span-2" : ""}`}>
                 <span className="block text-xs font-medium text-gray-700 mb-1">{f.label}</span>
-                <input
-                  type="text"
+                <Input
                   required
                   maxLength={f.maxLength}
                   inputMode={f.key === "tax_id" ? "numeric" : undefined}
                   disabled={!canEdit}
                   value={shop[f.key]}
                   onChange={(e) => setShop({ ...shop, [f.key]: e.target.value })}
-                  className={INPUT}
+                  className="disabled:text-gray-600"
                 />
                 {f.hint && <span className="block text-[11px] text-gray-500 mt-1">{f.hint}</span>}
               </label>
@@ -92,13 +90,7 @@ export function ShopCard({ canEdit }: { canEdit: boolean }) {
           </div>
           {canEdit && (
             <div className="mt-4 flex justify-end">
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
-              >
-                {saving ? "กำลังบันทึก…" : "บันทึกข้อมูลร้าน"}
-              </button>
+              <Button type="submit" disabled={saving} variant="primary">{saving ? "กำลังบันทึก…" : "บันทึกข้อมูลร้าน"}</Button>
             </div>
           )}
         </>

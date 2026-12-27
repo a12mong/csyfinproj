@@ -1,18 +1,14 @@
-interface Tab {
-  value: string;
-  label: string;
-}
-
-interface TabsProps {
-  tabs: Tab[];
-  value: string;
-  onChange: (value: string) => void;
+interface TabsProps<T extends string> {
+  tabs: ReadonlyArray<{ value: T; label: string }>;
+  value: T;
+  onChange: (value: T) => void;
+  className?: string;
 }
 
 /** Underlined tabs, as on the stock and sales pages. On a phone they take two rows. */
-export function NavTabs({ tabs, value, onChange }: TabsProps) {
+export function NavTabs<T extends string>({ tabs, value, onChange, className = "mb-4" }: TabsProps<T>) {
   return (
-    <div className="flex flex-wrap border-b border-gray-200 mb-4">
+    <div className={`flex flex-wrap border-b border-gray-200 ${className}`}>
       {tabs.map((tab) => (
         <button
           key={tab.value}
@@ -33,7 +29,7 @@ export function NavTabs({ tabs, value, onChange }: TabsProps) {
 }
 
 /** Pills for a choice within a tab, as on the stock and sales pages. */
-export function Pills({ tabs, value, onChange }: TabsProps) {
+export function Pills<T extends string>({ tabs, value, onChange }: Omit<TabsProps<T>, "className">) {
   return (
     <div className="flex w-fit bg-gray-100 p-1 rounded-lg">
       {tabs.map((tab) => (
@@ -62,7 +58,7 @@ export function Segments<T extends string>({
 }: {
   /** For screen readers */
   label: string;
-  options: Array<{ value: T; label: string; /** Instead of the label on a phone */ short?: string }>;
+  options: ReadonlyArray<{ value: T; label: string; /** Instead of the label on a phone */ short?: string }>;
   value: T;
   onChange: (value: T) => void;
 }) {
@@ -74,7 +70,7 @@ export function Segments<T extends string>({
           type="button"
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
-          className={`flex-1 rounded-md px-2 py-2 text-sm font-semibold transition-colors ${
+          className={`flex-1 whitespace-nowrap rounded-md px-2 py-2 text-sm font-semibold transition-colors sm:px-4 ${
             option.value === value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
           }`}
         >
@@ -86,6 +82,43 @@ export function Segments<T extends string>({
           ) : (
             option.label
           )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Boxes to pick one of, in a form: `className` says how many stand in a row */
+export function Choices<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  className = "grid-cols-3",
+}: {
+  /** For screen readers */
+  label: string;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  /** null = nothing picked yet */
+  value: T | null;
+  onChange: (value: T) => void;
+  className?: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className={`grid gap-2 ${className}`}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+          className={`rounded-lg border px-2 py-2 text-sm font-medium transition-colors ${
+            option.value === value
+              ? "border-primary-500 bg-primary-50 text-primary-700"
+              : "border-gray-200 text-gray-600 hover:border-gray-300"
+          }`}
+        >
+          {option.label}
         </button>
       ))}
     </div>

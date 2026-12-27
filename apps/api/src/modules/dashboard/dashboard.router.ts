@@ -7,11 +7,11 @@ import { requireAuth, requirePermission } from "../../middleware/auth.js";
 import {
   LIVE_INSTALLMENT,
   OPEN_INSTALLMENT,
-  collectedIn,
   overdueInstallment,
   remainingOf,
   sumRemaining,
-} from "../finance/money.js";
+} from "../installments/index.js";
+import { collectedIn } from "../payments/index.js";
 
 export const dashboardRouter: IRouter = Router();
 

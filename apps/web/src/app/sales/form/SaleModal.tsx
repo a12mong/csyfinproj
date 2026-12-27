@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Addon, Customer, FinancialInstitution, Motorcycle, PaginatedResponse, Sale } from "@csyfinproj/shared";
+import { BikeText } from "@/components/Bike";
 import FormModal from "@/components/FormModal";
 import { CASH, slipMissing, slipOf, type MoneyHow } from "@/components/MoneyChannel";
 import { ReceiptLink } from "@/components/ReceiptAction";
 import { Segments } from "@/components/Tabs";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch, postWithSlip } from "@/lib/api";
+import { bikeText } from "@/lib/bike";
 import { formatDate, formatPrice, round2, toNum } from "@/lib/format";
-import { printUrl, shortFrame, type BillsResponse, type Deposit, type DepositsResponse, type ReceiptRef, type WholesaleBill } from "@/lib/sales";
+import { printUrl, type BillsResponse, type Deposit, type DepositsResponse, type ReceiptRef, type WholesaleBill } from "@/lib/sales";
 import { alertInfo, confirm } from "@/lib/swal";
 import { KINDS, saleFigures, wholesaleFigures, type ChosenAddon, type Prices, type SaleKind } from "./figures";
 import { BikeChecklist, BikeSelect, CustomerSelect, Field, INPUT } from "./pickers";
@@ -52,7 +54,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
 
   const [bike, setBike] = useState<Motorcycle | null>(null);
   const [prices, setPrices] = useState<Prices>(NO_PRICES);
-  const [finance, setFinance] = useState<Finance>({ company: "", reference: "" });
+  const [finance, setFinance] = useState<Finance>({ company: "", reference: "", commission: "awaited" });
   const [addons, setAddons] = useState<ChosenAddon[]>([]);
 
   const [lines, setLines] = useState<BikeLine[]>([]);
@@ -186,7 +188,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
   // ── Figures ─────────────────────────────────────────────────────────────────
 
   const used = deposits.filter((d) => !keptDeposits.includes(d.id));
-  const single = kind === "wholesale" ? null : saleFigures(kind, prices, addons, used);
+  const single = kind === "wholesale" ? null : saleFigures(kind, prices, addons, used, finance.commission);
   const bill = kind === "wholesale" ? wholesaleFigures(lines, used, paidNow) : null;
   const today = single?.today ?? bill!.today;
   const uses = (single ?? bill!).uses.filter((u) => u.amount > 0);
@@ -207,6 +209,9 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
       if (kind !== "cash" && prices.down.trim() === "") return "กรุณาใส่เงินดาวน์ ถ้าไม่มีให้ใส่ 0";
       if (single.down > single.net) return "เงินดาวน์ต้องไม่เกินราคาหลังหักส่วนลด";
       if (kind === "finance_company" && !finance.company.trim()) return "กรุณาใส่ชื่อบริษัทไฟแนนซ์";
+      if (kind === "finance_company" && finance.commission === "known" && single.commission <= 0) {
+        return "กรุณาใส่ยอดค่าคอม ถ้ายังไม่ทราบให้เลือก รอทราบยอด";
+      }
       if (Object.values(prices).some((v) => toNum(v) < 0)) return "จำนวนเงินต้องไม่ติดลบ";
     }
     if (today > 0 && slipMissing(how)) return "รับเงินโอนต้องแนบสลิป";
@@ -229,7 +234,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
           }
         : {
             title: `${KINDS[kind].label} ${formatPrice(single!.net)}?`,
-            text: `${customer.name} · ${bike!.brand} ${bike!.model} ${bike!.chassisNumber} · เก็บจากลูกค้าวันนี้ ${formatPrice(today)}`,
+            text: `${customer.name} · ${bikeText(bike!)} · เก็บจากลูกค้าวันนี้ ${formatPrice(today)}`,
             confirmText: "บันทึกการขาย",
           }
     );
@@ -275,6 +280,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
             ...(kind === "finance_company" && {
               finance_company_name: finance.company.trim(),
               ...(f.commission > 0 && { commission_amount: f.commission }),
+              commission_awaited: f.commissionAwaited,
               ...(finance.reference.trim() && { finance_reference_number: finance.reference.trim() }),
               financial_institution_id: institutions.find((i) => i.name === finance.company.trim())?.id,
             }),
@@ -339,8 +345,14 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
   ) : deposits.length > 0 && (
     <div className="space-y-2">
       {held.map((m) => (
-        <button key={m.id} type="button" onClick={() => takeHeld(m.id)} className="block text-left text-sm font-medium text-primary-600 hover:underline">
-          ใช้คันที่จองไว้ {m.name} {m.color} {shortFrame(m.chassis_number)}
+        <button
+          key={m.id}
+          type="button"
+          onClick={() => takeHeld(m.id)}
+          className="flex w-full items-center justify-between gap-3 rounded-lg border border-primary-500 bg-primary-50 px-3 py-2.5 text-left"
+        >
+          <BikeText bike={m} />
+          <span className="shrink-0 text-sm font-semibold text-primary-600">ใช้คันที่จองไว้</span>
         </button>
       ))}
       {deposits.map((d) => {
@@ -495,8 +507,9 @@ function SavedSale({ saved, customer, bike, onClose }: { saved: Saved; customer:
     <div className="space-y-4 text-center">
       <div>
         <p className="text-lg font-bold text-gray-900">
-          {isBill ? `บิลขายส่ง ${saved.bill.bill_number}` : `${KINDS[saved.kind].label} ${bike?.brand ?? ""} ${bike?.model ?? ""}`}
+          {isBill ? `บิลขายส่ง ${saved.bill.bill_number}` : KINDS[saved.kind].label}
         </p>
+        {!isBill && bike && <BikeText bike={bike} className="mx-auto mt-2 w-fit rounded-lg border border-gray-200 px-4 py-2.5" />}
         <p className="mt-1 text-sm text-gray-600">
           {customer.name}
           {isBill

@@ -5,6 +5,13 @@ system:
 
 architecture:
   style: "Modular monolith (monorepo with clear package boundaries)"
+  # Kept by apps/api/tests/unit/architecture.test.ts: breaking one of these fails the tests
+  rules:
+    - "Each folder of apps/api/src/modules is a module with one entrance, index.ts. Other modules import from there only"
+    - "Modules never need each other in a circle"
+    - "lib and middleware are what every module stands on. They import no module"
+    - "Each table has one module that owns it. The list in the test says which others may still write to it; new code calls the owner"
+    - "Reading another module's table with Prisma is allowed, so that lists and reports stay one query"
   deployment: "Single server / VPS initially, containerized for scale"
 
 packages:
@@ -46,22 +53,66 @@ packages:
     description: "REST API server"
     port: 4000
     modules:
-      - name: auth
-        description: "Authentication and authorization"
-      - name: inventory
-        description: "Motorcycle inventory management"
-      - name: sales
-        description: "Sales transactions"
-      - name: customers
-        description: "Customer management"
-      - name: finance
-        description: "Installment and debt tracking"
-      - name: payments
-        description: "Payment collection and verification"
-      - name: notifications
-        description: "LINE / SMS / email reminders"
       - name: addons
-        description: "Add-on services"
+        description: "Parts, accessories and services the shop sells besides motorcycles, and their stock"
+      - name: audit
+        description: "Who did what and when: written for every request that changes something, read by the admin"
+      - name: auth
+        description: "Signing in and out, and what a username, an e-mail and a password must look like"
+      - name: balances
+        description: "What a deposit still holds and what a wholesale bill still owes, worked out from their payments"
+      - name: bike-cards
+        description: "Item cards: the brand and model behind each code of a motorcycle"
+      - name: bike-receiving
+        description: "Receiving motorcycles by scanning them against the delivery note"
+      - name: cash-drawer
+        description: "The cash drawer: what goes in and out, the count of the day and its approval"
+      - name: contract-import
+        description: "Old contracts of the shop, brought in from an Excel file"
+      - name: contracts
+        description: "Hire-purchase contracts and their schedules"
+      - name: customers
+        description: "Customers, their documents and their LINE account"
+      - name: dashboard
+        description: "The figures on the first page. Reads only"
+      - name: deposits
+        description: "Money customers leave with the shop: to book a motorcycle, or for the registration book"
+      - name: finance
+        description: "Overview of what is owed and what came in, and reminders sent in batches"
+      - name: financial-institutions
+        description: "Finance companies. Reads only"
+      - name: grn
+        description: "Goods received: delivery notes, and reading a supplier's document from a picture"
+      - name: installments
+        description: "Installments, and what 'owed' and 'overdue' mean on every screen. Reads only"
+      - name: inventory
+        description: "Motorcycles in stock, and whether one is free, booked or sold"
+      - name: late-fees
+        description: "Late fees: how a contract charges them, what is owed and what was waived"
+      - name: notifications
+        description: "Messages to customers on LINE"
+      - name: payments
+        description: "Money received: recording, approving and rejecting it, and the tax invoices that follow"
+      - name: permissions
+        description: "Rights of one user, from before there were roles"
+      - name: purchase-invoices
+        description: "Tax invoices of suppliers, and the cost they give each motorcycle"
+      - name: receipts
+        description: "Receipts, and which receipt covers a payment"
+      - name: reports
+        description: "Reports on screen, on paper and as a set"
+      - name: roles
+        description: "Roles and what each may do. Who may do what is decided in lib/permissions.ts"
+      - name: sales
+        description: "Sales: cash, through a finance company and on installments"
+      - name: settings
+        description: "Settings of the shop and the system"
+      - name: users
+        description: "Accounts of the staff"
+      - name: webhooks
+        description: "What LINE sends us"
+      - name: wholesale
+        description: "Bills to other shops: several motorcycles at once, on credit"
 
   packages/shared:
     type: library

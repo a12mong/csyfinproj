@@ -1,4 +1,5 @@
 import { Prisma, type ContractStatus, type SaleStatus } from "@prisma/client";
+import { BIKE_FIELDS } from "../../lib/bike.js";
 import { prisma } from "../../lib/prisma.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
@@ -15,20 +16,15 @@ import type {
   ListContractsQuery,
   PreviewScheduleInput,
 } from "./contracts.schemas.js";
-import {
-  buildSchedule,
-  DEFAULT_ROUNDING,
-  formatBaht,
-  type Schedule,
-} from "./installment-schedule.js";
+import { buildSchedule, DEFAULT_ROUNDING, formatBaht, type Schedule } from "./installment-schedule.js";
 import { scheduleLockReason, termsOf } from "./schedule-edit.service.js";
 import {
   assessContract,
   completeSalesOfContract,
   defaultLateFeeTerms,
   lateFeeColumns,
-} from "../late-fees/late-fees.service.js";
-import { toTerms } from "../late-fees/late-fees.schemas.js";
+  toTerms,
+} from "../late-fees/index.js";
 
 type Db = typeof prisma | Tx;
 
@@ -309,15 +305,7 @@ export async function listContracts(query: ListContractsQuery, { page, limit, sk
             sale: {
               select: {
                 id: true,
-                motorcycle: {
-                  select: {
-                    id: true,
-                    brand: true,
-                    model: true,
-                    color: true,
-                    chassisNumber: true,
-                  },
-                },
+                motorcycle: { select: { ...BIKE_FIELDS, id: true } },
               },
             },
           },
@@ -373,8 +361,8 @@ export async function getContractDetail(id: string) {
 }
 
 /** Payments recorded for the contract that nobody approved or rejected yet. */
-const waitingPayments = (contractId: string): Prisma.PaymentWhereInput => ({
-  ...ofContract(contractId),
+const waitingPayments = async (tx: Tx, contractId: string): Promise<Prisma.PaymentWhereInput> => ({
+  ...(await ofContract(tx, contractId)),
   verified: false,
   rejectedAt: null,
 });
@@ -384,7 +372,7 @@ async function assertSettled(tx: Tx, contractId: string) {
   const { contract, outstanding: lateFees } = await assessContract(tx, contractId, todayInBangkok());
   const open = contract.installments.filter((i) => OPEN_INSTALLMENT_STATUSES.includes(i.status));
   const owed = round2(open.reduce((sum, i) => sum + Number(i.amountDue) - Number(i.amountPaid), 0));
-  const waiting = await tx.payment.count({ where: waitingPayments(contractId) });
+  const waiting = await tx.payment.count({ where: await waitingPayments(tx, contractId) });
   if (open.length === 0 && lateFees <= 0 && waiting === 0) return;
   throw httpError(
     409,
@@ -439,7 +427,7 @@ export async function updateContract(id: string, input: UpdateContractInput, use
     // What is left to do by hand: waiting payments to reject, approved money to give back
     return {
       data: updated,
-      pending_payments: await tx.payment.count({ where: waitingPayments(id) }),
+      pending_payments: await tx.payment.count({ where: await waitingPayments(tx, id) }),
       approved_amount: await approvedOnContract(tx, id),
     };
   };

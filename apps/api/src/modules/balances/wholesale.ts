@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { prisma } from "../../lib/prisma.js";
 import type { Tx } from "../../lib/locks.js";
-import { satang } from "../finance/money.js";
+import { satang } from "../../lib/money.js";
 
 // What a wholesale bill is worth and how much of it is paid. Nothing of it is
 // stored: the total is the price of the motorcycles still on the bill.
@@ -25,7 +25,7 @@ export interface BillFigures {
 }
 
 /** Of a bill's live sales and its payments that were not rejected. */
-export function figuresOf({ sales, payments }: Ledger): BillFigures {
+export function billFiguresOf({ sales, payments }: Ledger): BillFigures {
   const total = sales.reduce((sum, s) => sum + satang(s.totalPrice) - satang(s.discountAmount), 0);
   const paid = (verified: boolean) =>
     payments.filter((p) => p.verified === verified).reduce((sum, p) => sum + satang(p.amount), 0);
@@ -39,7 +39,7 @@ export function figuresOf({ sales, payments }: Ledger): BillFigures {
 }
 
 export async function billFigures(db: typeof prisma | Tx, id: string): Promise<BillFigures> {
-  return figuresOf(await db.wholesaleBill.findUniqueOrThrow({ where: { id }, select: billLedger }));
+  return billFiguresOf(await db.wholesaleBill.findUniqueOrThrow({ where: { id }, select: billLedger }));
 }
 
 /**

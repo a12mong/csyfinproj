@@ -4,16 +4,22 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { httpError } from "../../lib/http-error.js";
 import { bangkokNow } from "../../lib/dates.js";
-import { discardFile, formatFile, saveReceivingFile, shrinkPicture } from "../../lib/receiving-files.js";
+import { discardFile, forgetLabelPhotos, formatFile, saveReceivingFile, shrinkPicture } from "../../lib/receiving-files.js";
 import {
   findExistingDocument,
   isUniqueViolation,
   nextNoteNumber,
+  readDocumentFile,
   TX_OPTIONS,
-} from "../grn/delivery-notes.service.js";
-import { readDocumentFile } from "../grn/document-reader.js";
-import { nearCard, UNKNOWN_COLOR, UNKNOWN_MODEL, type Card } from "../bike-cards/match.js";
-import { addCard, formatCard } from "../bike-cards/service.js";
+} from "../grn/index.js";
+import {
+  addCard,
+  type Card,
+  formatCard,
+  nearCard,
+  UNKNOWN_COLOR,
+  UNKNOWN_MODEL,
+} from "../bike-cards/index.js";
 import { brandOf, codeFits, engineParts, frameModel, modelOf, parseBikeCode, type BikeCode } from "./bike-code.js";
 import { matchMisread, nearlySame, readAgain } from "./misread.js";
 import type {
@@ -553,7 +559,7 @@ export async function updateBikes(id: string, updates: BikeUpdate[], mayApprove:
 export async function removeBike(id: string, bikeId: string) {
   const photos = await changeNote(id, ["receiving"], async (tx, note) => {
     if (!note.bikes.some((b) => b.id === bikeId)) throw httpError(404, "ไม่พบรถคันนี้ในใบรับ");
-    const gone = await dropPhotos(tx, bikeId);
+    const gone = await forgetLabelPhotos(tx, { deliveryNoteId: id, deliveryNoteBikeId: bikeId });
     await tx.deliveryNoteBike.delete({ where: { id: bikeId } });
     return gone;
   });
@@ -565,13 +571,6 @@ export async function removeBike(id: string, bikeId: string) {
 
 /** A label has two barcodes at most, and a picture may be taken again */
 const MAX_LABEL_PHOTOS = 4;
-
-/** Forget the pictures of a bike. The files are deleted once that is certain. */
-async function dropPhotos(tx: Tx, bikeId: string): Promise<string[]> {
-  const photos = await tx.receivingFile.findMany({ where: { deliveryNoteBikeId: bikeId }, select: { fileName: true } });
-  await tx.receivingFile.deleteMany({ where: { deliveryNoteBikeId: bikeId } });
-  return photos.map((p) => p.fileName);
-}
 
 /**
  * Keep a picture of the label with a received bike. It comes after the scan and
@@ -596,10 +595,9 @@ export async function addLabelPhoto(id: string, bikeId: string, file: Express.Mu
 /** Delete a picture that is unclear or of another bike. */
 export async function removeLabelPhoto(id: string, bikeId: string, fileId: string, mayApprove: boolean) {
   const fileName = await changeNote(id, mayApprove ? ["receiving", "submitted"] : ["receiving"], async (tx) => {
-    const photo = await tx.receivingFile.findFirst({ where: { id: fileId, deliveryNoteId: id, deliveryNoteBikeId: bikeId } });
-    if (!photo) throw httpError(404, "ไม่พบรูปนี้");
-    await tx.receivingFile.delete({ where: { id: fileId } });
-    return photo.fileName;
+    const [gone] = await forgetLabelPhotos(tx, { deliveryNoteId: id, deliveryNoteBikeId: bikeId, id: fileId });
+    if (!gone) throw httpError(404, "ไม่พบรูปนี้");
+    return gone;
   });
   await discardFile(fileName);
   return getBikeNote(id);
@@ -799,7 +797,7 @@ export async function setReceived(id: string, bikeId: string, received: boolean,
     if (!bike) throw httpError(404, "ไม่พบรถคันนี้ในใบรับ");
     if (!!bike.receivedAt === received) return [];
     // The label that was photographed is then not this bike's
-    const gone = received ? [] : await dropPhotos(tx, bikeId);
+    const gone = received ? [] : await forgetLabelPhotos(tx, { deliveryNoteId: id, deliveryNoteBikeId: bikeId });
     if (!received && !bike.onDocument) {
       await tx.deliveryNoteBike.delete({ where: { id: bikeId } });
       return gone;

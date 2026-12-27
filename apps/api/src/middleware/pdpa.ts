@@ -31,7 +31,7 @@ export function pdpaResponseMask(req: Request, res: Response, next: NextFunction
       return res;
     }
 
-    resolveUserPermissions(req.user.sub, req.user.role)
+    resolveUserPermissions(req.user)
       .then(
         (perms) => ({
           maskPii: !perms["customers.view_pii"],

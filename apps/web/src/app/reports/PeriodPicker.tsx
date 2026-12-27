@@ -5,9 +5,8 @@ import MonthInput from "@/components/MonthInput";
 import { formatDate, formatMonth, todayLocalISO } from "@/lib/format";
 import { monthPeriod } from "./period";
 import type { Period, ReportInfo, ReportSet } from "./types";
+import { filterClass } from "@/components/ui";
 
-export const FIELD =
-  "rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500";
 
 interface FieldProps {
   label: string;
@@ -26,12 +25,12 @@ function DateField({ label, value, onChange }: FieldProps) {
       required
       compact
       onChange={(day) => day && onChange(day)}
-      className={FIELD}
+      className={filterClass}
     />
   );
 }
 
-const MonthField = (props: FieldProps) => <MonthInput {...props} className={FIELD} />;
+const MonthField = (props: FieldProps) => <MonthInput {...props} />;
 
 /** The day or month a set is printed for. */
 export function SetPeriodField({ period, ...field }: Omit<FieldProps, "label"> & { period: ReportSet["period"] }) {

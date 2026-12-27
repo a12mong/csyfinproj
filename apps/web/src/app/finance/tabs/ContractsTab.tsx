@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { BikeText } from "@/components/Bike";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError } from "@/lib/swal";
 import { TH, formatPrice, formatDate, toNum } from "@/lib/format";
@@ -77,7 +78,7 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
             </tr>
           ) : (
             contracts.map((c) => {
-              const oldestUnpaid = c.installments.find((inst) => inst.status !== "paid");
+              const oldestUnpaidId = c.next_due_id;
               const totalAmount = toNum(c.total_amount);
               const pctPaid = totalAmount > 0 ? Math.round((toNum(c.total_paid) / totalAmount) * 100) : 0;
 
@@ -128,13 +129,7 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                     {c.motorcycles.length > 0 ? (
                       <div className="space-y-2">
                         {c.motorcycles.map((m) => (
-                          <div key={m.id}>
-                            <p className="font-semibold text-gray-800">
-                              {m.brand} {m.model}
-                            </p>
-                            <p className="font-mono text-gray-500 mt-0.5">{m.chassisNumber}</p>
-                            <p className="text-gray-400">{m.color}</p>
-                          </div>
+                          <BikeText key={m.id} bike={m} className="min-w-[10.5rem]" />
                         ))}
                       </div>
                     ) : (
@@ -206,10 +201,10 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                   {/* Reminders & Actions */}
                   {canSendReminder && (
                     <td className="px-5 py-4 text-center">
-                      {oldestUnpaid ? (
-                        <div className="inline-flex gap-1.5 mx-auto">
+                      {oldestUnpaidId ? (
+                        <div className="mx-auto inline-flex max-w-[12.5rem] flex-wrap justify-center gap-1.5 2xl:max-w-none">
                           <button
-                            onClick={() => triggerReminder(oldestUnpaid.id, "line")}
+                            onClick={() => triggerReminder(oldestUnpaidId, "line")}
                             disabled={!c.customer.isLineLinked || reminderLoadingId !== null}
                             title="ส่งแจ้งเตือนผ่าน LINE"
                             className={`px-2.5 py-1 text-xs font-semibold rounded-md border text-center transition-colors ${
@@ -218,23 +213,23 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                                 : "bg-gray-50 border-gray-150 text-gray-400 cursor-not-allowed"
                             }`}
                           >
-                            {reminderLoadingId === `${oldestUnpaid.id}-line` ? "…" : "LINE"}
+                            {reminderLoadingId === `${oldestUnpaidId}-line` ? "…" : "LINE"}
                           </button>
                           <button
-                            onClick={() => triggerReminder(oldestUnpaid.id, "sms")}
+                            onClick={() => triggerReminder(oldestUnpaidId, "sms")}
                             disabled={reminderLoadingId !== null}
                             title="ยังไม่ได้เชื่อมต่อผู้ให้บริการ SMS"
                             className="px-2.5 py-1 text-xs font-semibold rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 text-center transition-colors"
                           >
-                            {reminderLoadingId === `${oldestUnpaid.id}-sms` ? "…" : "SMS (ยังไม่เปิดใช้)"}
+                            {reminderLoadingId === `${oldestUnpaidId}-sms` ? "…" : "SMS (ยังไม่เปิดใช้)"}
                           </button>
                           <button
-                            onClick={() => triggerReminder(oldestUnpaid.id, "email")}
+                            onClick={() => triggerReminder(oldestUnpaidId, "email")}
                             disabled={reminderLoadingId !== null}
                             title="ยังไม่ได้เชื่อมต่อผู้ให้บริการอีเมล"
                             className="px-2.5 py-1 text-xs font-semibold rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-center transition-colors"
                           >
-                            {reminderLoadingId === `${oldestUnpaid.id}-email` ? "…" : "อีเมล (ยังไม่เปิดใช้)"}
+                            {reminderLoadingId === `${oldestUnpaidId}-email` ? "…" : "อีเมล (ยังไม่เปิดใช้)"}
                           </button>
                         </div>
                       ) : (

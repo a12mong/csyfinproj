@@ -14,6 +14,7 @@ import type {
   NotificationBatch,
   UpcomingDue,
 } from "./types";
+import { Button, Notice } from "@/components/ui";
 
 function TabSkeleton() {
   return (
@@ -162,18 +163,11 @@ export default function FinanceDashboard() {
               ภาพรวมสัญญาเช่าซื้อ การรับชำระ และรายการเกินกำหนด
             </p>
           </div>
-          <button
-            onClick={handleRefresh}
-            className="px-3.5 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            รีเฟรชข้อมูล
-          </button>
+          <Button onClick={handleRefresh} size="sm">รีเฟรชข้อมูล</Button>
         </div>
 
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 shrink-0">
-            {error}
-          </div>
+          <Notice tone="error" className="shrink-0">{error}</Notice>
         )}
 
         {/* KPI strip — one compact row */}

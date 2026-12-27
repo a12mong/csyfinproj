@@ -5,13 +5,17 @@ import MonthInput from "@/components/MonthInput";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice } from "@/lib/format";
 import { useLatest } from "../payments/helpers";
-import { Notice } from "../payments/ui";
-import { Badge, Card, Difference, errorText } from "./parts";
+import { StatusBadge, Difference, errorText } from "./parts";
 import type { MonthHistory, StatementLine } from "./types";
+import { Button, Card, Notice } from "@/components/ui";
 
 function Totals({ title, lines, total }: { title: string; lines: StatementLine[]; total: number }) {
   return (
-    <Card title={title} action={<span className="text-sm font-semibold tabular-nums text-gray-900">{formatPrice(total)}</span>}>
+    <Card
+      className="self-start"
+      title={title}
+      action={<span className="text-sm font-semibold tabular-nums text-gray-900">{formatPrice(total)}</span>}
+    >
       <ul className="px-5 py-3">
         {lines.map((l) => (
           <li key={l.key} className="flex justify-between gap-4 py-1 text-sm">
@@ -54,12 +58,7 @@ export function HistoryTab({ today, version, onOpen }: { today: string; version:
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm text-gray-600">เดือน</span>
-        <MonthInput
-          label="เดือน"
-          value={month}
-          onChange={setMonth}
-          className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm"
-        />
+        <MonthInput label="เดือน" value={month} onChange={setMonth} />
         {history && (
           <span className="text-sm text-gray-600">
             เงินขาดเกินรวมทั้งเดือน <Difference value={history.difference} className="font-semibold" />
@@ -68,7 +67,7 @@ export function HistoryTab({ today, version, onOpen }: { today: string; version:
       </div>
       {error && <Notice tone="error">{error}</Notice>}
 
-      <Card title="การนับเงินรายวัน">
+      <Card className="self-start" title="การนับเงินรายวัน">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -87,9 +86,7 @@ export function HistoryTab({ today, version, onOpen }: { today: string; version:
               {history?.counts.map((c) => (
                 <tr key={c.id} className={c.status === "returned" ? "text-gray-400" : ""}>
                   <td className="px-4 py-2.5">
-                    <button type="button" onClick={() => onOpen(c.id)} className="font-medium text-primary-600 hover:underline">
-                      {formatDate(c.date)}
-                    </button>
+                    <Button onClick={() => onOpen(c.id)} variant="link">{formatDate(c.date)}</Button>
                     <span className="block text-xs text-gray-500">{c.is_start ? "ยอดเริ่มต้น" : `นับโดย ${c.counted_by.name}`}</span>
                   </td>
                   {[c.opening, c.total_in, c.total_out, c.expected].map((n, i) => (
@@ -100,7 +97,7 @@ export function HistoryTab({ today, version, onOpen }: { today: string; version:
                   <td className="px-4 py-2.5 text-right font-medium tabular-nums">{formatPrice(c.counted)}</td>
                   <td className="px-4 py-2.5">{c.is_start ? "—" : <Difference value={c.difference} />}</td>
                   <td className="px-4 py-2.5">
-                    <Badge status={c.status} />
+                    <StatusBadge status={c.status} />
                   </td>
                 </tr>
               ))}
