@@ -1177,8 +1177,10 @@ function ContractsPageContent() {
                       key={contract.id}
                       className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
                     >
-                      <td className="px-5 py-3 font-mono text-xs text-gray-700">
-                        {contract.contractNumber}
+                      <td className="px-5 py-3 font-mono text-xs">
+                        <Link href={`/contracts/${contract.id}`} className="text-primary-600 hover:underline">
+                          {contract.contractNumber}
+                        </Link>
                       </td>
                       <td className="px-5 py-3">
                         <p className="font-medium text-gray-900">{contract.customer.name}</p>

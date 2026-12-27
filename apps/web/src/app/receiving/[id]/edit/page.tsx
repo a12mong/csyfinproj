@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import DeliveryNoteForm from "@/components/receiving/DeliveryNoteForm";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
 import type { DeliveryNoteDetailApi } from "@/lib/receiving";
-import { Notice } from "@/components/ui";
+import { Notice, PageHeader } from "@/components/ui";
 
 export default function EditReceivingPage() {
   const params = useParams<{ id: string }>();
@@ -31,24 +30,19 @@ export default function EditReceivingPage() {
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 py-6 max-w-7xl">
-        <div className="flex items-center gap-2 text-sm text-gray-500 mb-4">
-          <Link href="/receiving" className="hover:text-gray-700 transition-colors">
-            รับสินค้าเข้า
-          </Link>
-          <span>/</span>
-          <Link href={`/receiving/${params.id}`} className="hover:text-gray-700 transition-colors">
-            {note?.note_number ?? "ใบรับ"}
-          </Link>
-          <span>/</span>
-          <span className="text-gray-900 font-medium">แก้ไข</span>
-        </div>
+        <PageHeader
+          title={note ? `แก้ไขใบรับ ${note.note_number}` : "แก้ไขใบรับ"}
+          trail={[
+            { href: "/receiving", label: "รับสินค้าเข้า" },
+            { href: `/receiving/${params.id}`, label: note?.note_number ?? "ใบรับ" },
+          ]}
+          here="แก้ไข"
+          className="mb-5"
+        />
         {error || !canEdit ? (
           <Notice tone="error">{error ?? "ไม่มีสิทธิ์แก้ไขใบรับสินค้า"}</Notice>
         ) : note ? (
-          <>
-            <h1 className="text-2xl font-bold text-gray-900 mb-5">แก้ไขใบรับ {note.note_number}</h1>
-            <DeliveryNoteForm note={note} />
-          </>
+          <DeliveryNoteForm note={note} />
         ) : (
           <div className="h-64 bg-gray-100 rounded-xl animate-pulse" />
         )}

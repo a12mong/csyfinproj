@@ -48,7 +48,7 @@ export default function CancelSale({ sale, onCancelled }: { sale: SaleDetail; on
   }
 
   return (
-    <div className="text-right">
+    <div className="sm:text-right">
       <Button onClick={() => setOpen(true)} disabled={blocked !== null} variant="dangerPlain">ยกเลิกการขาย</Button>
       {blocked && <p className="text-xs text-gray-500 mt-1 max-w-[16rem]">{blocked}</p>}
 

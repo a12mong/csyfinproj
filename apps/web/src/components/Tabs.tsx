@@ -28,23 +28,25 @@ export function NavTabs<T extends string>({ tabs, value, onChange, className = "
   );
 }
 
-/** Pills for a choice within a tab, as on the stock and sales pages. */
+/** Pills for a choice within a tab, as on the stock and sales pages. On a narrow phone they scroll sideways. */
 export function Pills<T extends string>({ tabs, value, onChange }: Omit<TabsProps<T>, "className">) {
   return (
-    <div className="flex w-fit bg-gray-100 p-1 rounded-lg">
-      {tabs.map((tab) => (
-        <button
-          key={tab.value}
-          type="button"
-          aria-pressed={tab.value === value}
-          onClick={() => onChange(tab.value)}
-          className={`px-4 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
-            tab.value === value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
-          }`}
-        >
-          {tab.label}
-        </button>
-      ))}
+    <div className="w-fit max-w-full overflow-x-auto rounded-lg">
+      <div className="flex w-fit bg-gray-100 p-1 rounded-lg">
+        {tabs.map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            aria-pressed={tab.value === value}
+            onClick={() => onChange(tab.value)}
+            className={`px-4 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
+              tab.value === value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

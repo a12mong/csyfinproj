@@ -81,22 +81,20 @@ export function SalesTable({ method, version, initialStatus = "" }: { method: st
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="max-w-full overflow-x-auto">
-          <Pills
-            tabs={[
-              { value: "", label: "ทั้งหมด" },
-              ...(method === "finance_company"
-                ? [
-                    { value: WAITING, label: "รอเงินไฟแนนซ์" },
-                    { value: COMMISSIONS, label: `รอค่าคอม ${commissions.waiting?.total ?? ""}`.trim() },
-                  ]
-                : []),
-              ...statuses.map((value) => ({ value, label: TH.saleStatus[value]! })),
-            ]}
-            value={status}
-            onChange={setStatus}
-          />
-        </div>
+        <Pills
+          tabs={[
+            { value: "", label: "ทั้งหมด" },
+            ...(method === "finance_company"
+              ? [
+                  { value: WAITING, label: "รอเงินไฟแนนซ์" },
+                  { value: COMMISSIONS, label: `รอค่าคอม ${commissions.waiting?.total ?? ""}`.trim() },
+                ]
+              : []),
+            ...statuses.map((value) => ({ value, label: TH.saleStatus[value]! })),
+          ]}
+          value={status}
+          onChange={setStatus}
+        />
         {!showsCommissions && (
           <SearchInput label="ค้นหารายการขาย" placeholder="ค้นหาชื่อลูกค้า เบอร์โทร เลขตัวถัง เลขเครื่อง…" value={typed} onChange={setTyped} />
         )}

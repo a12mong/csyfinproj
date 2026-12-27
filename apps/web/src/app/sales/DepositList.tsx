@@ -55,13 +55,11 @@ export function DepositList({ version, onSell, onChanged }: { version: number; o
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="max-w-full overflow-x-auto">
-          <Pills
-            tabs={Object.entries(VIEWS).map(([value, { label }]) => ({ value, label: `${label} ${counts[value] ?? ""}`.trim() }))}
-            value={view}
-            onChange={setView}
-          />
-        </div>
+        <Pills
+          tabs={Object.entries(VIEWS).map(([value, { label }]) => ({ value, label: `${label} ${counts[value] ?? ""}`.trim() }))}
+          value={view}
+          onChange={setView}
+        />
         <SearchInput label="ค้นหามัดจำและเงินฝาก" placeholder="ค้นหาเลขที่ ชื่อลูกค้า เลขตัวถัง เลขเครื่อง…" value={typed} onChange={setTyped} />
         {summary && (
           <p className="text-sm text-gray-500">

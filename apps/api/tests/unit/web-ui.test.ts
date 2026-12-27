@@ -6,6 +6,8 @@ const WEB = join(__dirname, "../../../web/src");
 
 /** What `components/ui` already has, and how to spot one written by hand */
 const HANDMADE = {
+  // The page's title, with the pages above it: PageHeader
+  title: /<h1\b/g,
   button: /<button\b/g,
   // A box to type in. Checkboxes, radio buttons and file pickers are not in the kit
   input: /<(?:input|textarea)\b(?![^>]*type="(?:checkbox|radio|file|hidden)")/g,
@@ -22,12 +24,15 @@ const KEPT: Record<string, Partial<Record<Part, number>>> = {
   "app/contracts/[id]/LateFeeCard.tsx": { notice: 1 },
   "app/contracts/page.tsx": { button: 2, badge: 1 },
   "app/customers/[id]/page.tsx": { button: 2, badge: 1, notice: 2 },
-  "app/customers/link-line/[id]/page.tsx": { button: 1, input: 1, badge: 3, notice: 2 },
+  // Opened by customers, outside the menu
+  "app/customers/link-line/[id]/page.tsx": { title: 1, button: 1, input: 1, badge: 3, notice: 2 },
   "app/inventory/page.tsx": { button: 1, input: 1 },
+  "app/login/page.tsx": { title: 1 },
   "app/payments/BillCard.tsx": { button: 2 },
   "app/payments/BillList.tsx": { button: 1 },
   "app/payments/ReceiveForm.tsx": { notice: 1 },
   "app/payments/ui.tsx": { button: 1 },
+  "app/privacy-policy/page.tsx": { title: 1 },
   "app/purchase-invoices/page.tsx": { button: 2, notice: 1 },
   "app/receiving/page.tsx": { button: 1 },
   "app/reports/page.tsx": { notice: 1 },
@@ -36,6 +41,7 @@ const KEPT: Record<string, Partial<Record<Part, number>>> = {
   "app/sales/form/Wholesale.tsx": { button: 2 },
   "app/sales/form/pickers.tsx": { button: 1 },
   "app/settings/page.tsx": { card: 1 },
+  "app/terms-of-use/page.tsx": { title: 1 },
   "components/bike-cards/CardList.tsx": { button: 1, notice: 1 },
   "components/DashboardLayout.tsx": { button: 2 },
   "components/EditScheduleForm.tsx": { notice: 1 },
@@ -57,7 +63,7 @@ const files = readdirSync(WEB, { recursive: true, encoding: "utf8" })
   .map((name) => name.replaceAll("\\", "/"))
   .filter((name) => name.endsWith(".tsx") && !name.startsWith("components/ui/"));
 
-describe("Buttons, fields, badges and coloured boxes in the web app", () => {
+describe("Titles, buttons, fields, badges and boxes in the web app", () => {
   it("come from components/ui; what is still written by hand may only become less", () => {
     const more: string[] = [];
     for (const name of files) {
