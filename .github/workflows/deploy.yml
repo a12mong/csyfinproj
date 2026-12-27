@@ -117,6 +117,15 @@ jobs:
             set -euo pipefail
             cd "${{ env.DEPLOY_DIR }}"
 
+            # Every build has a tag of its own, so `docker image prune -f` never
+            # finds an old one and they fill the disk that the databases are on.
+            # Remove this project's images that no container uses, of any instance.
+            # They stay in GHCR: a rollback pulls the one it needs.
+            df -h / | tail -1
+            docker image prune -af --filter \
+              "label=org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" | tail -1
+            df -h / | tail -1
+
             echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io \
               -u "${{ github.repository_owner }}" --password-stdin
 
