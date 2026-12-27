@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { formatPrice } from "@/lib/format";
 import { alertError, toastSuccess } from "@/lib/swal";
 import type { SaleDetail } from "./types";
+import { Button, Label, Notice, Textarea } from "@/components/ui";
 
 const MIN_REASON = 3;
 const MAX_REASON = 500;
@@ -48,14 +49,7 @@ export default function CancelSale({ sale, onCancelled }: { sale: SaleDetail; on
 
   return (
     <div className="text-right">
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        disabled={blocked !== null}
-        className="px-4 py-2 text-sm font-medium text-red-700 bg-white border border-red-300 rounded-lg hover:bg-red-50 disabled:opacity-50 disabled:hover:bg-white transition-colors"
-      >
-        ยกเลิกการขาย
-      </button>
+      <Button onClick={() => setOpen(true)} disabled={blocked !== null} variant="dangerPlain">ยกเลิกการขาย</Button>
       {blocked && <p className="text-xs text-gray-500 mt-1 max-w-[16rem]">{blocked}</p>}
 
       <FormModal open={open} onClose={() => setOpen(false)} title="ยกเลิกรายการขาย">
@@ -67,40 +61,31 @@ export default function CancelSale({ sale, onCancelled }: { sale: SaleDetail; on
             <li>รายการขายที่ยกเลิกแล้วเปิดใหม่ไม่ได้</li>
           </ul>
           {received && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-              มีเงินรับแล้ว {formatPrice(sale.approvedAmount)} ต้องคืนเงิน/ออกใบลดหนี้นอกระบบ
-            </div>
+            <Notice tone="error">มีเงินรับแล้ว {formatPrice(sale.approvedAmount)} ต้องคืนเงิน/ออกใบลดหนี้นอกระบบ</Notice>
           )}
           <div>
-            <label htmlFor="cancel-reason" className="block text-sm font-medium text-gray-700 mb-1">
-              เหตุผลที่ยกเลิก <span className="text-red-500">*</span>
-            </label>
-            <textarea
+            <Label htmlFor="cancel-reason" required>เหตุผลที่ยกเลิก</Label>
+            <Textarea
               id="cancel-reason"
               rows={3}
               maxLength={MAX_REASON}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="เช่น ลูกค้าเปลี่ยนใจ, เลือกรถผิดคัน"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 resize-none"
+              className="resize-none"
             />
           </div>
           <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              ไม่ยกเลิก
-            </button>
-            <button
-              type="button"
+            <Button onClick={() => setOpen(false)} size="lg">ไม่ยกเลิก</Button>
+            <Button
               onClick={submit}
               disabled={submitting || reason.trim().length < MIN_REASON}
-              className="flex-1 px-5 py-2.5 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors"
+              variant="danger"
+              size="lg"
+              className="flex-1"
             >
               {submitting ? "กำลังยกเลิก…" : "ยืนยันยกเลิกการขาย"}
-            </button>
+            </Button>
           </div>
         </div>
       </FormModal>

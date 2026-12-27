@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BikeText } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
+import { NavTabs } from "@/components/Tabs";
+import { ContractBadge } from "@/components/StatusBadge";
 import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import LateFeeFields, {
@@ -32,35 +34,25 @@ import type {
   Schedule,
 } from "@csyfinproj/shared";
 import { loadError } from "../payments/helpers";
+import { Badge, Button, buttonClass, EmptyRow, HeadRow, Input, Label, LoadingRows, Notice, PageHeader, Pager, Textarea, Th, type Tone } from "@/components/ui";
 
 // ─── Customer type badge ──────────────────────────────────────────────────────
 
-const CUSTOMER_TYPE_BADGE: Record<string, { label: string; className: string }> = {
-  personal: { label: TH.customerType.personal, className: "bg-blue-50 text-blue-700" },
-  individual: { label: TH.customerType.individual, className: "bg-green-50 text-green-700" },
-  finance: { label: TH.customerType.finance, className: "bg-amber-50 text-amber-700" },
+const CUSTOMER_TYPES: Record<string, { label: string; tone: Tone }> = {
+  personal: { label: TH.customerType.personal, tone: "blue" },
+  individual: { label: TH.customerType.individual, tone: "green" },
+  finance: { label: TH.customerType.finance, tone: "amber" },
 };
 
 function CustomerTypeBadge({ type }: { type: string }) {
-  const style = CUSTOMER_TYPE_BADGE[type] ?? { label: type, className: "bg-gray-100 text-gray-600" };
-  return (
-    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${style.className}`}>
-      {style.label}
-    </span>
-  );
+  const { label, tone } = CUSTOMER_TYPES[type] ?? { label: type, tone: "gray" };
+  return <Badge tone={tone}>{label}</Badge>;
 }
 
 // ─── Status config ────────────────────────────────────────────────────────────
 
-const CONTRACT_STATUS_STYLES: Record<string, string> = {
-  active: "bg-blue-50 text-blue-700",
-  completed: "bg-green-50 text-green-700",
-  defaulted: "bg-red-50 text-red-700",
-  cancelled: "bg-gray-100 text-gray-500",
-};
-
 const STATUS_OPTIONS = [
-  { value: "", label: "ทุกสถานะ" },
+  { value: "", label: "ทั้งหมด" },
   { value: "active", label: TH.contractStatus.active },
   { value: "completed", label: TH.contractStatus.completed },
   { value: "defaulted", label: TH.contractStatus.defaulted },
@@ -222,12 +214,11 @@ function StepCustomer({
   return (
     <div>
       <h3 className="text-sm font-semibold text-gray-900 mb-3">เลือกลูกค้า</h3>
-      <input
-        type="text"
+      <Input
         placeholder="ค้นหาด้วยชื่อ เบอร์โทร หรือเลขบัตรประชาชน…"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 mb-3 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+        className="mb-3"
       />
       <div className="space-y-1.5 max-h-64 overflow-y-auto">
         {loading ? (
@@ -434,19 +425,20 @@ function StepTerms({
       <h3 className="text-sm font-semibold text-gray-900">เงื่อนไขสัญญา</h3>
 
       {suggestedPrincipal > 0 && (
-        <div className="flex items-center justify-between rounded-lg bg-blue-50 border border-blue-200 px-3 py-2.5">
-          <p className="text-sm text-blue-700">
+        <Notice tone="info" className="flex items-center justify-between">
+          <p>
             เงินต้นแนะนำจากรายการขายที่เลือก:{" "}
             <strong>{formatPrice(suggestedPrincipal)}</strong>
           </p>
-          <button
-            type="button"
+          <Button
             onClick={() => set("total_principal", String(suggestedPrincipal))}
-            className="text-xs text-blue-600 font-medium hover:text-blue-800 ml-3 shrink-0"
+            variant="link"
+            size="sm"
+            className="ml-3 shrink-0"
           >
             ใช้ค่านี้
-          </button>
-        </div>
+          </Button>
+        </Notice>
       )}
 
       <fieldset>
@@ -488,33 +480,27 @@ function StepTerms({
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            ยอดจัด หลังหักเงินดาวน์ (บาท) <span className="text-red-500">*</span>
-          </label>
-          <input
+          <Label required>ยอดจัด หลังหักเงินดาวน์ (บาท)</Label>
+          <Input
             type="number"
             min={1}
             value={form.total_principal}
             onChange={(e) => set("total_principal", e.target.value)}
             placeholder={suggestedPrincipal > 0 ? String(suggestedPrincipal) : "เช่น 50000"}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
           />
           {errors.total_principal && (
             <p className="mt-1 text-xs text-red-600">{errors.total_principal}</p>
           )}
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            อัตราดอกเบี้ย ({method.rateUnit}) <span className="text-red-500">*</span>
-          </label>
-          <input
+          <Label required>อัตราดอกเบี้ย ({method.rateUnit})</Label>
+          <Input
             type="number"
             min={0}
             step={0.01}
             value={form.interest_rate}
             onChange={(e) => set("interest_rate", e.target.value)}
             placeholder={method.ratePlaceholder}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
           />
           {errors.interest_rate && (
             <p className="mt-1 text-xs text-red-600">{errors.interest_rate}</p>
@@ -524,10 +510,8 @@ function StepTerms({
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            จำนวนงวด <span className="text-red-500">*</span>
-          </label>
-          <input
+          <Label required>จำนวนงวด</Label>
+          <Input
             type="number"
             min={1}
             max={120}
@@ -535,23 +519,14 @@ function StepTerms({
             value={form.num_installments}
             onChange={(e) => set("num_installments", e.target.value)}
             placeholder="12"
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
           />
           {errors.num_installments && (
             <p className="mt-1 text-xs text-red-600">{errors.num_installments}</p>
           )}
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            วันที่เริ่มสัญญา <span className="text-red-500">*</span>
-          </label>
-          <DateInput
-            required
-            aria-label="วันที่เริ่มสัญญา"
-            value={form.start_date}
-            onChange={(day) => set("start_date", day)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-          />
+          <Label required>วันที่เริ่มสัญญา</Label>
+          <DateInput required aria-label="วันที่เริ่มสัญญา" value={form.start_date} onChange={(day) => set("start_date", day)} />
           {errors.start_date ? (
             <p className="mt-1 text-xs text-red-600">{errors.start_date}</p>
           ) : (
@@ -561,14 +536,11 @@ function StepTerms({
       </div>
 
       <div>
-        <label htmlFor="installment-rounding" className="block text-sm font-medium text-gray-700 mb-1">
-          การปัดค่างวด
-        </label>
+        <Label htmlFor="installment-rounding">การปัดค่างวด</Label>
         <Select
           id="installment-rounding"
           value={form.installment_rounding}
           onChange={(e) => set("installment_rounding", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
         >
           {ROUNDING_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
@@ -616,12 +588,12 @@ function StepTerms({
       )}
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">หมายเหตุ</label>
-        <textarea
+        <Label>หมายเหตุ</Label>
+        <Textarea
           rows={2}
           value={form.notes}
           onChange={(e) => set("notes", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 resize-none"
+          className="resize-none"
           placeholder="หมายเหตุเพิ่มเติม (ไม่บังคับ)…"
         />
       </div>
@@ -731,10 +703,10 @@ function StepPreview({
       </div>
 
       {saleCount > 0 && Math.abs(principal - salesPrincipal) > 1 && (
-        <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 mb-3">
+        <Notice role="alert" tone="warning" className="mb-3">
           ยอดจัดไม่ตรงกับยอดจัดของรายการขาย (สัญญา {formatPrice(principal)} รายการขาย {formatPrice(salesPrincipal)})
           ตรวจให้แน่ใจก่อนยืนยัน
-        </p>
+        </Notice>
       )}
       {previewError && <p className="text-sm text-red-600 mb-3">{previewError}</p>}
       {!previewError && (loading || !schedule) && (
@@ -749,7 +721,7 @@ function StepPreview({
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
-                  <tr className="bg-gray-50 border-b border-gray-100">
+                  <HeadRow>
                     <th className="px-3 py-2 text-left font-medium text-gray-500">#</th>
                     <th className="px-3 py-2 text-left font-medium text-gray-500">กำหนดชำระ</th>
                     <th className="px-3 py-2 text-right font-medium text-gray-500">เงินต้น</th>
@@ -758,7 +730,7 @@ function StepPreview({
                     <th className="px-3 py-2 text-right font-medium text-gray-500">
                       {isFlat ? "คงเหลือ" : "เงินต้นคงเหลือ"}
                     </th>
-                  </tr>
+                  </HeadRow>
                 </thead>
                 <tbody>
                   {previewRows.map((row) => (
@@ -1040,50 +1012,24 @@ function NewContractForm({
       )}
 
       {submitError && (
-        <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {submitError}
-        </div>
+        <Notice tone="error" className="mt-4">{submitError}</Notice>
       )}
 
       <div className="flex gap-3 mt-5 pt-4 border-t border-gray-100">
         {step > 1 ? (
-          <button
-            type="button"
-            onClick={() => setStep((s) => s - 1)}
-            className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            ย้อนกลับ
-          </button>
+          <Button onClick={() => setStep((s) => s - 1)} size="lg">ย้อนกลับ</Button>
         ) : (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            ยกเลิก
-          </button>
+          <Button onClick={onCancel} size="lg">ยกเลิก</Button>
         )}
 
         {step < 4 ? (
-          <button
-            key="continue"
-            type="button"
-            onClick={handleNext}
-            disabled={!canAdvance}
-            className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-          >
+          <Button key="continue" onClick={handleNext} disabled={!canAdvance} variant="primary" size="lg" className="flex-1">
             ถัดไป
-          </button>
+          </Button>
         ) : (
-          <button
-            key="confirm"
-            type="button"
-            onClick={handleSubmit}
-            disabled={!canConfirm}
-            className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-          >
+          <Button key="confirm" onClick={handleSubmit} disabled={!canConfirm} variant="primary" size="lg" className="flex-1">
             {submitting ? "กำลังสร้าง…" : "ยืนยันสร้างสัญญา"}
-          </button>
+          </Button>
         )}
       </div>
     </form>
@@ -1164,71 +1110,42 @@ function ContractsPageContent() {
     router.push(`/contracts/${contractId}`);
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
   return (
     <DashboardLayout>
       <div className="px-8 py-6">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">สัญญาเช่าซื้อ</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              ทั้งหมด {total} สัญญา
-            </p>
-          </div>
+        <PageHeader title="สัญญาเช่าซื้อ" note={`ทั้งหมด ${total} สัญญา`}>
           <div className="flex items-center gap-2">
             {(canEdit || hasAction("contracts", "import")) && (
               <Link
                 href="/contracts/import"
-                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                className={buttonClass()}
               >
                 {hasAction("contracts", "import") ? "นำเข้าสัญญาเดิม" : "เติมข้อมูลสัญญาเดิม"}
               </Link>
             )}
             {canEdit && (
-              <button
-                onClick={() => setShowNewModal(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-              >
+              <Button onClick={() => setShowNewModal(true)} variant="primary">
                 <span>+</span> สร้างสัญญา
-              </button>
+              </Button>
             )}
           </div>
-        </div>
+        </PageHeader>
 
-        {/* Navigation Tabs (สไตล์เดียวกับหน้า /inventory) */}
-        <div className="flex border-b border-gray-200 mb-6">
-          {STATUS_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              onClick={() => handleStatusFilter(opt.value)}
-              className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
-                statusFilter === opt.value
-                  ? "border-primary-600 text-primary-600"
-                  : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-              }`}
-            >
-              {opt.value === "" ? "ทั้งหมด" : opt.label}
-            </button>
-          ))}
-        </div>
+        <NavTabs tabs={STATUS_OPTIONS} value={statusFilter} onChange={handleStatusFilter} className="mb-6" />
 
         {/* Search */}
         <div className="mb-6">
-          <input
-            type="text"
+          <Input
             placeholder="ค้นหาเลขที่สัญญา ชื่อ หรือเบอร์โทร…"
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
-            className="rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 w-72"
+            className="!w-72"
           />
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
+          <Notice tone="error" className="mb-4">{error}</Notice>
         )}
 
         {/* Table */}
@@ -1236,41 +1153,24 @@ function ContractsPageContent() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-gray-100 bg-gray-50">
-                  <th className="text-left px-5 py-3 font-medium text-gray-500">เลขที่สัญญา</th>
-                  <th className="text-left px-5 py-3 font-medium text-gray-500">ลูกค้า</th>
-                  <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดรวม</th>
-                  <th className="text-left px-5 py-3 font-medium text-gray-500">สถานะ</th>
-                  <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่เริ่ม</th>
-                  <th className="text-center px-5 py-3 font-medium text-gray-500">จำนวนงวด</th>
-                  <th className="px-5 py-3" />
-                </tr>
+                <HeadRow>
+                  <Th>เลขที่สัญญา</Th>
+                  <Th>ลูกค้า</Th>
+                  <Th align="right">ยอดรวม</Th>
+                  <Th>สถานะ</Th>
+                  <Th>วันที่เริ่ม</Th>
+                  <Th align="center">จำนวนงวด</Th>
+                  <Th />
+                </HeadRow>
               </thead>
               <tbody>
                 {loading ? (
-                  Array.from({ length: 8 }).map((_, i) => (
-                    <tr key={i} className="border-b border-gray-50">
-                      {Array.from({ length: 7 }).map((__, j) => (
-                        <td key={j} className="px-5 py-3">
-                          <div className="h-4 bg-gray-100 rounded animate-pulse" />
-                        </td>
-                      ))}
-                    </tr>
-                  ))
+                  <LoadingRows columns={7} rows={8} />
                 ) : contracts.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-5 py-12 text-center text-sm text-gray-400">
-                      ไม่พบสัญญา{" "}
+                  <EmptyRow columns={7}>ไม่พบสัญญา{" "}
                       {canEdit && (
-                        <button
-                          onClick={() => setShowNewModal(true)}
-                          className="text-primary-600 hover:underline"
-                        >
-                          สร้างสัญญาใหม่?
-                        </button>
-                      )}
-                    </td>
-                  </tr>
+                        <Button onClick={() => setShowNewModal(true)} variant="link">สร้างสัญญาใหม่?</Button>
+                      )}</EmptyRow>
                 ) : (
                   contracts.map((contract) => (
                     <tr
@@ -1288,13 +1188,7 @@ function ContractsPageContent() {
                         {formatPrice(contract.totalAmount)}
                       </td>
                       <td className="px-5 py-3">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                            CONTRACT_STATUS_STYLES[contract.status] ?? "bg-gray-100 text-gray-500"
-                          }`}
-                        >
-                          {TH.contractStatus[contract.status] ?? contract.status}
-                        </span>
+                        <ContractBadge status={contract.status} />
                       </td>
                       <td className="px-5 py-3 text-gray-600">
                         {formatDate(contract.startDate)}
@@ -1318,29 +1212,7 @@ function ContractsPageContent() {
           </div>
 
           {/* Pagination */}
-          {!loading && totalPages > 1 && (
-            <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 bg-gray-50">
-              <span className="text-xs text-gray-500">
-                หน้า {page} จาก {totalPages}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                  className="px-3 py-1.5 text-xs rounded-md border border-gray-300 bg-white text-gray-600 disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                >
-                  ก่อนหน้า
-                </button>
-                <button
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="px-3 py-1.5 text-xs rounded-md border border-gray-300 bg-white text-gray-600 disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                >
-                  ถัดไป
-                </button>
-              </div>
-            </div>
-          )}
+          <Pager inCard page={page} pageSize={PAGE_SIZE} total={total} disabled={loading} onChange={setPage} />
         </div>
       </div>
 

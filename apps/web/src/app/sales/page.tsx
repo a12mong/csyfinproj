@@ -13,6 +13,7 @@ import { WholesaleBillModal } from "./WholesaleBillModal";
 import { WholesaleList } from "./WholesaleList";
 import type { SaleKind } from "./form/figures";
 import SaleModal, { type SalePreset } from "./form/SaleModal";
+import { Button, PageHeader } from "@/components/ui";
 
 type Tab = "all" | SaleKind | "deposits" | "receipts";
 
@@ -59,27 +60,20 @@ function SalesPageInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opensNew, customerId, depositId]);
 
-  const button =
-    "inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium shadow-sm transition-colors";
-
   return (
     <DashboardLayout>
       <div className="px-4 py-6 sm:px-8">
         <div className="mb-4 flex items-start justify-between gap-4">
-          <h1 className="text-2xl font-bold text-gray-900">การขาย</h1>
+          <PageHeader title="การขาย" className="mb-0" />
           {tab === "deposits" && (canSell || hasAction("payments", "edit")) ? (
-            <button type="button" onClick={() => setTakingDeposit(true)} className={`${button} bg-primary-600 text-white hover:bg-primary-700`}>
+            <Button variant="primary" onClick={() => setTakingDeposit(true)} className="whitespace-nowrap">
               <span>+</span> รับเงินฝาก
-            </button>
+            </Button>
           ) : (
             canSell && (
-              <button
-                type="button"
-                onClick={() => setSelling({ kind: kindOf(tab) })}
-                className={`${button} bg-primary-600 text-white hover:bg-primary-700`}
-              >
+              <Button variant="primary" onClick={() => setSelling({ kind: kindOf(tab) })} className="whitespace-nowrap">
                 <span>+</span> สร้างรายการขาย
-              </button>
+              </Button>
             )
           )}
         </div>

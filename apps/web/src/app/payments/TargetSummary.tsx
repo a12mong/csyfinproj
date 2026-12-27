@@ -2,7 +2,7 @@ import { BikeText } from "@/components/Bike";
 import { formatDate, formatPrice, installmentLabel, sumMoney, todayLocalISO } from "@/lib/format";
 import { allocate, bikesOf, owedOn } from "./helpers";
 import type { OpenInstallment, Target } from "./types";
-import { Notice } from "./ui";
+import { Button, Notice } from "@/components/ui";
 
 /** Balance of the chosen contract, with the usual amounts one press away. */
 export function ContractBalance({
@@ -46,14 +46,7 @@ export function ContractBalance({
           </p>
           <div className="flex flex-wrap gap-1.5">
             {presets.map((p) => (
-              <button
-                key={p.label}
-                type="button"
-                onClick={() => onAmount(p.amount)}
-                className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:border-gray-400"
-              >
-                {p.label} {formatPrice(p.amount)}
-              </button>
+              <Button key={p.label} onClick={() => onAmount(p.amount)} size="sm">{p.label} {formatPrice(p.amount)}</Button>
             ))}
           </div>
         </>
@@ -68,7 +61,7 @@ const MAX_ROWS = 6;
 export function AllocationPreview({ installments, amount }: { installments: OpenInstallment[]; amount: number }) {
   const rows = allocate(installments, amount);
   return (
-    <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 space-y-1">
+    <Notice tone="info" className="space-y-1">
       <p className="font-medium">ระบบตัดยอดงวดที่ค้างเก่าสุดก่อนเสมอ</p>
       {rows.slice(0, MAX_ROWS).map(({ installment, owed, applied }) => (
         <p key={installment.id}>
@@ -82,6 +75,6 @@ export function AllocationPreview({ installments, amount }: { installments: Open
           และอีก {rows.length - MAX_ROWS} งวด ถึงงวดที่ {rows[rows.length - 1]!.installment.installmentNumber}
         </p>
       )}
-    </div>
+    </Notice>
   );
 }

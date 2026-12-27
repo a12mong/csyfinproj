@@ -15,3 +15,7 @@ export function paymentState(p: {
   if (p.rejectedAt || p.rejected_at) return "rejected";
   return p.verified ? "approved" : "pending";
 }
+
+/** An installment is marked paid when the money is recorded; it counts once that is approved. */
+export const isPaidUnapproved = (inst: { status: string; payments?: Array<Parameters<typeof paymentState>[0] & { isLateFee?: boolean }> }) =>
+  inst.status === "paid" && (inst.payments ?? []).some((p) => !p.isLateFee && paymentState(p) === "pending");

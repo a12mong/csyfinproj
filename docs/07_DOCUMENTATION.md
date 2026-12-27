@@ -82,6 +82,7 @@ and the count may only go down.
 | Field with its name, hint and message | `Field` or `Label` with `Input` or `Textarea` from `ui`. `marked` is yellow for "check this", `wrong` is red |
 | Select box, date, month | `Select`, `DateInput`, `MonthInput` |
 | State of something | `Badge` from `ui`. Green done, amber waiting, red refused or late, blue under way, grey over |
+| State of a bike, payment, sale, contract or installment | `StatusBadge`, `SaleBadge`, `ContractBadge`, `InstallmentBadge`, `PaymentStateText` from `StatusBadge`: the same words and colour on every page |
 | Coloured box with a message | `Notice` from `ui` |
 | Top of a page, white box, table, pages of a list | `PageHeader`, `Card`, `TableCard` with `HeadRow`, `Th`, `EmptyRow` and `LoadingRows`, `Pager` from `ui` |
 | Tabs, and a choice between a few | `NavTabs`, `Pills`, `Segments`, `Choices` from `Tabs` |

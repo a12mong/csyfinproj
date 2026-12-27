@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
+import { PaymentStateText } from "@/components/StatusBadge";
 import { useAuth } from "@/contexts/AuthContext";
 import { ApiError, apiFetch } from "@/lib/api";
 import { TH, formatPrice, formatDate, formatDateTime } from "@/lib/format";
-import { PAYMENT_STATE_LABELS, paymentState } from "@/lib/paymentStatus";
+import { paymentState } from "@/lib/paymentStatus";
 import { Button, Notice, PageHeader } from "@/components/ui";
 
 interface DashboardSummary {
@@ -81,12 +82,6 @@ function clearCache(userId: string) {
     // storage unavailable — nothing was cached
   }
 }
-
-const PAYMENT_STATE_STYLES = {
-  approved: "text-green-600",
-  pending: "text-amber-600",
-  rejected: "text-red-600",
-};
 
 interface StatCardProps {
   title: string;
@@ -309,9 +304,7 @@ export default function DashboardPage() {
                             {" · "}
                             {TH.paymentChannel[p.channel] ?? p.channel}
                             {p.is_late_fee && " · ค่าปรับ"}
-                            <span className={`ml-1.5 font-medium ${PAYMENT_STATE_STYLES[paymentState(p)]}`}>
-                              {PAYMENT_STATE_LABELS[paymentState(p)]}
-                            </span>
+                            <span className="ml-1.5"><PaymentStateText payment={p} /></span>
                           </p>
                         </div>
                         <div className="text-right shrink-0">

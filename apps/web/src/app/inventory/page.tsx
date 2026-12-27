@@ -21,15 +21,23 @@ import CostField, {
   costPayload,
   type CostInput,
 } from "@/components/CostField";
+import { NavTabs, Pills } from "@/components/Tabs";
 import CardList from "@/components/bike-cards/CardList";
 import PricesModal from "@/components/bike-cards/PricesModal";
 import type { Motorcycle, PaginatedResponse, Addon } from "@csyfinproj/shared";
+import { Badge, Button, EmptyRow, filterClass, HeadRow, IconButton, Input, Label, LoadingRows, Notice, PageHeader, Pager, TableCard, Textarea, Th } from "@/components/ui";
 
-const STATUS_OPTIONS = [
-  { value: "", label: "ทุกสถานะ" },
-  { value: "in_stock", label: TH.motorcycleStatus.in_stock },
-  { value: "reserved", label: TH.motorcycleStatus.reserved },
-  { value: "sold", label: TH.motorcycleStatus.sold },
+type Tab = "motorcycles" | "cards" | "addons" | "services";
+const TABS: Array<{ value: Tab; label: string }> = [
+  { value: "motorcycles", label: "รถจักรยานยนต์" },
+  { value: "cards", label: "Item card รถ" },
+  { value: "addons", label: "อะไหล่และอุปกรณ์เสริม" },
+  { value: "services", label: "รายการบริการและของแถม" },
+];
+
+const MOTO_STATUSES = [
+  ...(["in_stock", "reserved", "sold"] as const).map((value) => ({ value: value as string, label: TH.motorcycleStatus[value]! })),
+  { value: "", label: "ทั้งหมด" },
 ];
 
 const ADDON_TYPE_TH: Record<string, string> = {
@@ -50,13 +58,7 @@ function FieldError({ message }: { message?: string }) {
 
 function ActiveBadge({ active }: { active: boolean }) {
   return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-        active ? "bg-green-50 text-green-700" : "bg-gray-100 text-gray-600"
-      }`}
-    >
-      {active ? "ใช้งาน" : "ปิดใช้งาน"}
-    </span>
+    <Badge tone={active ? "green" : "gray"}>{active ? "ใช้งาน" : "ปิดใช้งาน"}</Badge>
   );
 }
 
@@ -158,32 +160,21 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {submitError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {submitError}
-        </div>
+        <Notice tone="error">{submitError}</Notice>
       )}
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">ยี่ห้อ</label>
-          <input
-            type="text"
-            value={form.brand}
-            onChange={(e) => set("brand", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-            placeholder="Yamaha"
-          />
+          <Label>ยี่ห้อ</Label>
+          <Input value={form.brand} onChange={(e) => set("brand", e.target.value)} placeholder="Yamaha" />
           <FieldError message={errors.brand} />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            ปี <span className="text-red-500">*</span>
-          </label>
-          <input
+          <Label required>ปี</Label>
+          <Input
             type="number"
             value={form.year}
             onChange={(e) => set("year", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
             placeholder="2024"
             min={1900}
             max={2100}
@@ -194,56 +185,34 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            แบบ/รุ่นรถ <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="text"
-            value={form.model}
-            onChange={(e) => set("model", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-            placeholder="NMAX 155"
-          />
+          <Label required>แบบ/รุ่นรถ</Label>
+          <Input value={form.model} onChange={(e) => set("model", e.target.value)} placeholder="NMAX 155" />
           <FieldError message={errors.model} />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            สี <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="text"
-            value={form.color}
-            onChange={(e) => set("color", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-            placeholder="เช่น ดำ"
-          />
+          <Label required>สี</Label>
+          <Input value={form.color} onChange={(e) => set("color", e.target.value)} placeholder="เช่น ดำ" />
           <FieldError message={errors.color} />
         </div>
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          หมายเลขตัวถัง <span className="text-red-500">*</span>
-        </label>
-        <input
-          type="text"
+        <Label required>หมายเลขตัวถัง</Label>
+        <Input
           value={form.chassis_number}
           onChange={(e) => set("chassis_number", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+          className="font-mono"
           placeholder="SG5EJ-000001"
         />
         <FieldError message={errors.chassis_number} />
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          หมายเลขเครื่อง <span className="text-red-500">*</span>
-        </label>
-        <input
-          type="text"
+        <Label required>หมายเลขเครื่อง</Label>
+        <Input
           value={form.engine_number}
           onChange={(e) => set("engine_number", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+          className="font-mono"
           placeholder="G3C9E-000001"
         />
         <FieldError message={errors.engine_number} />
@@ -266,12 +235,11 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
 
       {canPrice ? (
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">ราคาขายรวม VAT (บาท)</label>
-          <input
+          <Label>ราคาขายรวม VAT (บาท)</Label>
+          <Input
             type="number"
             value={form.selling_price}
             onChange={(e) => set("selling_price", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
             placeholder="ตั้งทีหลังได้"
             min={1}
             step={0.01}
@@ -283,20 +251,10 @@ function AddMotorcycleForm({ onSuccess, onCancel }: AddMotorcycleFormProps) {
       )}
 
       <div className="flex gap-2 pt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-        >
-          ยกเลิก
-        </button>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-        >
+        <Button onClick={onCancel} size="lg">ยกเลิก</Button>
+        <Button type="submit" disabled={submitting} variant="primary" size="lg" className="flex-1">
           {submitting ? "กำลังเพิ่ม…" : "เพิ่มรถ"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -440,20 +398,13 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {submitError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {submitError}
-        </div>
+        <Notice tone="error">{submitError}</Notice>
       )}
 
       {!typeLimit && (
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">ประเภท</label>
-          <Select
-            aria-label="ประเภท"
-            value={form.type}
-            onChange={(e) => set("type", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-          >
+          <Label>ประเภท</Label>
+          <Select aria-label="ประเภท" value={form.type} onChange={(e) => set("type", e.target.value)}>
             <option value="part">อะไหล่</option>
             <option value="accessory">อุปกรณ์เสริม</option>
             <option value="service">รายการบริการ</option>
@@ -463,14 +414,10 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            ชื่อ <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="text"
+          <Label required>ชื่อ</Label>
+          <Input
             value={form.name}
             onChange={(e) => set("name", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
             placeholder={form.type === "service" ? "เช่น พ.ร.บ." : "เช่น หมวกกันน็อก รุ่น X"}
           />
           <FieldError message={errors.name} />
@@ -478,25 +425,18 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
 
         {form.type !== "service" && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">SKU</label>
-            <input
-              type="text"
-              value={form.sku}
-              onChange={(e) => set("sku", e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-              placeholder="SKU-12345"
-            />
+            <Label>SKU</Label>
+            <Input value={form.sku} onChange={(e) => set("sku", e.target.value)} className="font-mono" placeholder="SKU-12345" />
             <FieldError message={errors.sku} />
           </div>
         )}
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">รายละเอียด</label>
-        <textarea
+        <Label>รายละเอียด</Label>
+        <Textarea
           value={form.description}
           onChange={(e) => set("description", e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
           placeholder="กรอกรายละเอียดสินค้า…"
           rows={3}
         />
@@ -521,14 +461,11 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            ราคาขายรวม VAT (บาท) <span className="text-red-500">*</span>
-          </label>
-          <input
+          <Label required>ราคาขายรวม VAT (บาท)</Label>
+          <Input
             type="number"
             value={form.price}
             onChange={(e) => set("price", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
             placeholder="650"
             min={0}
             step={0.01}
@@ -538,13 +475,12 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
 
         {form.type !== "service" && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">จำนวนสต็อก</label>
-            <input
+            <Label>จำนวนสต็อก</Label>
+            <Input
               type="number"
               value={form.stock_qty}
               disabled={!!addon} // Don't allow changing stock qty via text edit in Edit mode; use adjustments
               onChange={(e) => set("stock_qty", e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white disabled:bg-gray-100"
               placeholder="10"
               min={0}
               step={1}
@@ -555,20 +491,10 @@ function AddonForm({ addon, typeLimit, onSuccess, onCancel }: AddonFormProps) {
       </div>
 
       <div className="flex gap-2 pt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-        >
-          ยกเลิก
-        </button>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="flex-1 px-5 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-        >
+        <Button onClick={onCancel} size="lg">ยกเลิก</Button>
+        <Button type="submit" disabled={submitting} variant="primary" size="lg" className="flex-1">
           {submitting ? "กำลังบันทึก…" : addon ? "บันทึกการแก้ไข" : "เพิ่มรายการ"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -582,7 +508,7 @@ export default function InventoryPage() {
   const canSeeCost = hasAction("inventory", "view_cost_price");
   const canPrice = hasAction("inventory", "set_selling_price");
   const canEditCards = hasAction("inventory", "edit_card");
-  const [activeTab, setActiveTab] = useState<"motorcycles" | "cards" | "addons" | "services">("motorcycles");
+  const [activeTab, setActiveTab] = useState<Tab>("motorcycles");
   const [addingCard, setAddingCard] = useState(false);
   /** Bikes in stock that wait for a selling price */
   const [unpriced, setUnpriced] = useState(0);
@@ -787,28 +713,30 @@ export default function InventoryPage() {
 
   const addonButtons = (addon: Addon) => (
     <>
-      <button
+      <Button
         onClick={() => handleToggleActive(addon)}
         disabled={savingId === addon.id}
-        className="mr-3 text-gray-500 hover:text-gray-700 text-xs font-medium disabled:opacity-50"
+        variant="quietLink"
+        size="sm"
+        className="mr-3"
       >
         {addon.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
-      </button>
-      <button
+      </Button>
+      <Button
         onClick={() => {
           setEditingAddon(addon);
           setShowAddAddonModal(true);
         }}
-        className="text-primary-600 hover:text-primary-700 text-xs font-medium"
+        variant="link"
+        size="sm"
       >
         แก้ไข
-      </button>
+      </Button>
     </>
   );
 
   const motoColumns = canSeeCost ? 9 : 6;
   const partColumns = canSeeCost ? 11 : 8;
-  const totalMotoPages = Math.max(1, Math.ceil(totalMotorcycles / PAGE_SIZE));
 
   // Filter addons based on active tab
   const filteredParts = addons.filter(
@@ -821,105 +749,58 @@ export default function InventoryPage() {
       <div className="px-8 py-6">
         {/* Header */}
         <div className="mb-6 flex items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">คลังสินค้า</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              {activeTab === "motorcycles"
-                ? `รถ${TH.motorcycleStatus[motoStatusFilter] ?? "ทั้งหมด"} ${totalMotorcycles} คัน`
-                : activeTab === "cards"
-                ? "ข้อมูลหลักของรถแต่ละแบบ (SKU) ใช้เติมยี่ห้อและรุ่นตอนรับรถ"
-                : activeTab === "addons"
-                ? `อะไหล่/อุปกรณ์เสริม ${filteredParts.length} รายการ`
-                : `รายการบริการ ${filteredServices.length} รายการ`}
-            </p>
-          </div>
+          <PageHeader
+            title="คลังสินค้า"
+            note={
+              {
+                motorcycles: `รถ${TH.motorcycleStatus[motoStatusFilter] ?? "ทั้งหมด"} ${totalMotorcycles} คัน`,
+                cards: "ข้อมูลหลักของรถแต่ละแบบ (SKU) ใช้เติมยี่ห้อและรุ่นตอนรับรถ",
+                addons: `อะไหล่/อุปกรณ์เสริม ${filteredParts.length} รายการ`,
+                services: `รายการบริการ ${filteredServices.length} รายการ`,
+              }[activeTab]
+            }
+            className="mb-0"
+          />
 
           {activeTab === "cards" && canEditCards && (
-            <button
-              onClick={() => setAddingCard(true)}
-              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
-            >
+            <Button onClick={() => setAddingCard(true)} variant="primary" className="shrink-0 whitespace-nowrap">
               <span>+</span> เพิ่ม item card
-            </button>
+            </Button>
           )}
           {canEdit && activeTab !== "cards" && (
             <div>
               {activeTab === "motorcycles" ? (
-                <button
-                  onClick={() => setShowAddMotoModal(true)}
-                  className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-                >
+                <Button onClick={() => setShowAddMotoModal(true)} variant="primary" className="shrink-0 whitespace-nowrap">
                   <span>+</span> เพิ่มรถ
-                </button>
+                </Button>
               ) : activeTab === "addons" ? (
-                <button
+                <Button
                   onClick={() => {
                     setEditingAddon(null);
                     setShowAddAddonModal(true);
                   }}
-                  className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+                  variant="primary"
+                  className="shrink-0 whitespace-nowrap"
                 >
                   <span>+</span> เพิ่มอะไหล่/อุปกรณ์เสริม
-                </button>
+                </Button>
               ) : (
-                <button
+                <Button
                   onClick={() => {
                     setEditingAddon(null);
                     setShowAddAddonModal(true);
                   }}
-                  className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
+                  variant="primary"
+                  className="shrink-0 whitespace-nowrap"
                 >
                   <span>+</span> เพิ่มรายการบริการ
-                </button>
+                </Button>
               )}
             </div>
           )}
         </div>
 
-        {/* Navigation Tabs */}
-        {/* On a phone the tabs are wider than the screen and slide */}
-        <div className="mb-6 flex overflow-x-auto whitespace-nowrap border-b border-gray-200">
-          <button
-            onClick={() => changeTab("motorcycles")}
-            className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
-              activeTab === "motorcycles"
-                ? "border-primary-600 text-primary-600"
-                : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-            }`}
-          >
-            รถจักรยานยนต์
-          </button>
-          <button
-            onClick={() => changeTab("cards")}
-            className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
-              activeTab === "cards"
-                ? "border-primary-600 text-primary-600"
-                : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-            }`}
-          >
-            Item card รถ
-          </button>
-          <button
-            onClick={() => changeTab("addons")}
-            className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
-              activeTab === "addons"
-                ? "border-primary-600 text-primary-600"
-                : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-            }`}
-          >
-            อะไหล่และอุปกรณ์เสริม
-          </button>
-          <button
-            onClick={() => changeTab("services")}
-            className={`px-4 py-2 border-b-2 font-medium text-sm transition-colors ${
-              activeTab === "services"
-                ? "border-primary-600 text-primary-600"
-                : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-            }`}
-          >
-            รายการบริการและของแถม
-          </button>
-        </div>
+        <NavTabs tabs={TABS} value={activeTab} onChange={changeTab} className="mb-6" />
 
         {/* ─── TAB 1: Motorcycles ────────────────────────────────────────────── */}
         {activeTab === "cards" && <CardList adding={addingCard} onAddingDone={() => setAddingCard(false)} />}
@@ -927,75 +808,26 @@ export default function InventoryPage() {
         {activeTab === "motorcycles" && (
           <>
             {unpriced > 0 && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <Notice tone="warning" className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <p>
                   <span className="font-semibold">รถ {unpriced} คันยังไม่ตั้งราคาขาย</span> ขายไม่ได้จนกว่าจะมีราคา
                 </p>
                 {canPrice && (
-                  <button
-                    type="button"
-                    onClick={() => setShowPrices(true)}
-                    className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-700"
-                  >
-                    ตั้งราคาขาย
-                  </button>
+                  <Button onClick={() => setShowPrices(true)} variant="primary">ตั้งราคาขาย</Button>
                 )}
-              </div>
+              </Notice>
             )}
             {/* Filters & Controls */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
-              {/* Status Sub-tabs (Pills) */}
-              <div className="flex bg-gray-100 p-1 rounded-lg self-start">
-                <button
-                  onClick={() => handleMotoStatusFilter("in_stock")}
-                  className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                    motoStatusFilter === "in_stock"
-                      ? "bg-white text-gray-900 shadow-sm"
-                      : "text-gray-500 hover:text-gray-900"
-                  }`}
-                >
-                  {TH.motorcycleStatus.in_stock}
-                </button>
-                <button
-                  onClick={() => handleMotoStatusFilter("reserved")}
-                  className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                    motoStatusFilter === "reserved"
-                      ? "bg-white text-gray-900 shadow-sm"
-                      : "text-gray-500 hover:text-gray-900"
-                  }`}
-                >
-                  {TH.motorcycleStatus.reserved}
-                </button>
-                <button
-                  onClick={() => handleMotoStatusFilter("sold")}
-                  className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                    motoStatusFilter === "sold"
-                      ? "bg-white text-gray-900 shadow-sm"
-                      : "text-gray-500 hover:text-gray-900"
-                  }`}
-                >
-                  {TH.motorcycleStatus.sold}
-                </button>
-                <button
-                  onClick={() => handleMotoStatusFilter("")}
-                  className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                    motoStatusFilter === ""
-                      ? "bg-white text-gray-900 shadow-sm"
-                      : "text-gray-500 hover:text-gray-900"
-                  }`}
-                >
-                  ทั้งหมด
-                </button>
-              </div>
+              <Pills tabs={MOTO_STATUSES} value={motoStatusFilter} onChange={handleMotoStatusFilter} />
 
               {/* Search & Sort */}
               <div className="flex flex-1 flex-col sm:flex-row gap-3 lg:justify-end w-full lg:w-auto">
-                <input
-                  type="text"
+                <Input
                   placeholder="ค้นหายี่ห้อ รุ่น สี เลขตัวถัง เลขเครื่อง…"
                   value={motoSearch}
                   onChange={(e) => handleMotoSearch(e.target.value)}
-                  className="flex-1 max-w-md rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+                  className="flex-1 max-w-md"
                 />
 
                 <Select
@@ -1007,7 +839,7 @@ export default function InventoryPage() {
                     setMotoSortOrder(order);
                     setMotoPage(1);
                   }}
-                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+                  className={filterClass}
                 >
                   <option value="createdAt:desc">รับเข้าล่าสุด</option>
                   <option value="createdAt:asc">รับเข้าเก่าสุด (ตามวันที่รับ)</option>
@@ -1019,9 +851,7 @@ export default function InventoryPage() {
             </div>
 
             {motoError && (
-              <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                {motoError}
-              </div>
+              <Notice tone="error" className="mb-4">{motoError}</Notice>
             )}
 
             {/* Table */}
@@ -1029,12 +859,12 @@ export default function InventoryPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-gray-100 bg-gray-50">
+                    <HeadRow>
                       <BikeHeads className="text-left px-5 py-3 font-medium text-gray-500" />
                       {canSeeCost && <CostHeaders />}
-                      <th className="text-right px-5 py-3 font-medium text-gray-500 whitespace-nowrap">ราคาขายรวม VAT</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">สถานะ</th>
-                    </tr>
+                      <Th align="right" className="whitespace-nowrap">ราคาขายรวม VAT</Th>
+                      <Th>สถานะ</Th>
+                    </HeadRow>
                   </thead>
                   <tbody>
                     {motoLoading ? (
@@ -1046,22 +876,10 @@ export default function InventoryPage() {
                         </tr>
                       ))
                     ) : motorcycles.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={motoColumns}
-                          className="px-5 py-12 text-center text-sm text-gray-400"
-                        >
-                          ไม่พบข้อมูลรถ{" "}
+                      <EmptyRow columns={motoColumns}>ไม่พบข้อมูลรถ{" "}
                           {canEdit && (
-                            <button
-                              onClick={() => setShowAddMotoModal(true)}
-                              className="text-primary-600 hover:underline"
-                            >
-                              เพิ่มรถใหม่?
-                            </button>
-                          )}
-                        </td>
-                      </tr>
+                            <Button onClick={() => setShowAddMotoModal(true)} variant="link">เพิ่มรถใหม่?</Button>
+                          )}</EmptyRow>
                     ) : (
                       motorcycles.map((moto) => (
                         <tr
@@ -1093,29 +911,7 @@ export default function InventoryPage() {
               </div>
 
               {/* Pagination */}
-              {!motoLoading && totalMotoPages > 1 && (
-                <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 bg-gray-50">
-                  <span className="text-xs text-gray-500">
-                    หน้า {motoPage} จาก {totalMotoPages}
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      disabled={motoPage <= 1}
-                      onClick={() => setMotoPage((p) => p - 1)}
-                      className="px-3 py-1.5 text-xs rounded-md border border-gray-300 bg-white text-gray-600 disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                    >
-                      ก่อนหน้า
-                    </button>
-                    <button
-                      disabled={motoPage >= totalMotoPages}
-                      onClick={() => setMotoPage((p) => p + 1)}
-                      className="px-3 py-1.5 text-xs rounded-md border border-gray-300 bg-white text-gray-600 disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                    >
-                      ถัดไป
-                    </button>
-                  </div>
-                </div>
-              )}
+              <Pager inCard unit="คัน" page={motoPage} pageSize={PAGE_SIZE} total={totalMotorcycles} disabled={motoLoading} onChange={setMotoPage} />
             </div>
           </>
         )}
@@ -1125,169 +921,134 @@ export default function InventoryPage() {
           <>
             {/* Search */}
             <div className="flex gap-3 mb-6">
-              <input
-                type="text"
+              <Input
                 placeholder="ค้นหา SKU ชื่อ รายละเอียด…"
                 value={addonsSearch}
                 onChange={(e) => setAddonsSearch(e.target.value)}
-                className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+                className="flex-1"
               />
             </div>
 
             {addonsError && (
-              <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                {addonsError}
-              </div>
+              <Notice tone="error" className="mb-4">{addonsError}</Notice>
             )}
 
             {/* Table */}
-            <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-gray-100 bg-gray-50">
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">SKU</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">ชื่อ</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">ประเภท</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">รายละเอียด</th>
-                      {canSeeCost && <CostHeaders />}
-                      <th className="text-right px-5 py-3 font-medium text-gray-500 whitespace-nowrap">ราคาขายรวม VAT</th>
-                      <th className="text-center px-5 py-3 font-medium text-gray-500" style={{ width: "180px" }}>จำนวนสต็อก</th>
-                      <th className="text-center px-5 py-3 font-medium text-gray-500">สถานะ</th>
-                      <th className="px-5 py-3" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {addonsLoading ? (
-                      Array.from({ length: 8 }).map((_, i) => (
-                        <tr key={i} className="border-b border-gray-50">
-                          {Array.from({ length: partColumns }).map((__, j) => (
-                            <td key={j} className="px-5 py-3">
-                              <div className="h-4 bg-gray-100 rounded animate-pulse" />
-                            </td>
-                          ))}
-                        </tr>
-                      ))
-                    ) : filteredParts.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={partColumns}
-                          className="px-5 py-12 text-center text-sm text-gray-400"
+            <TableCard>
+              <thead>
+                <HeadRow>
+                  <Th>SKU</Th>
+                  <Th>ชื่อ</Th>
+                  <Th>ประเภท</Th>
+                  <Th>รายละเอียด</Th>
+                  {canSeeCost && <CostHeaders />}
+                  <Th align="right" className="whitespace-nowrap">ราคาขายรวม VAT</Th>
+                  <Th align="center" style={{ width: "180px" }}>จำนวนสต็อก</Th>
+                  <Th align="center">สถานะ</Th>
+                  <Th />
+                </HeadRow>
+              </thead>
+              <tbody>
+                {addonsLoading ? (
+                  <LoadingRows columns={partColumns} rows={8} />
+                ) : filteredParts.length === 0 ? (
+                  <EmptyRow columns={partColumns}>ไม่พบอะไหล่หรืออุปกรณ์เสริม{" "}
+                      {canEdit && (
+                        <Button
+                          onClick={() => {
+                            setEditingAddon(null);
+                            setShowAddAddonModal(true);
+                          }}
+                          variant="link"
                         >
-                          ไม่พบอะไหล่หรืออุปกรณ์เสริม{" "}
-                          {canEdit && (
-                            <button
-                              onClick={() => {
-                                setEditingAddon(null);
-                                setShowAddAddonModal(true);
+                          เพิ่มรายการใหม่?
+                        </Button>
+                      )}</EmptyRow>
+                ) : (
+                  filteredParts.map((addon) => (
+                    <tr
+                      key={addon.id}
+                      className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
+                    >
+                      <td className="px-5 py-3 text-gray-500 font-mono text-xs">
+                        {addon.sku || "-"}
+                      </td>
+                      <td className="px-5 py-3 font-medium text-gray-900">
+                        {addon.name}
+                      </td>
+                      <td className="px-5 py-3 text-gray-600">
+                        {ADDON_TYPE_TH[addon.type] ?? addon.type}
+                      </td>
+                      <td className="px-5 py-3 text-gray-500 max-w-xs truncate">
+                        {addon.description || "-"}
+                      </td>
+                      {canSeeCost && <CostCells costPrice={addon.costPrice} costVat={addon.costVat} />}
+                      <td className="px-5 py-3 text-right text-gray-900 font-medium">
+                        {formatPrice(addon.price)}
+                      </td>
+                      <td className="px-5 py-3 text-center">
+                        {!canEdit ? (
+                          <span className="font-semibold text-gray-900 text-xs">{addon.stockQty}</span>
+                        ) : stockEdit?.id === addon.id ? (
+                          <div className="flex items-center justify-center gap-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              step={1}
+                              autoFocus
+                              aria-label={`จำนวนสต็อกใหม่ของ ${addon.name}`}
+                              value={stockEdit.value}
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) => setStockEdit({ ...stockEdit, value: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") handleSetStock(addon);
+                                if (e.key === "Escape") setStockEdit(null);
                               }}
-                              className="text-primary-600 hover:underline"
+                              className="w-20 rounded-md border border-gray-300 px-2 py-1 text-xs text-right"
+                            />
+                            <Button
+                              onClick={() => handleSetStock(addon)}
+                              disabled={savingId === addon.id}
+                              variant="link"
+                              size="sm"
                             >
-                              เพิ่มรายการใหม่?
+                              บันทึก
+                            </Button>
+                            <Button onClick={() => setStockEdit(null)} variant="quietLink" size="sm">ยกเลิก</Button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-center gap-1.5">
+                            <IconButton label="ลดสต็อก 1 หน่วย" onClick={() => handleQuickStockAdjust(addon, -1)} disabled={addon.stockQty <= 0}>
+                              -
+                            </IconButton>
+                            <button
+                              onClick={() =>
+                                setStockEdit({
+                                  id: addon.id,
+                                  expected: addon.stockQty,
+                                  value: String(addon.stockQty),
+                                })
+                              }
+                              className="px-2 py-0.5 min-w-[32px] text-center font-semibold rounded-md bg-gray-100 hover:bg-gray-200 text-gray-900 text-xs"
+                              title="คลิกเพื่อกำหนดจำนวนสต็อกเอง"
+                            >
+                              {addon.stockQty}
                             </button>
-                          )}
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredParts.map((addon) => (
-                        <tr
-                          key={addon.id}
-                          className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
-                        >
-                          <td className="px-5 py-3 text-gray-500 font-mono text-xs">
-                            {addon.sku || "-"}
-                          </td>
-                          <td className="px-5 py-3 font-medium text-gray-900">
-                            {addon.name}
-                          </td>
-                          <td className="px-5 py-3 text-gray-600">
-                            {ADDON_TYPE_TH[addon.type] ?? addon.type}
-                          </td>
-                          <td className="px-5 py-3 text-gray-500 max-w-xs truncate">
-                            {addon.description || "-"}
-                          </td>
-                          {canSeeCost && <CostCells costPrice={addon.costPrice} costVat={addon.costVat} />}
-                          <td className="px-5 py-3 text-right text-gray-900 font-medium">
-                            {formatPrice(addon.price)}
-                          </td>
-                          <td className="px-5 py-3 text-center">
-                            {!canEdit ? (
-                              <span className="font-semibold text-gray-900 text-xs">{addon.stockQty}</span>
-                            ) : stockEdit?.id === addon.id ? (
-                              <div className="flex items-center justify-center gap-1.5">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step={1}
-                                  autoFocus
-                                  aria-label={`จำนวนสต็อกใหม่ของ ${addon.name}`}
-                                  value={stockEdit.value}
-                                  onFocus={(e) => e.target.select()}
-                                  onChange={(e) => setStockEdit({ ...stockEdit, value: e.target.value })}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") handleSetStock(addon);
-                                    if (e.key === "Escape") setStockEdit(null);
-                                  }}
-                                  className="w-20 rounded-md border border-gray-300 px-2 py-1 text-xs text-right"
-                                />
-                                <button
-                                  onClick={() => handleSetStock(addon)}
-                                  disabled={savingId === addon.id}
-                                  className="text-xs font-medium text-primary-600 hover:text-primary-700 disabled:opacity-50"
-                                >
-                                  บันทึก
-                                </button>
-                                <button
-                                  onClick={() => setStockEdit(null)}
-                                  className="text-xs text-gray-500 hover:text-gray-700"
-                                >
-                                  ยกเลิก
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="flex items-center justify-center gap-1.5">
-                                <button
-                                  onClick={() => handleQuickStockAdjust(addon, -1)}
-                                  disabled={addon.stockQty <= 0}
-                                  className="w-6 h-6 flex items-center justify-center rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30 disabled:hover:bg-transparent text-xs"
-                                  title="ลดสต็อก 1 หน่วย"
-                                >
-                                  -
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    setStockEdit({
-                                      id: addon.id,
-                                      expected: addon.stockQty,
-                                      value: String(addon.stockQty),
-                                    })
-                                  }
-                                  className="px-2 py-0.5 min-w-[32px] text-center font-semibold rounded-md bg-gray-100 hover:bg-gray-200 text-gray-900 text-xs"
-                                  title="คลิกเพื่อกำหนดจำนวนสต็อกเอง"
-                                >
-                                  {addon.stockQty}
-                                </button>
-                                <button
-                                  onClick={() => handleQuickStockAdjust(addon, 1)}
-                                  className="w-6 h-6 flex items-center justify-center rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 text-xs"
-                                  title="เพิ่มสต็อก 1 หน่วย"
-                                >
-                                  +
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-5 py-3 text-center">
-                            <ActiveBadge active={addon.active} />
-                          </td>
-                          <td className="px-5 py-3 text-right whitespace-nowrap">{canEdit && addonButtons(addon)}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                            <IconButton label="เพิ่มสต็อก 1 หน่วย" onClick={() => handleQuickStockAdjust(addon, 1)}>
+                              +
+                            </IconButton>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-5 py-3 text-center">
+                        <ActiveBadge active={addon.active} />
+                      </td>
+                      <td className="px-5 py-3 text-right whitespace-nowrap">{canEdit && addonButtons(addon)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </TableCard>
           </>
         )}
 
@@ -1296,91 +1057,69 @@ export default function InventoryPage() {
           <>
             {/* Search */}
             <div className="flex gap-3 mb-6">
-              <input
-                type="text"
+              <Input
                 placeholder="ค้นหาชื่อ รายละเอียด…"
                 value={addonsSearch}
                 onChange={(e) => setAddonsSearch(e.target.value)}
-                className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder-gray-400 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+                className="flex-1"
               />
             </div>
 
             {addonsError && (
-              <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                {addonsError}
-              </div>
+              <Notice tone="error" className="mb-4">{addonsError}</Notice>
             )}
 
             {/* Table */}
-            <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-gray-100 bg-gray-50">
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">ชื่อ</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">รายละเอียด</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500 whitespace-nowrap">ราคาขายรวม VAT</th>
-                      <th className="text-center px-5 py-3 font-medium text-gray-500">สถานะ</th>
-                      <th className="px-5 py-3" />
+            <TableCard>
+              <thead>
+                <HeadRow>
+                  <Th>ชื่อ</Th>
+                  <Th>รายละเอียด</Th>
+                  <Th align="right" className="whitespace-nowrap">ราคาขายรวม VAT</Th>
+                  <Th align="center">สถานะ</Th>
+                  <Th />
+                </HeadRow>
+              </thead>
+              <tbody>
+                {addonsLoading ? (
+                  <LoadingRows columns={5} rows={8} />
+                ) : filteredServices.length === 0 ? (
+                  <EmptyRow columns={5}>ไม่พบรายการบริการ{" "}
+                      {canEdit && (
+                        <Button
+                          onClick={() => {
+                            setEditingAddon(null);
+                            setShowAddAddonModal(true);
+                          }}
+                          variant="link"
+                        >
+                          เพิ่มรายการใหม่?
+                        </Button>
+                      )}</EmptyRow>
+                ) : (
+                  filteredServices.map((addon) => (
+                    <tr
+                      key={addon.id}
+                      className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
+                    >
+                      <td className="px-5 py-3 font-medium text-gray-900">
+                        {addon.name}
+                      </td>
+                      <td className="px-5 py-3 text-gray-500 max-w-md truncate">
+                        {addon.description || "-"}
+                      </td>
+                      <td className="px-5 py-3 text-right text-gray-900 font-medium">
+                        {formatPrice(addon.price)}
+                      </td>
+                      <td className="px-5 py-3 text-center">
+                        <ActiveBadge active={addon.active} />
+                      </td>
+                      <td className="px-5 py-3 text-right whitespace-nowrap">{canEdit && addonButtons(addon)}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {addonsLoading ? (
-                      Array.from({ length: 8 }).map((_, i) => (
-                        <tr key={i} className="border-b border-gray-50">
-                          {Array.from({ length: 5 }).map((__, j) => (
-                            <td key={j} className="px-5 py-3">
-                              <div className="h-4 bg-gray-100 rounded animate-pulse" />
-                            </td>
-                          ))}
-                        </tr>
-                      ))
-                    ) : filteredServices.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="px-5 py-12 text-center text-sm text-gray-400"
-                        >
-                          ไม่พบรายการบริการ{" "}
-                          {canEdit && (
-                            <button
-                              onClick={() => {
-                                setEditingAddon(null);
-                                setShowAddAddonModal(true);
-                              }}
-                              className="text-primary-600 hover:underline"
-                            >
-                              เพิ่มรายการใหม่?
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredServices.map((addon) => (
-                        <tr
-                          key={addon.id}
-                          className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
-                        >
-                          <td className="px-5 py-3 font-medium text-gray-900">
-                            {addon.name}
-                          </td>
-                          <td className="px-5 py-3 text-gray-500 max-w-md truncate">
-                            {addon.description || "-"}
-                          </td>
-                          <td className="px-5 py-3 text-right text-gray-900 font-medium">
-                            {formatPrice(addon.price)}
-                          </td>
-                          <td className="px-5 py-3 text-center">
-                            <ActiveBadge active={addon.active} />
-                          </td>
-                          <td className="px-5 py-3 text-right whitespace-nowrap">{canEdit && addonButtons(addon)}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </TableCard>
           </>
         )}
       </div>

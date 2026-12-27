@@ -9,9 +9,10 @@ import { postWithSlip } from "@/lib/api";
 import { vatOf } from "@/lib/commission";
 import { formatPrice, round2, todayLocalISO, toNum } from "@/lib/format";
 import { alertInfo, toastSuccess } from "@/lib/swal";
-import { Field, INPUT } from "../form/pickers";
+import { Field } from "../form/pickers";
 import { Box, Line, Sum } from "../form/Totals";
 import type { SaleDetail } from "./types";
+import { Button, Input, Notice } from "@/components/ui";
 
 /** A transfer from the finance company: the rest of the price, the commission, or both together. */
 export default function FinanceMoney({
@@ -79,7 +80,7 @@ export default function FinanceMoney({
 
   const money = (label: string, value: string, onChange: (value: string) => void) => (
     <Field label={label}>
-      <input
+      <Input
         type="number"
         inputMode="decimal"
         min={0}
@@ -87,7 +88,7 @@ export default function FinanceMoney({
         value={value}
         placeholder="0"
         onChange={(e) => onChange(e.target.value)}
-        className={`${INPUT} text-right font-semibold tabular-nums`}
+        className="text-right font-semibold tabular-nums"
       />
     </Field>
   );
@@ -121,7 +122,7 @@ export default function FinanceMoney({
           </div>
         )}
         <Field label="วันที่เงินเข้าบัญชี">
-          <DateInput required max={todayLocalISO()} value={date} onChange={setDate} className={INPUT} />
+          <DateInput required max={todayLocalISO()} value={date} onChange={setDate} />
         </Field>
         <SlipInput file={slip} onChange={setSlip} label="แนบหลักฐานการโอน (ถ้ามี)" />
         <Box>
@@ -136,18 +137,11 @@ export default function FinanceMoney({
           )}
         </Box>
         {error && (
-          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </p>
+          <Notice tone="error">{error}</Notice>
         )}
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving}
-          className="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
-        >
+        <Button onClick={save} disabled={saving} variant="primary" size="lg" className="w-full">
           {saving ? "กำลังบันทึก…" : "บันทึก"}
-        </button>
+        </Button>
       </div>
     </FormModal>
   );

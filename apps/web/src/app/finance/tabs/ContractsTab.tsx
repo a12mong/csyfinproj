@@ -12,6 +12,7 @@ import {
   type ReminderChannel,
   type ReminderResult,
 } from "../types";
+import { Badge, Button, EmptyRow, Th } from "@/components/ui";
 
 interface ContractsTabProps {
   contracts: ContractSummary[] | null;
@@ -48,14 +49,14 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
       <table className="w-full text-sm">
         <thead className="sticky top-0 bg-white shadow-[0_1px_0_0_#f3f4f6]">
           <tr className="bg-gray-50/50">
-            <th className="text-left px-5 py-3 font-medium text-gray-500">สัญญา / ลูกค้า</th>
-            <th className="text-left px-5 py-3 font-medium text-gray-500">ข้อมูลรถ</th>
-            <th className="text-right px-5 py-3 font-medium text-gray-500">ค่างวด</th>
-            <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดหนี้</th>
-            <th className="text-center px-5 py-3 font-medium text-gray-500">เกินกำหนด</th>
-            <th className="text-left px-5 py-3 font-medium text-gray-500">งวดถัดไป</th>
+            <Th>สัญญา / ลูกค้า</Th>
+            <Th>ข้อมูลรถ</Th>
+            <Th align="right">ค่างวด</Th>
+            <Th align="right">ยอดหนี้</Th>
+            <Th align="center">เกินกำหนด</Th>
+            <Th>งวดถัดไป</Th>
             {canSendReminder && (
-              <th className="px-5 py-3 text-center font-medium text-gray-500">ส่งแจ้งเตือน</th>
+              <Th align="center">ส่งแจ้งเตือน</Th>
             )}
           </tr>
         </thead>
@@ -71,11 +72,7 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
               </tr>
             ))
           ) : contracts.length === 0 ? (
-            <tr>
-              <td colSpan={columns} className="px-5 py-12 text-center text-sm text-gray-400">
-                ไม่มีสัญญาที่กำลังผ่อน
-              </td>
-            </tr>
+            <EmptyRow columns={columns}>ไม่มีสัญญาที่กำลังผ่อน</EmptyRow>
           ) : (
             contracts.map((c) => {
               const oldestUnpaidId = c.next_due_id;
@@ -96,13 +93,9 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                       >
                         {c.contract_number}
                       </Link>
-                      <span
-                        className={`ml-2 inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                          c.status === "defaulted" ? "bg-red-100 text-red-700" : "bg-blue-50 text-blue-700"
-                        }`}
-                      >
+                      <Badge tone={c.status === "defaulted" ? "red" : "blue"} className="ml-2">
                         {TH.contractStatus[c.status] ?? c.status}
-                      </span>
+                      </Badge>
                       <Link
                         href={`/finance/${c.customer.id}`}
                         className="block w-fit text-sm font-semibold text-gray-900 mt-1 hover:text-primary-600 hover:underline"
@@ -112,13 +105,9 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="text-xs text-gray-500">{c.customer.phone}</span>
                         {c.customer.isLineLinked ? (
-                          <span className="inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-green-50 text-green-700 border border-green-200">
-                            เชื่อม LINE แล้ว
-                          </span>
+                          <Badge tone="green">เชื่อม LINE แล้ว</Badge>
                         ) : (
-                          <span className="inline-flex px-1.5 py-0.5 rounded-full text-[10px] bg-gray-50 text-gray-400 border border-gray-200">
-                            ยังไม่เชื่อม LINE
-                          </span>
+                          <Badge>ยังไม่เชื่อม LINE</Badge>
                         )}
                       </div>
                     </div>
@@ -165,17 +154,13 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                   <td className="px-5 py-4 text-center">
                     {c.overdue_count > 0 ? (
                       <div>
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 animate-pulse">
-                          เกินกำหนด {c.overdue_count} งวด
-                        </span>
+                        <Badge tone="red" className="animate-pulse">เกินกำหนด {c.overdue_count} งวด</Badge>
                         <p className="text-xs text-red-600 font-bold mt-1">
                           {formatPrice(c.total_overdue_amount)}
                         </p>
                       </div>
                     ) : c.late_fee_outstanding > 0 ? null : (
-                      <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-green-50 text-green-700">
-                        ปกติ
-                      </span>
+                      <Badge tone="green">ปกติ</Badge>
                     )}
                     {c.late_fee_outstanding > 0 && (
                       <p className="text-xs font-semibold text-red-600 mt-1">
@@ -203,34 +188,30 @@ export default function ContractsTab({ contracts, loading, canSendReminder }: Co
                     <td className="px-5 py-4 text-center">
                       {oldestUnpaidId ? (
                         <div className="mx-auto inline-flex max-w-[12.5rem] flex-wrap justify-center gap-1.5 2xl:max-w-none">
-                          <button
+                          <Button
                             onClick={() => triggerReminder(oldestUnpaidId, "line")}
                             disabled={!c.customer.isLineLinked || reminderLoadingId !== null}
                             title="ส่งแจ้งเตือนผ่าน LINE"
-                            className={`px-2.5 py-1 text-xs font-semibold rounded-md border text-center transition-colors ${
-                              c.customer.isLineLinked
-                                ? "bg-green-50 border-green-200 text-green-700 hover:bg-green-100"
-                                : "bg-gray-50 border-gray-150 text-gray-400 cursor-not-allowed"
-                            }`}
+                            size="sm"
                           >
                             {reminderLoadingId === `${oldestUnpaidId}-line` ? "…" : "LINE"}
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             onClick={() => triggerReminder(oldestUnpaidId, "sms")}
                             disabled={reminderLoadingId !== null}
                             title="ยังไม่ได้เชื่อมต่อผู้ให้บริการ SMS"
-                            className="px-2.5 py-1 text-xs font-semibold rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 text-center transition-colors"
+                            size="sm"
                           >
                             {reminderLoadingId === `${oldestUnpaidId}-sms` ? "…" : "SMS (ยังไม่เปิดใช้)"}
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             onClick={() => triggerReminder(oldestUnpaidId, "email")}
                             disabled={reminderLoadingId !== null}
                             title="ยังไม่ได้เชื่อมต่อผู้ให้บริการอีเมล"
-                            className="px-2.5 py-1 text-xs font-semibold rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-center transition-colors"
+                            size="sm"
                           >
                             {reminderLoadingId === `${oldestUnpaidId}-email` ? "…" : "อีเมล (ยังไม่เปิดใช้)"}
-                          </button>
+                          </Button>
                         </div>
                       ) : (
                         <span className="text-xs text-gray-400">—</span>
