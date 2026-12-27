@@ -15,6 +15,7 @@ import {
 } from "./motorcycles.service.js";
 import { bodyWithAllowedCost, canEditCost } from "../../lib/cost-vat.js";
 import { sendError } from "../../lib/http-error.js";
+import { sendReceivingFile } from "../../lib/receiving-files.js";
 
 export const motorcyclesRouter: IRouter = Router();
 
@@ -97,6 +98,17 @@ motorcyclesRouter.get("/:id", requirePermission("inventory", "view"), async (req
     const motorcycle = await getMotorcycle(req.params["id"] as string);
     const [data] = await stripPrices(req, [motorcycle as unknown as Record<string, unknown>]);
     res.json({ data });
+  } catch (err: unknown) {
+    sendError(res, err);
+  }
+});
+
+// GET /api/v1/motorcycles/:id/label-photos/:fileId — a picture of its label from when it was received
+motorcyclesRouter.get("/:id/label-photos/:fileId", requirePermission("inventory", "view"), async (req, res) => {
+  try {
+    await sendReceivingFile(res, req.params["fileId"] as string, {
+      deliveryNoteBike: { motorcycleId: req.params["id"] as string },
+    });
   } catch (err: unknown) {
     sendError(res, err);
   }

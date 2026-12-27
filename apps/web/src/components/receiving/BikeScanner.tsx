@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { codeFits, parseBikeCode, type BikeNumbers } from "@/lib/bike-code";
+import { watchLabels, type Reading } from "@/lib/label-reader";
+import { pictureToJpeg, smallPhoto } from "@/lib/labelPhotos";
 
 /**
  * Reads the barcode on a motorcycle's label with the phone's camera. Decoding
@@ -33,7 +35,7 @@ function loadReader(): Promise<ReadBarcodes> {
  * then one that belongs to a bike on the list, then other short numbers. `other`:
  * a barcode of something else, when there is nothing better.
  */
-async function findCode(picture: ImageData | Blob, bikes: BikeNumbers[]): Promise<{ text: string; other: boolean } | null> {
+async function findCode(picture: ImageData | Blob, bikes: BikeNumbers[]): Promise<Reading | null> {
   const read = await loadReader();
   const found = await read(picture, { formats: ["Code39", "Code128", "QRCode", "DataMatrix"], tryHarder: true, maxNumberOfSymbols: 4 });
   const worth = (text: string) => {
@@ -84,10 +86,6 @@ export function signal(kind: keyof typeof TONES) {
 
 // ─── Camera ───────────────────────────────────────────────────────────────────
 
-const READ_EVERY_MS = 120;
-/** Someone holding the camera on a barcode for this long means that one */
-const MEANT_MS = 2500;
-
 function cameraProblem(err: unknown): string {
   const name = err instanceof Error ? err.name : "";
   if (name === "NotAllowedError") return "ยังไม่ได้อนุญาตให้ใช้กล้อง เปิดสิทธิ์กล้องของเว็บนี้ในตั้งค่าเบราว์เซอร์ แล้วลองใหม่";
@@ -96,11 +94,16 @@ function cameraProblem(err: unknown): string {
   return "เปิดกล้องไม่สำเร็จ ลองใหม่ หรือใช้ปุ่มถ่ายรูปป้าย";
 }
 
+export type TakePicture = () => Promise<Blob | null>;
+
 interface Props {
   /** Bikes on the note, whose barcodes are looked for */
   bikes: BikeNumbers[];
-  /** Called once per code that was read. The next one is read after it resolves. */
-  onCode: (text: string) => Promise<void>;
+  /**
+   * Called once per code that was read. The next one is read after it resolves.
+   * `picture` gives the very picture it was read from, whatever the camera sees by then.
+   */
+  onCode: (text: string, picture: TakePicture) => Promise<void>;
   /** A barcode that says nothing about any bike */
   onOther: (text: string) => void;
 }
@@ -171,15 +174,9 @@ export default function BikeScanner({ bikes, onCode, onOther }: Props) {
 
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", { willReadFrequently: true });
-    let ended = false;
-    let before = "";
-    /** A barcode of something else that stays in view; told once */
-    let other = { text: "", since: 0, told: false };
-    let timer: ReturnType<typeof setTimeout>;
-
-    async function readOnce() {
-      if (ended) return;
-      if (context && player && player.videoWidth > 0 && !document.hidden) {
+    return watchLabels<ImageData>({
+      look: () => {
+        if (!context || player.videoWidth === 0 || document.hidden) return null;
         // The box shows only the middle of the camera's picture. A label outside
         // it belongs to another bike.
         const { videoWidth, videoHeight, clientWidth, clientHeight } = player;
@@ -194,30 +191,12 @@ export default function BikeScanner({ bikes, onCode, onOther }: Props) {
           (videoWidth - width) / 2, (videoHeight - height) / 2, width, height,
           0, 0, canvas.width, canvas.height
         );
-        const picture = context.getImageData(0, 0, canvas.width, canvas.height);
-        const found = await findCode(picture, latest.current.bikes).catch(() => null);
-        const text = found && !found.other ? found.text : "";
-        // Code 39 has no check of its own: a code counts when two pictures agree on it
-        if (text && text === before && !ended) {
-          before = "";
-          await latest.current.onCode(text);
-        } else {
-          before = text;
-        }
-        if (text) other = { text: "", since: 0, told: false };
-        else if (found && found.text !== other.text) other = { text: found.text, since: Date.now(), told: false };
-        else if (found && !other.told && Date.now() - other.since > MEANT_MS && !ended) {
-          other.told = true;
-          latest.current.onOther(found.text);
-        }
-      }
-      if (!ended) timer = setTimeout(readOnce, READ_EVERY_MS);
-    }
-    timer = setTimeout(readOnce, READ_EVERY_MS);
-    return () => {
-      ended = true;
-      clearTimeout(timer);
-    };
+        return context.getImageData(0, 0, canvas.width, canvas.height);
+      },
+      find: (picture) => findCode(picture, latest.current.bikes).catch(() => null),
+      onCode: (text, picture) => latest.current.onCode(text, () => pictureToJpeg(picture)),
+      onOther: (text) => latest.current.onOther(text),
+    });
   }, [state]);
 
   async function readPhoto(file: File) {
@@ -227,7 +206,7 @@ export default function BikeScanner({ bikes, onCode, onOther }: Props) {
     try {
       const found = await findCode(file, latest.current.bikes);
       if (found?.other) latest.current.onOther(found.text);
-      else if (found) await latest.current.onCode(found.text);
+      else if (found) await latest.current.onCode(found.text, () => smallPhoto(file));
       else {
         signal("error");
         setProblem("ไม่พบบาร์โค้ดในรูป ถ่ายป้ายให้ชัดและเต็มกรอบ แล้วลองใหม่");

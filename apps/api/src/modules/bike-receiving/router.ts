@@ -2,7 +2,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import type { ZodTypeAny, z } from "zod";
 import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
 import { httpError, sendError } from "../../lib/http-error.js";
-import { discardFile, sendReceivingFile, uploadReceivingFile } from "../../lib/receiving-files.js";
+import { discardFile, sendReceivingFile, uploadPicture, uploadReceivingFile } from "../../lib/receiving-files.js";
 import { verifyUploadedFiles } from "../../lib/upload.js";
 import { prisma } from "../../lib/prisma.js";
 import {
@@ -19,11 +19,13 @@ import {
 import {
   addBike,
   addDocument,
+  addLabelPhoto,
   approveNote,
   cancelNote,
   createBikeNote,
   getBikeNote,
   removeBike,
+  removeLabelPhoto,
   returnNote,
   scanBike,
   setReceived,
@@ -67,19 +69,29 @@ bikeReceivingRouter.post("/", edit, handle(createBikeNoteSchema, (body, req) => 
 bikeReceivingRouter.get("/:id", view, handle(null, (_, req) => getBikeNote(id(req))));
 bikeReceivingRouter.patch("/:id", edit, handle(updateBikeNoteSchema, (body, req) => updateBikeNote(id(req), body)));
 
-// Photo or PDF of the delivery note (multipart field "file"): kept, and read into the list
-bikeReceivingRouter.post("/:id/files", edit, uploadReceivingFile, verifyUploadedFiles, async (req, res) => {
-  try {
-    if (!req.file) throw httpError(400, "กรุณาแนบรูปหรือไฟล์ PDF");
-    res.status(201).json({ data: await addDocument(id(req), req.file, userId(req)) });
-  } catch (err: unknown) {
-    // Kept only once it belongs to a note
-    if (req.file && (await prisma.receivingFile.count({ where: { fileName: req.file.filename } })) === 0) {
-      await discardFile(req.file.filename);
+/** Hand the uploaded file to `keep`, and delete it again when it ends up belonging to nothing. */
+const keepFile = (missing: string, keep: (file: Express.Multer.File, req: Request) => Promise<unknown>) =>
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!req.file) throw httpError(400, missing);
+      res.status(201).json({ data: await keep(req.file, req) });
+    } catch (err: unknown) {
+      if (req.file && (await prisma.receivingFile.count({ where: { fileName: req.file.filename } })) === 0) {
+        await discardFile(req.file.filename);
+      }
+      sendError(res, err);
     }
-    sendError(res, err);
-  }
-});
+  };
+
+// Photo or PDF of the delivery note (multipart field "file"): kept, and read into the list
+bikeReceivingRouter.post(
+  "/:id/files",
+  edit,
+  uploadReceivingFile,
+  verifyUploadedFiles,
+  keepFile("กรุณาแนบรูปหรือไฟล์ PDF", (file, req) => addDocument(id(req), file, userId(req)))
+);
+// Also sends the pictures of labels
 bikeReceivingRouter.get("/:id/files/:fileId", view, async (req, res) => {
   try {
     await sendReceivingFile(res, req.params["fileId"] as string, { deliveryNoteId: id(req) });
@@ -107,6 +119,27 @@ bikeReceivingRouter.put(
   edit,
   handle(receiveSchema, (body, req) =>
     setReceived(id(req), req.params["bikeId"] as string, body.received, userId(req))
+  )
+);
+
+// A picture of the bike's label (multipart field "file"). Answers with the picture, not the note
+bikeReceivingRouter.post(
+  "/:id/bikes/:bikeId/photos",
+  edit,
+  uploadPicture,
+  verifyUploadedFiles,
+  keepFile("กรุณาแนบรูปป้าย", (file, req) => addLabelPhoto(id(req), req.params["bikeId"] as string, file, userId(req)))
+);
+bikeReceivingRouter.delete(
+  "/:id/bikes/:bikeId/photos/:fileId",
+  edit,
+  handle(null, async (_, req) =>
+    removeLabelPhoto(
+      id(req),
+      req.params["bikeId"] as string,
+      req.params["fileId"] as string,
+      await userCan(req, "receiving.approve")
+    )
   )
 );
 
