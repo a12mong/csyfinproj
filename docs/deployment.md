@@ -93,7 +93,7 @@ push ขึ้น `main` หรือกด **Actions → Build & Deploy → Run
 
 1. build image `csyfinproj-api` / `csyfinproj-web` แล้ว push ขึ้น GHCR (tag `latest` + commit SHA)
 2. scp `deploy/docker-compose.yml` + `Caddyfile` ไป `/opt/csyfinproj`
-3. ssh เข้าไป: login GHCR → เขียน `IMAGE_TAG=<sha>` ลง `.env` → `docker compose pull` → start db → `node prisma/deploy-db.mjs` (ใช้ migration กับ DB แล้วเช็คว่าตรงกับ schema) → `up -d`
+3. ssh เข้าไป: ลบ image รุ่นเก่าของโปรเจกต์นี้ที่ไม่มี container ไหนใช้ (ไม่งั้นดิสก์เต็ม) → login GHCR → เขียน `IMAGE_TAG=<sha>` ลง `.env` → `docker compose pull` → start db → `node prisma/deploy-db.mjs` (ใช้ migration กับ DB แล้วเช็คว่าตรงกับ schema) → `up -d`
 
 ### 7. Seed ข้อมูลเริ่มต้น (ครั้งแรกเท่านั้น)
 
