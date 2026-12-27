@@ -208,8 +208,11 @@ function Section({
   const canReject = cancelled || !ticked.some((p) => isExpected(p) && p.purpose === "finance_payout");
   const isSaving = !!saving && open.some((p) => saving.ids.includes(p.id));
 
-  const { batchCount, batchTotal } = payments[0]!;
-  const isPartOfSlip = section.key.startsWith("slip:") && batchCount > payments.length;
+  // A finance company can pay the commissions of several motorcycles at once
+  const isOneTransfer = section.key.startsWith("slip:") || section.isFinance;
+  const partOfSlip = isOneTransfer
+    ? payments.find((p) => p.batchTotal !== null && p.batchCount > payments.filter((o) => o.batchId === p.batchId).length)
+    : undefined;
 
   // One button for each receipt that can be written, not one for each row on it
   const receipts = payments.flatMap((p) => receiptables.find((r) => r.id === p.id) ?? []);
@@ -295,13 +298,13 @@ function Section({
         })}
       </ul>
 
-      {((sharesSlip && slip) || sharesDetails || isPartOfSlip) && (
+      {((sharesSlip && slip) || sharesDetails || partOfSlip) && (
         <div className="flex items-center gap-3 border-t border-gray-100 pt-2">
           {sharesSlip && slip && <SlipButton path={slip} onShow={onShowSlip} />}
           <div>
-            {isPartOfSlip && batchTotal !== null && (
+            {partOfSlip && (
               <p className="text-xs font-semibold text-amber-700">
-                รับเงินครั้งเดียวกัน {batchCount} รายการ รวม {formatPrice(batchTotal)}
+                รับเงินครั้งเดียวกัน {partOfSlip.batchCount} รายการ รวม {formatPrice(partOfSlip.batchTotal)}
               </p>
             )}
             {sharesDetails && <Details details={details[0]!} />}

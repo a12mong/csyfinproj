@@ -52,7 +52,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
 
   const [bike, setBike] = useState<Motorcycle | null>(null);
   const [prices, setPrices] = useState<Prices>(NO_PRICES);
-  const [finance, setFinance] = useState<Finance>({ company: "", reference: "" });
+  const [finance, setFinance] = useState<Finance>({ company: "", reference: "", commission: "awaited" });
   const [addons, setAddons] = useState<ChosenAddon[]>([]);
 
   const [lines, setLines] = useState<BikeLine[]>([]);
@@ -186,7 +186,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
   // ── Figures ─────────────────────────────────────────────────────────────────
 
   const used = deposits.filter((d) => !keptDeposits.includes(d.id));
-  const single = kind === "wholesale" ? null : saleFigures(kind, prices, addons, used);
+  const single = kind === "wholesale" ? null : saleFigures(kind, prices, addons, used, finance.commission);
   const bill = kind === "wholesale" ? wholesaleFigures(lines, used, paidNow) : null;
   const today = single?.today ?? bill!.today;
   const uses = (single ?? bill!).uses.filter((u) => u.amount > 0);
@@ -207,6 +207,9 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
       if (kind !== "cash" && prices.down.trim() === "") return "กรุณาใส่เงินดาวน์ ถ้าไม่มีให้ใส่ 0";
       if (single.down > single.net) return "เงินดาวน์ต้องไม่เกินราคาหลังหักส่วนลด";
       if (kind === "finance_company" && !finance.company.trim()) return "กรุณาใส่ชื่อบริษัทไฟแนนซ์";
+      if (kind === "finance_company" && finance.commission === "known" && single.commission <= 0) {
+        return "กรุณาใส่ยอดค่าคอม ถ้ายังไม่ทราบให้เลือก รอทราบยอด";
+      }
       if (Object.values(prices).some((v) => toNum(v) < 0)) return "จำนวนเงินต้องไม่ติดลบ";
     }
     if (today > 0 && slipMissing(how)) return "รับเงินโอนต้องแนบสลิป";
@@ -275,6 +278,7 @@ export default function SaleModal({ preset, onClose, onSaved }: { preset: SalePr
             ...(kind === "finance_company" && {
               finance_company_name: finance.company.trim(),
               ...(f.commission > 0 && { commission_amount: f.commission }),
+              commission_awaited: f.commissionAwaited,
               ...(finance.reference.trim() && { finance_reference_number: finance.reference.trim() }),
               financial_institution_id: institutions.find((i) => i.name === finance.company.trim())?.id,
             }),

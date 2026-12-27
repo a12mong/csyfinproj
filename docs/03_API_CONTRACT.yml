@@ -213,6 +213,8 @@ endpoints:
           payment_method: "cash | installment | finance_company"
           finance_company_name?: "string — required when payment_method is finance_company"
           finance_reference_number?: "string — optional reference from finance company"
+          commission_amount?: "number — agreed on, including VAT; listed as expected"
+          commission_awaited?: "boolean — a commission will come, the amount is not known yet; not together with commission_amount"
           addon_ids?: string[]
           deposits?: "[{ id, amount? }] — booking deposits of this customer, taken off what is paid today; no amount = as much as fits"
           transfer_fee?: "number — money left for the registration book; becomes a deposit"
@@ -249,6 +251,47 @@ endpoints:
       errors:
         400: "More than the finance company still owes, or nothing at all"
         409: "Not a sale through a finance company, cancelled, or already received in full"
+
+    - method: PUT
+      path: /api/v1/sales/:id/commission
+      description: "Say what is known of the commission before it comes in. A known amount is listed as expected; it is no income yet"
+      auth: "sales.edit or payments.edit"
+      request:
+        body:
+          state: "awaited | known | none"
+          amount?: "number — with known: including VAT, before tax is withheld"
+      response:
+        200: { data: SaleWithDetails }
+      errors:
+        409: "Not a sale through a finance company, cancelled, or a commission has already come in"
+
+    - method: GET
+      path: /api/v1/sales/commissions-waiting
+      description: "Sales whose commission has not come in, by finance company, the oldest first"
+      auth: "sales.view"
+      response:
+        200:
+          data: "[{ company: { id, name }, sales: [{ id, saleDate, daysWaiting, financeReferenceNumber, customer, motorcycle, commission, payoutWaiting }] }] — commission null = amount not known"
+          total: "number — sales"
+
+    - method: POST
+      path: /api/v1/sales/commission-transfers
+      description: |
+        One transfer with the commissions of several sales of one finance company. Makes a
+        payment for each sale, all with the same batch_id, that waits for approval.
+      auth: "sales.edit or payments.edit"
+      request:
+        content_type: "application/json, or multipart as for POST /sales"
+        body:
+          received_on: "string — not in the future, at most 365 days back"
+          received_total: "number — what reached the account; must be the commissions less the tax withheld"
+          withheld_tax?: "number — for all sales together; divided over them by commission"
+          sales: "[{ id, commission }] — 1 to 100; commission including VAT and the tax withheld"
+      response:
+        201: { data: "{ batch_id, sales, received_total }", warnings?: "string[]" }
+      errors:
+        400: "The amounts do not add up, or the sales belong to different finance companies"
+        409: "One of the sales does not wait for a commission any more"
 
     - method: PATCH
       path: /api/v1/sales/:id
@@ -1177,8 +1220,9 @@ workflows:
     description: "Financing through external company (e.g. bank, leasing)"
     steps:
       - "POST /api/v1/sales (payment_method: finance_company, finance_company_name: '...')"
-      - "→ The rest of the price and the commission are listed as expected"
+      - "→ The rest of the price is listed as expected, and the commission too when its amount is known"
       - "POST /api/v1/sales/:id/finance-money — when the transfer is in the bank, once or in parts"
+      - "PUT /api/v1/sales/:id/commission, POST /api/v1/sales/commission-transfers — a commission that is known later"
       - "PATCH /api/v1/payments/:id/verify — approve; each gets its tax invoice"
 
   wholesale_sale:

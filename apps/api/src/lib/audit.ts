@@ -139,6 +139,8 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "POST late-fees/contracts/:id/waive": "ยกเว้นค่าปรับ",
   "POST payments": "บันทึกการรับชำระ",
   "POST sales/:id/finance-money": "บันทึกเงินที่ไฟแนนซ์โอนเข้า",
+  "PUT sales/:id/commission": "ระบุค่าคอมจากไฟแนนซ์",
+  "POST sales/commission-transfers": "บันทึกเงินโอนค่าคอมหลายคัน",
   "POST wholesale-bills": "ออกบิลขายส่ง",
   "POST wholesale-bills/:id/cancel": "ยกเลิกบิลขายส่งหรือรถในบิล",
   "POST wholesale-bills/:id/tax-invoice": "ออกใบกำกับภาษีของบิลขายส่ง",

@@ -403,8 +403,17 @@ export default function SaleDetailPage() {
             ...(!isWholePrice
               ? [{ label: financedLabel, value: formatPrice(sale.financeAmount) }]
               : []),
-            ...(isFinanceCompany && toNum(sale.commissionAmount) > 0
-              ? [{ label: "ค่าคอมมิชชัน", value: formatPrice(sale.commissionAmount) }]
+            ...(isFinanceCompany
+              ? [
+                  {
+                    label: "ค่าคอมมิชชัน",
+                    value: sale.commissionAwaited
+                      ? "รอทราบยอด"
+                      : toNum(sale.commissionAmount) > 0
+                        ? formatPrice(sale.commissionAmount)
+                        : "ไม่มีหรือไม่ได้ระบุ",
+                  },
+                ]
               : []),
             ...(sale.invoiceCustomer
               ? [{ label: "ผู้รับใบกำกับ", value: sale.invoiceCustomer.name }]
