@@ -50,6 +50,18 @@ pnpm dev
 
 See `docs/01_ARCHITECTURE.yml` for full system architecture.
 
+## Showing a motorcycle
+
+Wherever a motorcycle is shown, on a screen or on paper, four things come together and in this
+order: แบบ/รุ่นรถ, สี, หมายเลขตัวถัง, หมายเลขเครื่อง. Don't write them out by hand:
+
+- **Screens:** `apps/web/src/components/Bike.tsx`. `BikeHeads` and `BikeCells` give a table its four
+  columns (one column below 1280 px), `BikeText` is for cards, choices and dialogs, `BikeList` for
+  the page of one motorcycle or sale. An engine number that is not known yet shows as ยังไม่มี.
+- **API answers:** select `BIKE_FIELDS` from `apps/api/src/lib/bike.ts`, or the screen can't show them.
+- **Papers and reports:** `bikeCells`, `bikeText` and `bikeNumbers` from the same file, and
+  `bikeColumns` with `bikeOnReport` from `modules/reports/report.ts`.
+
 ## API Reference
 
 See `docs/03_API_CONTRACT.yml` for complete API endpoint documentation.

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { BikeCells, BikeHeads } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, alertInfo, confirm } from "@/lib/swal";
@@ -533,32 +534,29 @@ export default function ContractDetailPage() {
                     <thead>
                       <tr className="border-b border-gray-100 bg-gray-50">
                         <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่</th>
-                        <th className="text-left px-5 py-3 font-medium text-gray-500">รถจักรยานยนต์</th>
+                        <BikeHeads className="text-left px-5 py-3 font-medium text-gray-500" />
                         <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดผ่อนกับร้าน</th>
-                        <th className="px-5 py-3" />
                       </tr>
                     </thead>
                     <tbody>
                       {contract.contractSales.map((cs) => (
                         <tr key={cs.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                          <td className="px-5 py-3 text-gray-600">{formatDate(cs.sale.saleDate)}</td>
-                          <td className="px-5 py-3">
-                            <p className="font-medium text-gray-900">
-                              {cs.sale.motorcycle.brand} {cs.sale.motorcycle.model}{" "}
-                              {cs.sale.motorcycle.year}
-                            </p>
-                            <p className="text-xs text-gray-500">{cs.sale.motorcycle.chassisNumber}</p>
-                          </td>
-                          <td className="px-5 py-3 text-right text-gray-900">
-                            {formatPrice(cs.sale.financeAmount)}
-                          </td>
-                          <td className="px-5 py-3 text-right">
+                          <td className="px-5 py-3 text-gray-600">
+                            {formatDate(cs.sale.saleDate)}
                             <Link
                               href={`/sales/${cs.sale.id}`}
-                              className="text-primary-600 hover:text-primary-700 text-xs font-medium"
+                              className="block text-primary-600 hover:text-primary-700 text-xs font-medium"
                             >
-                              ดูรายละเอียด
+                              ดูรายการขาย
                             </Link>
+                          </td>
+                          <BikeCells
+                            bike={cs.sale.motorcycle}
+                            note={`ปี ${cs.sale.motorcycle.year}`}
+                            className="text-left px-5 py-3"
+                          />
+                          <td className="px-5 py-3 text-right text-gray-900">
+                            {formatPrice(cs.sale.financeAmount)}
                           </td>
                         </tr>
                       ))}

@@ -3,7 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import { calculateVat } from "../../lib/vat.js";
 import { satang, sumOf } from "../finance/money.js";
 import { count, dayBefore, money, monthOf, periodText } from "./format.js";
-import { visible, type Report, type ReportContext, type Row, type Sheet } from "./report.js";
+import { bikeColumns, bikeOnReport, visible, type Report, type ReportContext, type Row, type Sheet } from "./report.js";
 import {
   bikeEvents,
   bikeInvoices,
@@ -125,7 +125,7 @@ export async function stockMovement({ period, dates }: ReportContext): Promise<R
       opening,
       moves,
       dates,
-      ({ bike }) => [bike.color, bike.engineNumber ?? "-", bike.chassisNumber]
+      ({ bike }) => bikeOnReport(bike)
     );
   });
 
@@ -149,12 +149,10 @@ export async function stockMovement({ period, dates }: ReportContext): Promise<R
       period: covered,
       orientation: "landscape",
       columns: [
-        { label: "วันที่", width: 22 },
-        { label: "รายการ", width: 24 },
-        { label: "เลขที่เอกสาร", width: 40 },
-        { label: "สี", width: 30 },
-        { label: "เลขเครื่อง", width: 40 },
-        { label: "เลขตัวถัง", width: 45 },
+        { label: "วันที่", width: 19 },
+        { label: "รายการ", width: 22 },
+        { label: "เลขที่เอกสาร", width: 34 },
+        ...bikeColumns(51, 24, 36, 28),
         ...quantityColumns,
       ],
       rows: bikeRows,
@@ -233,10 +231,7 @@ function bikesOnHand(bikes: StockBike[], { period, dates, seesCost }: ReportCont
         count(i + 1),
         dates.date(receipt.day),
         receipt.supplierInvoice ?? "-",
-        modelKey(bike),
-        bike.color,
-        bike.engineNumber ?? "-",
-        bike.chassisNumber,
+        ...bikeOnReport(bike),
         ...(seesCost ? [hasCost(bike) ? money(bike.costPrice) : "-", money(bike.costVat)] : []),
         sale ? dates.date(sale.saleDate) : "",
         sale ? bikeInvoices(sale).join(", ") || "-" : "",
@@ -276,19 +271,16 @@ function bikesOnHand(bikes: StockBike[], { period, dates, seesCost }: ReportCont
       period: `ณ วันที่ ${dates.date(to)}`,
       orientation: "landscape",
       columns: visible([
-        { label: "ลำดับ", width: 11, align: "right" },
-        { label: "วันที่รับเข้า", width: 19 },
-        { label: "ใบกำกับภาษีซื้อ", width: 27 },
-        { label: "รถรุ่น", width: 18 },
-        { label: "สีรถ", width: 21 },
-        { label: "เลขเครื่อง", width: 27 },
-        { label: "เลขตัวถัง", width: 35 },
-        seesCost && { label: "ราคาซื้อ", width: 19, align: "right" },
-        seesCost && { label: "ภาษีซื้อ", width: 17, align: "right" },
-        { label: "วันที่ขาย", width: 19 },
-        { label: "ใบกำกับภาษีขาย", width: 32 },
-        { label: "ราคาขาย", width: 19, align: "right" },
-        { label: "ภาษีขาย", width: 17, align: "right" },
+        { label: "ลำดับ", width: 8, align: "right" },
+        { label: "วันที่รับเข้า", width: 18.5 },
+        { label: "ใบกำกับภาษีซื้อ", width: 23 },
+        ...bikeColumns(37.5, 17, 34.5, 25),
+        seesCost && { label: "ราคาซื้อ", width: 17, align: "right" },
+        seesCost && { label: "ภาษีซื้อ", width: 14.5, align: "right" },
+        { label: "วันที่ขาย", width: 18.5 },
+        { label: "ใบกำกับภาษีขาย", width: 31 },
+        { label: "ราคาขาย", width: 18, align: "right" },
+        { label: "ภาษีขาย", width: 14.5, align: "right" },
       ]),
       rows,
       empty: "ไม่มีรถในสต็อก ณ วันนี้",

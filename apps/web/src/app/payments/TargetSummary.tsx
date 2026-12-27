@@ -1,3 +1,4 @@
+import { BikeText } from "@/components/Bike";
 import { formatDate, formatPrice, installmentLabel, sumMoney, todayLocalISO } from "@/lib/format";
 import { allocate, bikesOf, owedOn } from "./helpers";
 import type { OpenInstallment, Target } from "./types";
@@ -30,9 +31,10 @@ export function ContractBalance({
         <p className="font-semibold">
           {contract.customer?.name} · <span className="font-mono">{contract.contractNumber}</span>
         </p>
-        <p className="text-xs text-gray-600">
-          {[contract.customer?.phone && `โทร ${contract.customer.phone}`, ...bikesOf(contract)].filter(Boolean).join(" · ")}
-        </p>
+        {contract.customer?.phone && <p className="text-xs text-gray-600">โทร {contract.customer.phone}</p>}
+        {bikesOf(contract).map((bike) => (
+          <BikeText key={bike.chassisNumber} bike={bike} />
+        ))}
       </div>
       {installments.length === 0 ? (
         <Notice tone="success">ทุกงวดมีรายการรับชำระครบแล้ว (รวมที่รออนุมัติ)</Notice>

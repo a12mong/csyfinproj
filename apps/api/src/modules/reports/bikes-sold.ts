@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { BIKE_FIELDS, type BikeFields } from "../../lib/bike.js";
 import { prisma } from "../../lib/prisma.js";
 import { satang } from "../finance/money.js";
 import { asMoments, count, dayAfter, dayOf } from "./format.js";
@@ -7,7 +8,7 @@ import { bikeInvoices, WHOLESALE_DOCUMENTS } from "./stock-events.js";
 const KIND = { cash: "เงินสด", installment: "ผ่อนกับร้าน", finance_company: "ไฟแนนซ์", wholesale: "ขายส่ง" } as const;
 
 const saleInclude = {
-  motorcycle: { select: { engineNumber: true, costPrice: true, costVat: true } },
+  motorcycle: { select: { ...BIKE_FIELDS, costPrice: true, costVat: true } },
   wholesaleBill: WHOLESALE_DOCUMENTS,
   taxInvoices: {
     select: { invoiceNumber: true, type: true },
@@ -33,7 +34,7 @@ export interface SoldBike {
   day: Date;
   /** Contract, or the bill of a wholesale */
   contract: string | null;
-  engine: string | null;
+  bike: BikeFields;
   invoice: string | null;
   kind: string;
   /** Everything the customer pays for it, VAT included; on hire purchase with the interest */
@@ -61,12 +62,12 @@ function describe(sale: Sale): SoldBike {
   const cashPrice = satang(sale.totalPrice) - satang(sale.discountAmount);
   const installments = sale.paymentMethod === "installment" ? installmentsOf(sale) : null;
   const price = installments === null ? cashPrice : satang(sale.downPayment) + installments;
-  const { costPrice, costVat, engineNumber } = sale.motorcycle;
+  const { costPrice, costVat } = sale.motorcycle;
   const cost = satang(costPrice) + satang(costVat);
   return {
     day: sale.saleDate,
     contract: contractOf(sale)?.contractNumber ?? sale.wholesaleBill?.billNumber ?? null,
-    engine: engineNumber,
+    bike: sale.motorcycle,
     invoice: bikeInvoices(sale)[0] ?? null,
     kind: KIND[sale.paymentMethod],
     price: price / 100,

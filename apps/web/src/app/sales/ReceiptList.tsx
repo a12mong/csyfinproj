@@ -81,7 +81,12 @@ export function ReceiptList({ version, onChanged }: { version: number; onChanged
                 </td>
                 <td className={`${cell({ wide: true })} text-xs text-gray-600`}>
                   {r.lines.map((l, i) => (
-                    <p key={i}>{l.text}</p>
+                    <div key={i} className="min-w-[14rem] whitespace-normal">
+                      <p className="text-gray-900">{l.text}</p>
+                      {l.details.map((detail) => (
+                        <p key={detail}>{detail}</p>
+                      ))}
+                    </div>
                   ))}
                 </td>
                 <td className={`${cell({ right: true })} font-semibold tabular-nums ${r.voided_at ? "text-gray-400 line-through" : "text-gray-900"}`}>

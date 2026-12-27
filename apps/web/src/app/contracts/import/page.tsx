@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { BikeText } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
 import { useAuth } from "@/contexts/AuthContext";
@@ -254,7 +255,10 @@ function ContractImport() {
                     </td>
                     {c.summary ? (
                       <>
-                        <td className="px-4 py-3 text-gray-700">{c.summary.motorcycle ?? "—"}</td>
+                        {/* In one column: the result at the end of the row has to stay in sight */}
+                        <td className="px-4 py-3 text-gray-700">
+                          {c.summary.motorcycle ? <BikeText bike={c.summary.motorcycle} className="min-w-[10.5rem]" /> : "—"}
+                        </td>
                         <td className="px-4 py-3 text-right text-gray-900 whitespace-nowrap">
                           {formatPrice(c.summary.installment_amount)}
                           <p className="text-xs text-gray-500">{c.summary.num_installments} งวด</p>
@@ -277,7 +281,7 @@ function ContractImport() {
                     ) : (
                       <td colSpan={5} />
                     )}
-                    <td className="px-4 py-3 min-w-[260px] whitespace-normal">
+                    <td className="px-4 py-3 min-w-[240px] whitespace-normal">
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS[c.status].className}`}>
                         {STATUS[c.status].label}
                       </span>
