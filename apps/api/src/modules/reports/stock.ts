@@ -1,7 +1,7 @@
 import type { DateWriter } from "../../lib/dates.js";
 import { prisma } from "../../lib/prisma.js";
 import { calculateVat } from "../../lib/vat.js";
-import { satang, sumOf } from "../finance/money.js";
+import { satang, sumOf } from "../../lib/money.js";
 import { count, dayBefore, money, monthOf, periodText } from "./format.js";
 import { bikeColumns, bikeOnReport, visible, type Report, type ReportContext, type Row, type Sheet } from "./report.js";
 import {

@@ -1,26 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
-import { loginIdentifier } from "../modules/auth/auth.schemas.js";
-import { SETTING_KEYS, isSettingKey } from "../modules/settings/settings.service.js";
-import { prisma } from "./prisma.js";
-
-// ─── PDPA masking helpers ─────────────────────────────────────────────────────
-
-export function maskIdCard(id: string): string {
-  if (!id || id.length < 6) return "*".repeat(id?.length ?? 0);
-  return id.slice(0, 2) + "*".repeat(id.length - 5) + id.slice(-3);
-}
-
-export function maskPhone(phone: string): string {
-  const digits = phone ?? "";
-  if (digits.length < 5) return "*".repeat(digits.length);
-  return digits.slice(0, 3) + "***" + digits.slice(-3);
-}
-
-export function maskEmail(email: string): string {
-  const [local, domain] = (email ?? "").split("@");
-  if (!domain) return "***";
-  return (local ?? "").slice(0, 2) + "***@" + domain;
-}
+import { loginIdentifier } from "../auth/index.js";
+import { getSetting, isSettingKey, SETTING_KEYS } from "../settings/index.js";
+import { maskEmail, maskIdCard, maskPhone } from "../../lib/mask.js";
+import { prisma } from "../../lib/prisma.js";
 
 // Keys stripped or masked before anything is written to the audit trail
 const STRIP_KEYS = new Set([
@@ -399,7 +381,6 @@ export async function auditSystem(entry: {
 export function startAuditRetentionJob() {
   const run = async () => {
     try {
-      const { getSetting } = await import("../modules/settings/settings.service.js");
       // Never less than the setting's own minimum: a bad value stored earlier must not empty the log
       const days = Math.max(30, parseInt((await getSetting("audit_retention_days")) ?? "365") || 365);
       const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { emailSchema, nameSchema, newPasswordSchema, usernameSchema } from "../auth/auth.schemas.js";
+import { emailSchema, nameSchema, newPasswordSchema, usernameSchema } from "../auth/index.js";
 
 export const listUsersQuerySchema = z.object({
   role: z.enum(["admin", "staff", "viewer"]).optional(),

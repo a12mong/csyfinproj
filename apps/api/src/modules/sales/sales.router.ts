@@ -7,8 +7,7 @@ import {
   listSalesSchema,
   updateSaleSchema,
 } from "./sales.schemas.js";
-import { commissionsWaiting, receiveCommissions, stateCommission } from "./commissions.js";
-import { receiveFinanceMoney } from "./finance-money.js";
+import { commissionsWaiting, receiveCommissions, receiveFinanceMoney, stateCommission } from "../payments/index.js";
 import { createSale, listSales, getSaleDetail, updateSale } from "./sales.service.js";
 import { formWithSlip, invalid, slipUrl } from "../../lib/form.js";
 import { requireAnyPermission, requireAuth, requirePermission, userCan } from "../../middleware/auth.js";

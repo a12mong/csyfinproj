@@ -7,7 +7,7 @@ import type {
   UpdateUserInput,
   ResetPasswordInput,
 } from "./users.schemas.js";
-import { createDefaultPermissions } from "../permissions/permissions.service.js";
+import { createDefaultPermissions } from "../permissions/index.js";
 
 export interface UserDto {
   id: string;

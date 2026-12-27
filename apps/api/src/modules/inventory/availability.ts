@@ -1,6 +1,6 @@
 import { httpError } from "../../lib/http-error.js";
 import type { Tx } from "../../lib/locks.js";
-import { UNKNOWN_MODEL } from "../bike-cards/match.js";
+import { UNKNOWN_MODEL } from "../bike-cards/index.js";
 
 // Whether a motorcycle is in stock, held for a booking or sold. Always an update
 // that names the state it expects, so two people at once can't both get it.
@@ -61,6 +61,12 @@ export async function reserveBike(tx: Tx, id: string, depositId: string): Promis
     select: { depositNumber: true, customer: { select: { name: true } } },
   });
   if (other) throw httpError(409, `รถคันนี้ ${other.customer.name} จองไว้แล้ว (${other.depositNumber})`);
+}
+
+/** Hold a motorcycle for a booking whose money came back, if it is still in stock and nobody else booked it. */
+export async function holdBikeAgain(tx: Tx, id: string, depositId: string): Promise<void> {
+  if ((await tx.customerDeposit.count({ where: { ...openBooking(id), id: { not: depositId } } })) > 0) return;
+  await tx.motorcycle.updateMany({ where: { id, status: "in_stock" }, data: { status: "reserved" } });
 }
 
 /** Let go of a motorcycle, unless another booking holds it. */

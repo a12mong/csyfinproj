@@ -16,7 +16,7 @@ import {
   updateCustomer,
 } from "./customers.service.js";
 import { requireAuth, requirePermission, requireRole, userCan } from "../../middleware/auth.js";
-import { getSetting } from "../settings/settings.service.js";
+import { getSetting } from "../settings/index.js";
 import { httpError, parsePaging, sendError } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
 import { uploadCustomerDocs, SECURE_UPLOAD_DIR, verifyUploadedFiles } from "../../lib/upload.js";

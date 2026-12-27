@@ -2,7 +2,7 @@
  * Money maths of a supplier invoice, done in satang (integers) so results match
  * the paper to the last satang.
  *
- * This file exists twice, word for word: apps/api/src/modules/grn/document-math.ts
+ * This file exists twice, word for word: apps/api/src/lib/document-math.ts
  * and apps/web/src/lib/document-math.ts, so the form shows what the API will
  * store. A unit test fails when they differ.
  */

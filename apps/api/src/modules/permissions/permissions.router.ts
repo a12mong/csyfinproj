@@ -6,7 +6,7 @@ import {
   getUserPermissions,
   updateUserPermissions,
 } from "./permissions.service.js";
-import { PAGES } from "../roles/roles.service.js";
+import { PAGES } from "../../lib/permissions.js";
 
 export const permissionsRouter: IRouter = Router();
 

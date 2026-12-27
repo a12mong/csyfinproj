@@ -4,14 +4,25 @@ import { todayInBangkok } from "../../lib/dates.js";
 import { httpError } from "../../lib/http-error.js";
 import { FRESH_READS, lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import { prisma } from "../../lib/prisma.js";
-import { satang, sumOf } from "../finance/money.js";
+import { satang, sumOf } from "../../lib/money.js";
 import { expectAmount, financeRefusal, financeRows, takeCommission, type Arrived } from "./finance-money.js";
-import type { CommissionStateInput, CommissionTransferInput } from "./sales.schemas.js";
 
 // What a finance company pays for a sale is often known only weeks later, on its
 // statement or with the transfer itself. Until then the sale says that it waits
 // (commissionAwaited). A stated amount is a payment that is expected, like the rest
 // of the price. Neither counts as income before the money is here.
+
+/** What is known of a commission that has not come in: see commissionStateSchema of the sales */
+export type CommissionStateInput = { state: "awaited" | "none" } | { state: "known"; amount: number };
+
+/** One transfer with the commissions of several sales: see commissionTransferSchema of the sales */
+export interface CommissionTransferInput {
+  received_on: string;
+  received_total: number;
+  withheld_tax: number;
+  sales: Array<{ id: string; commission: number }>;
+  slip_image?: string;
+}
 
 /** Payments that a finance company still has to send: see isExpected in finance-money.ts */
 const EXPECTED = { verified: false, rejectedAt: null, batchId: null } satisfies Prisma.PaymentWhereInput;

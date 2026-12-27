@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
+import { getEffectivePermissions, legacyEnumPermissions } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
 
 export interface AuthPayload {
@@ -113,9 +114,6 @@ type PermissionPage =
  * for users not yet assigned a Role row. Admins always get everything.
  */
 export async function resolveUserPermissions({ role, roleId }: Pick<AuthPayload, "role" | "roleId">): Promise<Record<string, boolean>> {
-  const { getEffectivePermissions, legacyEnumPermissions } = await import(
-    "../modules/roles/roles.service.js"
-  );
   return roleId ? getEffectivePermissions(roleId) : legacyEnumPermissions(role);
 }
 

@@ -1,17 +1,12 @@
 import { z } from "zod";
 import { bahtAmount, counterChannel, positiveBaht, shortText } from "../../lib/form.js";
+import { depositUses } from "../deposits/index.js";
 
 export const creditDays = z
   .number({ invalid_type_error: "จำนวนวันเครดิตไม่ถูกต้อง", required_error: "กรุณาระบุจำนวนวันเครดิต" })
   .int("จำนวนวันเครดิตต้องเป็นจำนวนเต็ม")
   .min(0, "จำนวนวันเครดิตต้องไม่ติดลบ")
   .max(365, "จำนวนวันเครดิตต้องไม่เกิน 365 วัน");
-
-export const depositUses = z
-  .array(z.object({ id: z.string().uuid(), amount: positiveBaht.optional() }))
-  .max(20)
-  .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, "เลือกมัดจำซ้ำ")
-  .default([]);
 
 export const cancelReason = shortText(500).refine(
   (v) => (v ?? "").length >= 3,

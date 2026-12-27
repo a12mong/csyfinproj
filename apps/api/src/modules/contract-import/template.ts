@@ -7,7 +7,7 @@ import {
   type CellKind,
   type ColumnDef,
 } from "./columns.js";
-import { MAX_RATE } from "../contracts/installment-schedule.js";
+import { MAX_RATE } from "../contracts/index.js";
 
 const FONT = { name: "Tahoma", size: 10 };
 const NAVY = "FF1F3864";

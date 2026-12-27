@@ -16,20 +16,15 @@ import type {
   ListContractsQuery,
   PreviewScheduleInput,
 } from "./contracts.schemas.js";
-import {
-  buildSchedule,
-  DEFAULT_ROUNDING,
-  formatBaht,
-  type Schedule,
-} from "./installment-schedule.js";
+import { buildSchedule, DEFAULT_ROUNDING, formatBaht, type Schedule } from "./installment-schedule.js";
 import { scheduleLockReason, termsOf } from "./schedule-edit.service.js";
 import {
   assessContract,
   completeSalesOfContract,
   defaultLateFeeTerms,
   lateFeeColumns,
-} from "../late-fees/late-fees.service.js";
-import { toTerms } from "../late-fees/late-fees.schemas.js";
+  toTerms,
+} from "../late-fees/index.js";
 
 type Db = typeof prisma | Tx;
 

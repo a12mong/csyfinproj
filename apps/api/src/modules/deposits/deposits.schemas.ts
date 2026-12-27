@@ -4,6 +4,13 @@ import { counterChannel, positiveBaht, shortText } from "../../lib/form.js";
 
 const day = businessDate({ maxFutureDays: 0, maxPastDays: 365 });
 
+/** Deposits a sale or a bill is paid with */
+export const depositUses = z
+  .array(z.object({ id: z.string().uuid(), amount: positiveBaht.optional() }))
+  .max(20)
+  .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, "เลือกมัดจำซ้ำ")
+  .default([]);
+
 export const createDepositSchema = z
   .object({
     kind: z.enum(["booking", "transfer_fee"]),

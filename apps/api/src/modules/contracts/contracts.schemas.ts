@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { businessDate } from "../../lib/dates.js";
-import { lateFeeTermsSchema } from "../late-fees/late-fees.schemas.js";
+import { lateFeeTermsSchema } from "../late-fees/index.js";
 import { MAX_RATE, ROUNDING_STEPS, type RoundingStep } from "./installment-schedule.js";
 
 export const contractStatusEnum = z.enum(["active", "completed", "defaulted", "cancelled"]);

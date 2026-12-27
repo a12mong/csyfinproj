@@ -2,7 +2,7 @@ import { prisma } from "../../lib/prisma.js";
 import { httpError } from "../../lib/http-error.js";
 import { getShop } from "../../lib/shop.js";
 import type { PermissionKey } from "../../middleware/auth.js";
-import { getPaperDates } from "../settings/settings.service.js";
+import { getPaperDates } from "../settings/index.js";
 import { dailyCashFlow } from "./cash-flow.js";
 import { customerDeposits } from "./customer-deposits.js";
 import type { Period, Report, ReportContext, ReportKey } from "./report.js";
