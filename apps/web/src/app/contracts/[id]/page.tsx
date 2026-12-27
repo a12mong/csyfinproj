@@ -11,50 +11,19 @@ import { useAuth } from "@/contexts/AuthContext";
 import FormModal from "@/components/FormModal";
 import EditScheduleForm from "@/components/EditScheduleForm";
 import Select from "@/components/Select";
-import StatusBadge from "@/components/StatusBadge";
+import StatusBadge, { ContractBadge, InstallmentBadge, PaymentStateText } from "@/components/StatusBadge";
 import { paymentNoteParts } from "@/lib/paymentNotes";
-import { PAYMENT_STATE_LABELS, paymentState, type PaymentState } from "@/lib/paymentStatus";
+import { isPaidUnapproved, paymentState } from "@/lib/paymentStatus";
 import LateFeeCard from "./LateFeeCard";
-import { formatPrice, formatDate, TH, interestRateLabel, installmentLabel, isAdvancePartial, sumMoney, todayLocalISO, toNum, round2, outstanding } from "@/lib/format";
+import { formatPrice, formatDate, TH, interestRateLabel, isAdvancePartial, sumMoney, toNum, round2, outstanding } from "@/lib/format";
 import type { ContractDetail, ContractLateFees, ContractParty, ContractPayment } from "@csyfinproj/shared";
+import { Badge, Button, HeadRow, Label, Notice, PageHeader, Textarea, Th, type Tone } from "@/components/ui";
 
 // ─── Status configs ────────────────────────────────────────────────────────────
-
-const CONTRACT_STATUS_STYLES: Record<string, string> = {
-  active: "bg-blue-50 text-blue-700",
-  completed: "bg-green-50 text-green-700",
-  defaulted: "bg-red-50 text-red-700",
-  cancelled: "bg-gray-100 text-gray-500",
-};
 
 type ContractStatus = ContractDetail["status"];
 type InstallmentPayment = ContractPayment & { taxInvoices?: Array<{ id: string; invoiceNumber: string }> };
 type InstallmentRow = ContractDetail["installments"][number] & { payments?: InstallmentPayment[] };
-
-/** Label and color of an installment as of today. */
-function installmentBadge(inst: InstallmentRow, contractStatus: ContractStatus): { label: string; className: string } {
-  if (inst.status === "paid") {
-    return hasWaitingPayment(inst)
-      ? { label: "จ่ายครบ รออนุมัติ", className: "bg-yellow-50 text-yellow-700" }
-      : { label: installmentLabel(inst), className: "bg-green-50 text-green-700" };
-  }
-  // Nothing is due on a cancelled contract any more
-  if (contractStatus === "cancelled") return { label: "ยกเลิก", className: "bg-gray-100 text-gray-500" };
-  if (inst.dueDate.slice(0, 10) < todayLocalISO()) {
-    return { label: installmentLabel(inst), className: "bg-red-50 text-red-700" };
-  }
-  if (inst.status === "partially_paid") return { label: installmentLabel(inst), className: "bg-sky-50 text-sky-700" };
-  return { label: installmentLabel(inst), className: "bg-gray-100 text-gray-600" };
-}
-
-const hasWaitingPayment = (inst: InstallmentRow) =>
-  (inst.payments ?? []).some((p) => !p.isLateFee && paymentState(p) === "pending");
-
-const PAYMENT_STATE_TEXT: Record<PaymentState, string> = {
-  approved: "text-green-600",
-  pending: "text-amber-500",
-  rejected: "text-red-600",
-};
 
 /** Statuses staff can move a contract to from the one it has. */
 const NEXT_STATUSES: Record<ContractStatus, ContractStatus[]> = {
@@ -82,10 +51,10 @@ const CONTRACT_PARTY_ROLE_SHORT: Record<ContractParty["role"], string> = {
   seller: "ผู้ขาย",
 };
 
-const CONTRACT_PARTY_ROLE_STYLES: Record<ContractParty["role"], string> = {
-  owner: "bg-purple-50 text-purple-700",
-  buyer: "bg-blue-50 text-blue-700",
-  seller: "bg-green-50 text-green-700",
+const CONTRACT_PARTY_ROLE_TONES: Record<ContractParty["role"], Tone> = {
+  owner: "purple",
+  buyer: "blue",
+  seller: "green",
 };
 
 // ─── Info Row component ────────────────────────────────────────────────────────
@@ -202,13 +171,8 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
   return (
     <div className="space-y-3">
       <div>
-        <label htmlFor="contract-status" className="block text-sm font-medium text-gray-700 mb-1">สถานะ</label>
-        <Select
-          id="contract-status"
-          value={status}
-          onChange={(e) => setStatus(e.target.value as ContractStatus)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-        >
+        <Label htmlFor="contract-status">สถานะ</Label>
+        <Select id="contract-status" value={status} onChange={(e) => setStatus(e.target.value as ContractStatus)}>
           {NEXT_STATUSES[contract.status]
             .filter((s) => !(s === "cancelled" && adminMustCancel))
             .map((s) => (
@@ -220,21 +184,19 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
         )}
       </div>
       {blocked && (
-        <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <Notice role="alert" tone="warning">
           <p className="font-medium">ยังปิดสัญญาไม่ได้</p>
           <ul className="mt-1 space-y-0.5">
             {owed > 0 && <li>ค้างค่างวด {formatPrice(owed)}</li>}
             {(lateFees ?? 0) > 0 && <li>ค้างค่าปรับ {formatPrice(lateFees)}</li>}
             {waiting.length > 0 && <li>รออนุมัติ {waiting.length} รายการ รวม {formatPrice(waitingAmount)}</li>}
           </ul>
-        </div>
+        </Notice>
       )}
       {cancelling && (
         <div>
-          <label htmlFor="contract-cancel-reason" className="block text-sm font-medium text-gray-700 mb-1">
-            เหตุผลที่ยกเลิก <span className="text-red-500">*</span>
-          </label>
-          <textarea
+          <Label htmlFor="contract-cancel-reason" required>เหตุผลที่ยกเลิก</Label>
+          <Textarea
             id="contract-cancel-reason"
             rows={2}
             maxLength={500}
@@ -245,29 +207,29 @@ function UpdateStatusPanel({ contract, onUpdated }: { contract: ContractDetail; 
             }}
             aria-invalid={cancelReasonError !== null}
             placeholder="เช่น ลูกค้าเปลี่ยนใจ, ทำสัญญาผิดคัน"
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 resize-none"
+            className="resize-none"
           />
           {cancelReasonError && <p role="alert" className="mt-1 text-xs text-red-600">{cancelReasonError}</p>}
         </div>
       )}
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">หมายเหตุ</label>
-        <textarea
+        <Label>หมายเหตุ</Label>
+        <Textarea
           rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 resize-none"
+          className="resize-none"
           placeholder="หมายเหตุเพิ่มเติม (ไม่บังคับ)…"
         />
       </div>
-      <button
-        type="button"
+      <Button
         onClick={handleSave}
         disabled={saving || blocked || (!changesStatus && !notesChanged)}
-        className="w-full px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
+        variant="primary"
+        className="w-full"
       >
         {saving ? "กำลังบันทึก…" : "บันทึกการเปลี่ยนแปลง"}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -345,9 +307,7 @@ export default function ContractDetailPage() {
     return (
       <DashboardLayout>
         <div className="px-8 py-8">
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error ?? "ไม่พบสัญญา"}
-          </div>
+          <Notice tone="error">{error ?? "ไม่พบสัญญา"}</Notice>
           <Link href="/contracts" className="mt-4 inline-block text-sm text-primary-600 hover:underline">
             ← กลับไปหน้าสัญญา
           </Link>
@@ -359,7 +319,7 @@ export default function ContractDetailPage() {
   const installments: InstallmentRow[] = contract.installments;
   // An installment is marked paid when the money is recorded; it counts once that is approved
   const recordedInstallments = installments.filter((i) => i.status === "paid");
-  const waitingInstallments = recordedInstallments.filter(hasWaitingPayment).length;
+  const waitingInstallments = recordedInstallments.filter(isPaidUnapproved).length;
   const paidInstallments = recordedInstallments.length - waitingInstallments;
   const installmentPayments = paymentsOf(contract).filter((p) => !p.isLateFee);
   const totalPaid = sumMoney(installmentPayments.filter((p) => paymentState(p) === "approved"), (p) => p.amount);
@@ -396,16 +356,8 @@ export default function ContractDetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
           <div>
             <div className="flex items-center gap-3 mb-1">
-              <h1 className="text-2xl font-bold text-gray-900 font-mono whitespace-nowrap">
-                {contract.contractNumber}
-              </h1>
-              <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                  CONTRACT_STATUS_STYLES[contract.status] ?? "bg-gray-100 text-gray-500"
-                }`}
-              >
-                {TH.contractStatus[contract.status] ?? contract.status}
-              </span>
+              <PageHeader title={contract.contractNumber} className="mb-0" />
+              <ContractBadge status={contract.status} />
             </div>
             <p className="text-sm text-gray-500">
               ลูกค้า: <span className="font-medium text-gray-700">{contract.customer.name}</span>
@@ -414,25 +366,10 @@ export default function ContractDetailPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => handlePrint("full")}
-              className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
-            >
-              พิมพ์สัญญาฉบับเต็ม
-            </button>
-            <button
-              onClick={() => handlePrint("cover")}
-              className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              พิมพ์ใบปะหน้า
-            </button>
+            <Button onClick={() => handlePrint("full")} variant="primary">พิมพ์สัญญาฉบับเต็ม</Button>
+            <Button onClick={() => handlePrint("cover")}>พิมพ์ใบปะหน้า</Button>
             {canEdit && (
-              <button
-                onClick={() => setShowActions((v) => !v)}
-                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-              >
-                {showActions ? "ซ่อนเมนูจัดการ" : "จัดการสัญญา"}
-              </button>
+              <Button onClick={() => setShowActions((v) => !v)}>{showActions ? "ซ่อนเมนูจัดการ" : "จัดการสัญญา"}</Button>
             )}
           </div>
         </div>
@@ -508,13 +445,9 @@ export default function ContractDetailPage() {
                           {CONTRACT_PARTY_ROLE_LABELS[party.role] ?? party.role}
                         </p>
                       </div>
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                          CONTRACT_PARTY_ROLE_STYLES[party.role] ?? "bg-gray-100 text-gray-500"
-                        }`}
-                      >
+                      <Badge tone={CONTRACT_PARTY_ROLE_TONES[party.role] ?? "gray"}>
                         {CONTRACT_PARTY_ROLE_SHORT[party.role] ?? party.role}
-                      </span>
+                      </Badge>
                     </div>
                   ))}
                 </div>
@@ -532,11 +465,11 @@ export default function ContractDetailPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-gray-100 bg-gray-50">
-                        <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่</th>
+                      <HeadRow>
+                        <Th>วันที่</Th>
                         <BikeHeads className="text-left px-5 py-3 font-medium text-gray-500" />
-                        <th className="text-right px-5 py-3 font-medium text-gray-500">ยอดผ่อนกับร้าน</th>
-                      </tr>
+                        <Th align="right">ยอดผ่อนกับร้าน</Th>
+                      </HeadRow>
                     </thead>
                     <tbody>
                       {contract.contractSales.map((cs) => (
@@ -638,13 +571,7 @@ export default function ContractDetailPage() {
                   (contract.scheduleLockReason ? (
                     <span className="text-xs text-gray-400">แก้ตารางไม่ได้: {contract.scheduleLockReason}</span>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={openScheduleEdit}
-                      className="px-3 py-1.5 text-xs font-medium text-primary-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-                    >
-                      แก้ตารางค่างวด
-                    </button>
+                    <Button onClick={openScheduleEdit} size="sm">แก้ตารางค่างวด</Button>
                   ))}
               </div>
             </div>
@@ -656,7 +583,7 @@ export default function ContractDetailPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-gray-100 bg-gray-50">
+                    <HeadRow>
                       <th className="text-center px-2.5 2xl:px-4 py-3 font-medium text-gray-500">#</th>
                       <th className="text-left px-2.5 2xl:px-4 py-3 font-medium text-gray-500">กำหนดชำระ</th>
                       {hasAmortizationData && (
@@ -674,7 +601,7 @@ export default function ContractDetailPage() {
                       <th className="text-right px-2.5 2xl:px-4 py-3 font-medium text-gray-500">ชำระแล้ว</th>
                       <th className="text-left px-2.5 2xl:px-4 py-3 font-medium text-gray-500">การชำระเงินและใบกำกับ</th>
                       <th className="text-center px-2.5 2xl:px-4 py-3 font-medium text-gray-500">สถานะ</th>
-                    </tr>
+                    </HeadRow>
                   </thead>
                   <tbody>
                     {isFlat && downPayment > 0 && (
@@ -692,7 +619,6 @@ export default function ContractDetailPage() {
                     )}
                     {installments.map((inst) => {
                       const linkedPayments = inst.payments ?? [];
-                      const badge = installmentBadge(inst, contract.status);
                       return (
                         <tr key={inst.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
                           <td className="px-2.5 2xl:px-4 py-3 text-center text-gray-500">{inst.installmentNumber}</td>
@@ -752,9 +678,7 @@ export default function ContractDetailPage() {
                                     </div>
                                     <div className="flex justify-between text-[10px] text-gray-400">
                                       <span>{formatDate(p.paymentDate)}</span>
-                                      <span className={`${PAYMENT_STATE_TEXT[paymentState(p)]} font-semibold`}>
-                                        {PAYMENT_STATE_LABELS[paymentState(p)]}
-                                      </span>
+                                      <PaymentStateText payment={p} />
                                     </div>
                                     {/* Tax Invoices linked to this payment */}
                                     {p.taxInvoices?.map((inv) => (
@@ -783,11 +707,7 @@ export default function ContractDetailPage() {
 
                           <td className="px-2.5 2xl:px-4 py-3 text-center">
                             <div className="flex flex-col items-center">
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${badge.className}`}
-                              >
-                                {badge.label}
-                              </span>
+                              <InstallmentBadge installment={inst} cancelled={contract.status === "cancelled"} />
                               {inst.status === "partially_paid" && (
                                 <span
                                   className={`text-[10px] mt-1 font-semibold ${
@@ -827,12 +747,12 @@ export default function ContractDetailPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-gray-100 bg-gray-50">
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">วันที่</th>
-                      <th className="text-right px-5 py-3 font-medium text-gray-500">จำนวนเงิน</th>
-                      <th className="text-left px-5 py-3 font-medium text-gray-500">ช่องทาง</th>
-                      <th className="text-center px-5 py-3 font-medium text-gray-500">การอนุมัติ</th>
-                    </tr>
+                    <HeadRow>
+                      <Th>วันที่</Th>
+                      <Th align="right">จำนวนเงิน</Th>
+                      <Th>ช่องทาง</Th>
+                      <Th align="center">การอนุมัติ</Th>
+                    </HeadRow>
                   </thead>
                   <tbody>
                     {contract.payments.map((payment) => {

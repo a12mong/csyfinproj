@@ -78,7 +78,7 @@ export default function DateInput({ value, onChange, min, max, required, disable
     const box = field.current!.getBoundingClientRect();
     const below = box.bottom + 4;
     setCalendarAt({
-      left: Math.max(8, Math.min(box.left, window.innerWidth - CALENDAR.width - 8)),
+      left: Math.max(8, Math.min(box.left, document.documentElement.clientWidth - CALENDAR.width - 8)),
       top: below + CALENDAR.height <= window.innerHeight ? below : Math.max(8, box.top - CALENDAR.height - 4),
     });
   }

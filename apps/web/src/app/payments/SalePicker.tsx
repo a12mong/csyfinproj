@@ -8,7 +8,8 @@ import { TH, formatDate, formatPrice } from "@/lib/format";
 import { isLive, lookupError, useLatest } from "./helpers";
 import type { PickerProps } from "./ContractPickers";
 import type { Receivable, SaleDetail, SaleRow } from "./types";
-import { Label, Notice, ResultButton, SearchBox } from "./ui";
+import { ResultButton, SearchBox } from "./ui";
+import { Button, Label, Notice } from "@/components/ui";
 
 const MAX_RESULTS = 20;
 
@@ -113,9 +114,7 @@ export function SalePicker({
     <div className="space-y-2">
       {!sale && (
         <>
-          <Label required htmlFor="sale-search">
-            ค้นหารายการขาย
-          </Label>
+          <Label required htmlFor="sale-search">ค้นหารายการขาย</Label>
           <SearchBox
             id="sale-search"
             placeholder="ชื่อลูกค้า เบอร์โทร เลขตัวถัง หรือเลขเครื่อง"
@@ -156,16 +155,17 @@ export function SalePicker({
               {sale.motorcycle && <BikeText bike={sale.motorcycle} />}
               <p>{saleLine(sale)}</p>
             </div>
-            <button
-              type="button"
+            <Button
               onClick={() => {
                 setSearch("");
                 reset();
               }}
-              className="shrink-0 text-xs font-medium text-primary-600 hover:text-primary-800 underline"
+              variant="link"
+              size="sm"
+              className="shrink-0"
             >
               เปลี่ยนรายการ
-            </button>
+            </Button>
           </div>
           {sale.status === "cancelled" ? (
             <Notice tone="error">รายการขายนี้ถูกยกเลิกแล้ว รับชำระไม่ได้</Notice>
@@ -209,13 +209,9 @@ export function SalePicker({
             </>
           )}
           {contract && (
-            <button
-              type="button"
-              onClick={() => onOpenContract(contract.id)}
-              className="text-xs font-medium text-primary-600 hover:text-primary-800 underline"
-            >
+            <Button onClick={() => onOpenContract(contract.id)} variant="link" size="sm">
               รับค่างวดของสัญญา {contract.contractNumber}
-            </button>
+            </Button>
           )}
         </>
       )}

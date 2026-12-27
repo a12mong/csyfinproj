@@ -5,8 +5,9 @@ import { MoneyChannel, type MoneyHow } from "@/components/MoneyChannel";
 import { formatPrice, sumMoney, toNum, todayLocalISO } from "@/lib/format";
 import { CREDIT_DAYS, dueText } from "@/lib/sales";
 import type { wholesaleFigures } from "./figures";
-import { byModel, Field, INPUT } from "./pickers";
+import { byModel, Field } from "./pickers";
 import { Line, Sum } from "./Totals";
+import { Button, IconButton, Input } from "@/components/ui";
 
 export interface BikeLine {
   id: string;
@@ -14,7 +15,6 @@ export interface BikeLine {
   price: string;
 }
 
-const PRICE = `${INPUT} !w-28 shrink-0 text-right font-semibold tabular-nums`;
 
 /** The motorcycles of the bill with one price for each model, or for each motorcycle when they differ. */
 export function BillLines({ lines, onChange }: { lines: BikeLine[]; onChange: (lines: BikeLine[]) => void }) {
@@ -22,7 +22,7 @@ export function BillLines({ lines, onChange }: { lines: BikeLine[]; onChange: (l
   const setPrice = (ids: string[], price: string) =>
     onChange(lines.map((l) => (ids.includes(l.id) ? { ...l, price } : l)));
   const input = (rows: BikeLine[], label: string) => (
-    <input
+    <Input
       type="number"
       inputMode="decimal"
       min={0}
@@ -31,18 +31,13 @@ export function BillLines({ lines, onChange }: { lines: BikeLine[]; onChange: (l
       value={rows[0]!.price}
       placeholder="ราคาส่ง"
       onChange={(e) => setPrice(rows.map((r) => r.id), e.target.value)}
-      className={PRICE}
+      className="!w-28 shrink-0 text-right font-semibold tabular-nums"
     />
   );
   const remove = (row: BikeLine) => (
-    <button
-      type="button"
-      aria-label={`เอาคัน ${row.bike.chassisNumber} ออก`}
-      onClick={() => onChange(lines.filter((l) => l.id !== row.id))}
-      className="px-1 text-lg leading-none text-gray-400 hover:text-red-600"
-    >
+    <IconButton label={`เอาคัน ${row.bike.chassisNumber} ออก`} onClick={() => onChange(lines.filter((l) => l.id !== row.id))}>
       ×
-    </button>
+    </IconButton>
   );
 
   return (
@@ -63,13 +58,7 @@ export function BillLines({ lines, onChange }: { lines: BikeLine[]; onChange: (l
                   {key} · {rows.length} คัน
                 </p>
                 {rows.length > 1 && single && (
-                  <button
-                    type="button"
-                    onClick={() => setApart([...apart, key])}
-                    className="text-xs font-medium text-primary-600 hover:underline"
-                  >
-                    แยกราคารายคัน
-                  </button>
+                  <Button onClick={() => setApart([...apart, key])} variant="link" size="sm">แยกราคารายคัน</Button>
                 )}
               </div>
               {single && input(rows, key)}
@@ -134,7 +123,7 @@ export function CreditDays({
           </button>
         ))}
         {typing ? (
-          <input
+          <Input
             type="number"
             inputMode="numeric"
             min={0}
@@ -143,7 +132,7 @@ export function CreditDays({
             aria-label="จำนวนวันเครดิต"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            className={`${INPUT} !w-24 text-right`}
+            className="!w-24 text-right"
           />
         ) : (
           <button type="button" onClick={() => setTyping(true)} className={pill(false)}>
@@ -184,7 +173,7 @@ export function WholesaleTotals({
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="จ่ายวันนี้ (ถ้ามี)" error={f.left < 0 ? "มากกว่ายอดของบิล" : null}>
-          <input
+          <Input
             type="number"
             inputMode="decimal"
             min={0}
@@ -192,7 +181,7 @@ export function WholesaleTotals({
             value={paidNow}
             placeholder="0"
             onChange={(e) => onPaidNow(e.target.value)}
-            className={`${INPUT} text-right font-semibold tabular-nums`}
+            className="text-right font-semibold tabular-nums"
           />
         </Field>
         {f.today > 0 && <MoneyChannel label="รับเงินวันนี้เป็น" value={how} onChange={onHow} />}

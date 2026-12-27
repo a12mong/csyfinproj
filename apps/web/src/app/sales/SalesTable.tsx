@@ -2,11 +2,13 @@ import Link from "next/link";
 import { useState } from "react";
 import type { Customer, Motorcycle, PaginatedResponse, Sale } from "@csyfinproj/shared";
 import { BikeCells, BikeText } from "@/components/Bike";
+import { SaleBadge } from "@/components/StatusBadge";
 import { Pills } from "@/components/Tabs";
 import { BIKE_LABELS } from "@/lib/bike";
-import { formatDate, formatPrice, saleStatusLabel, TH, toNum } from "@/lib/format";
+import { formatDate, formatPrice, TH, toNum } from "@/lib/format";
 import { CommissionList, useCommissions } from "./CommissionList";
-import { Badge, cell, ListError, Pager, ROW, SearchInput, Table, usePagedList, useSearchText, type Column } from "./list";
+import { cell, type Column, PAGE_SIZE, ROW, SearchInput, Table, usePagedList, useSearchText } from "./list";
+import { Notice, Pager } from "@/components/ui";
 
 type SaleRow = Sale & {
   customer: Pick<Customer, "id" | "name" | "phone">;
@@ -14,13 +16,6 @@ type SaleRow = Sale & {
   discountAmount?: number | string;
   /** What the finance company still has to send */
   financeWaiting: number;
-};
-
-export const SALE_TONES: Record<string, "blue" | "green" | "red" | "gray"> = {
-  active: "blue",
-  completed: "green",
-  defaulted: "red",
-  cancelled: "gray",
 };
 
 const STATUSES = ["active", "completed", "defaulted", "cancelled"];
@@ -59,7 +54,7 @@ function SaleKind({ sale }: { sale: SaleRow }) {
 function Status({ sale }: { sale: SaleRow }) {
   return (
     <>
-      <Badge tone={SALE_TONES[sale.status] ?? "gray"}>{saleStatusLabel(sale)}</Badge>
+      <SaleBadge sale={sale} />
       {sale.financeWaiting > 0 && (
         <span className="mt-1 block whitespace-nowrap text-xs text-amber-700">รอไฟแนนซ์ {formatPrice(sale.financeWaiting)}</span>
       )}
@@ -107,7 +102,7 @@ export function SalesTable({ method, version, initialStatus = "" }: { method: st
         )}
       </div>
       {showsCommissions && <CommissionList {...commissions} />}
-      {!showsCommissions && error && <ListError>{error}</ListError>}
+      {!showsCommissions && error && <Notice tone="error" className="mb-4">{error}</Notice>}
       {!showsCommissions && !error && (
         <Table
           columns={COLUMNS}
@@ -158,7 +153,7 @@ export function SalesTable({ method, version, initialStatus = "" }: { method: st
           }
         />
       )}
-      {!showsCommissions && result && <Pager page={page} total={result.total} onChange={setPage} />}
+      {!showsCommissions && result && <Pager pageSize={PAGE_SIZE} page={page} total={result.total} onChange={setPage} />}
     </>
   );
 }

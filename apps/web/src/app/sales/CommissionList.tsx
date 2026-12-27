@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { BikeText } from "@/components/Bike";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
@@ -8,7 +7,7 @@ import { formatDate, formatPrice, sumMoney } from "@/lib/format";
 import { useLatest } from "../payments/helpers";
 import { CommissionStateModal } from "./CommissionStateModal";
 import { CommissionTransfer } from "./CommissionTransfer";
-import { ListError } from "./list";
+import { Button, Notice } from "@/components/ui";
 
 /** Commissions that finance companies still have to pay, read again when `version` changes. */
 export function useCommissions(isWanted: boolean, version: number) {
@@ -42,7 +41,7 @@ export function CommissionList({ waiting, error, reload }: ReturnType<typeof use
 
   return (
     <div className="max-w-4xl space-y-4">
-      {error && <ListError>{error}</ListError>}
+      {error && <Notice tone="error" className="mb-4">{error}</Notice>}
       {!waiting && !error && <div className="h-56 animate-pulse rounded-xl bg-gray-100" />}
       {waiting?.total === 0 && (
         <p className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center text-sm text-gray-400">ไม่มีรถที่รอค่าคอม</p>
@@ -55,13 +54,7 @@ export function CommissionList({ waiting, error, reload }: ReturnType<typeof use
               <p className="text-xs text-gray-600">{countText(group.sales)}</p>
             </div>
             {canRecord && (
-              <button
-                type="button"
-                onClick={() => setReceiving(group)}
-                className="w-full rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-primary-700 sm:w-auto"
-              >
-                บันทึกค่าคอมเข้า
-              </button>
+              <Button onClick={() => setReceiving(group)} variant="primary" className="w-full sm:w-auto">บันทึกค่าคอมเข้า</Button>
             )}
           </header>
           <ul className="divide-y divide-gray-100">
@@ -83,13 +76,7 @@ export function CommissionList({ waiting, error, reload }: ReturnType<typeof use
                     <p className="text-xs text-gray-500">{sale.daysWaiting > 0 ? `รอมา ${sale.daysWaiting} วัน` : "ขายวันนี้"}</p>
                   </div>
                   {canRecord && (
-                    <button
-                      type="button"
-                      onClick={() => setStating(sale)}
-                      className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                    >
-                      {sale.commission === null ? "ระบุยอด" : "แก้ยอด"}
-                    </button>
+                    <Button onClick={() => setStating(sale)}>{sale.commission === null ? "ระบุยอด" : "แก้ยอด"}</Button>
                   )}
                 </div>
               </li>

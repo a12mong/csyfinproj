@@ -19,17 +19,18 @@ import {
 } from "./bills";
 import { isExpected, isWithoutAmount, itemLabel } from "./helpers";
 import type { BillPayment, PaymentBill } from "./types";
+import { Badge, Button, type Tone } from "@/components/ui";
 
 // Slip images are served by the API host, not the web host
 const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 const slipUrl = (path: string) => (path.startsWith("http") ? path : `${API_ORIGIN}${path}`);
 
-const KINDS: Record<PaymentBill["kind"], { label: string; className: string }> = {
-  sale: { label: "บิลขายรถ", className: "bg-primary-50 text-primary-700" },
-  contract: { label: "ค่างวด", className: "bg-amber-100 text-amber-800" },
-  wholesale: { label: "ขายส่ง", className: "bg-emerald-100 text-emerald-800" },
-  deposit: { label: "เงินฝาก", className: "bg-sky-100 text-sky-800" },
-  other: { label: "ไม่มีบิล", className: "bg-gray-200 text-gray-700" },
+const KINDS: Record<PaymentBill["kind"], { label: string; tone: Tone }> = {
+  sale: { label: "บิลขายรถ", tone: "blue" },
+  contract: { label: "ค่างวด", tone: "amber" },
+  wholesale: { label: "ขายส่ง", tone: "green" },
+  deposit: { label: "เงินฝาก", tone: "sky" },
+  other: { label: "ไม่มีบิล", tone: "gray" },
 };
 
 /** A contract can have a year of slips; the newest are enough to start with */
@@ -78,7 +79,7 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
       <header className="flex items-start justify-between gap-3 border-b border-gray-100 bg-gray-50 px-4 py-3">
         <div className="min-w-0 text-xs text-gray-600">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={`rounded-full px-2.5 py-0.5 font-semibold ${kind.className}`}>{kind.label}</span>
+            <Badge tone={kind.tone}>{kind.label}</Badge>
             {contract && (
               <Link href={`/contracts/${contract.id}`} className="font-mono font-semibold text-primary-600 hover:underline">
                 {contract.contractNumber}
@@ -272,14 +273,15 @@ function Section({
                 {!sharesSlip && p.slipImageUrl && <SlipButton path={p.slipImageUrl} onShow={onShowSlip} />}
                 {!sharesDetails && <Details details={details[i]!} />}
                 {p.taxInvoices.map((inv) => (
-                  <button
+                  <Button
                     key={inv.id}
-                    type="button"
                     onClick={() => window.open(`${API_BASE_URL}/payments/invoices/${inv.id}/print`, "_blank")}
-                    className="mt-1 mr-3 text-xs font-medium text-primary-600 hover:underline"
+                    variant="link"
+                    size="sm"
+                    className="mt-1 mr-3"
                   >
                     พิมพ์ใบกำกับ {inv.invoiceNumber}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </li>
@@ -324,24 +326,24 @@ function Section({
       {open.length > 0 && (
         <div className="mt-3 flex gap-2.5">
           {canReject && (
-            <button
-              type="button"
+            <Button
               onClick={() => onReject!(bill, ticked)}
               disabled={!!saving || ticked.length === 0}
-              className="shrink-0 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:opacity-50"
+              variant="dangerPlain"
+              className="shrink-0"
             >
               ปฏิเสธ
-            </button>
+            </Button>
           )}
           {canApprove && (
-            <button
-              type="button"
+            <Button
               onClick={() => onApprove!(bill, toApprove)}
               disabled={!!saving || toApprove.length === 0}
-              className="flex-1 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-green-700 disabled:opacity-50"
+              variant="success"
+              className="flex-1"
             >
               {approveLabel()}
-            </button>
+            </Button>
           )}
         </div>
       )}

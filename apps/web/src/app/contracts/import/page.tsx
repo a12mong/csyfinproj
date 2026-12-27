@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { BikeText } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
+import { Pills } from "@/components/Tabs";
 import PermissionGuard from "@/components/PermissionGuard";
 import { useAuth } from "@/contexts/AuthContext";
 import { ApiError } from "@/lib/api";
@@ -11,6 +12,7 @@ import { alertError, confirm, toastSuccess } from "@/lib/swal";
 import { formatDate, formatPrice } from "@/lib/format";
 import IncompleteContracts from "./IncompleteContracts";
 import { MISSING_LABELS, type ImportIssue, type ImportPreview, type ImportResult, type PreviewContract } from "./types";
+import { Badge, Button, buttonClass, PageHeader, type Tone } from "@/components/ui";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1";
 
@@ -28,10 +30,10 @@ async function uploadFile<T>(path: string, file: File, fields: Record<string, st
 
 type Filter = "all" | PreviewContract["status"];
 
-const STATUS: Record<PreviewContract["status"], { label: string; className: string }> = {
-  ready: { label: "พร้อมนำเข้า", className: "bg-green-50 text-green-700" },
-  error: { label: "ต้องแก้", className: "bg-red-50 text-red-700" },
-  already_imported: { label: "มีในระบบแล้ว", className: "bg-gray-100 text-gray-600" },
+const STATUS: Record<PreviewContract["status"], { label: string; tone: Tone }> = {
+  ready: { label: "พร้อมนำเข้า", tone: "green" },
+  error: { label: "ต้องแก้", tone: "red" },
+  already_imported: { label: "มีในระบบแล้ว", tone: "gray" },
 };
 
 const issueText = (i: ImportIssue) => `แผ่น ${i.sheet} แถว ${i.row}${i.column ? ` ช่อง ${i.column}` : ""}: ${i.message}`;
@@ -120,15 +122,11 @@ function ContractImport() {
 
   return (
     <div className="px-8 py-6">
-      <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
-        <Link href="/contracts" className="hover:text-gray-700 transition-colors">สัญญาเช่าซื้อ</Link>
-        <span>/</span>
-        <span className="text-gray-900 font-medium">นำเข้าสัญญาเดิม</span>
-      </div>
-      <h1 className="text-2xl font-bold text-gray-900">นำเข้าสัญญาเดิม</h1>
-      <p className="text-sm text-gray-500 mt-1 mb-6">
-        นำสัญญาที่ผ่อนอยู่แล้วบนกระดาษเข้าระบบ พร้อมรถ ลูกค้า ใบขาย ค่างวด และประวัติการชำระ
-      </p>
+      <PageHeader
+        title="นำเข้าสัญญาเดิม"
+        note="นำสัญญาที่ผ่อนอยู่แล้วบนกระดาษเข้าระบบ พร้อมรถ ลูกค้า ใบขาย ค่างวด และประวัติการชำระ"
+        trail={[{ href: "/contracts", label: "สัญญาเช่าซื้อ" }]}
+      />
 
       {canImport && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
@@ -137,7 +135,7 @@ function ContractImport() {
             <p className="text-sm text-gray-500 mt-1 mb-4">กระดาษ 1 ใบ = 1 แถว วิธีกรอกและตัวอย่างอยู่ในไฟล์</p>
             <a
               href={`${API_BASE_URL}/contract-imports/template`}
-              className="inline-block px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+              className={buttonClass()}
             >
               ดาวน์โหลดแบบกรอก
             </a>
@@ -155,14 +153,9 @@ function ContractImport() {
                 if (chosen) check(chosen);
               }}
             />
-            <button
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              disabled={busy !== null}
-              className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-            >
+            <Button onClick={() => inputRef.current?.click()} disabled={busy !== null} variant="primary">
               {busy === "checking" ? "กำลังตรวจ…" : "เลือกไฟล์"}
-            </button>
+            </Button>
             {file && <span className="ml-3 text-sm text-gray-500 break-all">{file.name}</span>}
           </div>
         </div>
@@ -173,47 +166,23 @@ function ContractImport() {
       {preview && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm mb-6">
           <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center gap-3">
-            <div className="flex gap-2" role="tablist" aria-label="กรองผลตรวจ">
-              {(
-                [
-                  ["all", "ทั้งหมด", preview.contracts.length],
-                  ["ready", STATUS.ready.label, preview.ready_count],
-                  ["error", STATUS.error.label, preview.error_count],
-                  ["already_imported", STATUS.already_imported.label, preview.already_imported_count],
-                ] as Array<[Filter, string, number]>
-              ).map(([key, label, count]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === key}
-                  onClick={() => setFilter(key)}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    filter === key ? "bg-primary-50 text-primary-700" : "text-gray-600 hover:bg-gray-100"
-                  }`}
-                >
-                  {label} ({count})
-                </button>
-              ))}
-            </div>
+            <Pills
+              tabs={[
+                { value: "all", label: `ทั้งหมด (${preview.contracts.length})` },
+                { value: "ready", label: `${STATUS.ready.label} (${preview.ready_count})` },
+                { value: "error", label: `${STATUS.error.label} (${preview.error_count})` },
+                { value: "already_imported", label: `${STATUS.already_imported.label} (${preview.already_imported_count})` },
+              ]}
+              value={filter}
+              onChange={setFilter}
+            />
             <div className="ml-auto flex items-center gap-2">
               {(preview.error_count > 0 || preview.file_issues.length > 0) && (
-                <button
-                  type="button"
-                  onClick={copyIssues}
-                  className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-                >
-                  คัดลอกรายการที่ต้องแก้
-                </button>
+                <Button onClick={copyIssues}>คัดลอกรายการที่ต้องแก้</Button>
               )}
-              <button
-                type="button"
-                onClick={runImport}
-                disabled={busy !== null || preview.ready_count === 0}
-                className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-              >
+              <Button onClick={runImport} disabled={busy !== null || preview.ready_count === 0} variant="primary">
                 {busy === "importing" ? "กำลังนำเข้า…" : `นำเข้า ${preview.ready_count} สัญญา`}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -282,9 +251,7 @@ function ContractImport() {
                       <td colSpan={5} />
                     )}
                     <td className="px-4 py-3 min-w-[240px] whitespace-normal">
-                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS[c.status].className}`}>
-                        {STATUS[c.status].label}
-                      </span>
+                      <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge>
                       <ul className="mt-1 space-y-1 text-xs">
                         {c.issues.map((i, n) => (
                           <li key={n} className={i.level === "error" ? "text-red-700" : "text-amber-700"}>

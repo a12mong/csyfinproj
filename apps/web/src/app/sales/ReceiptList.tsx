@@ -5,7 +5,8 @@ import { apiFetch } from "@/lib/api";
 import { formatDate, formatPrice } from "@/lib/format";
 import { printUrl, type Receipt } from "@/lib/sales";
 import { alertError, promptReason, toastSuccess } from "@/lib/swal";
-import { Badge, cell, ListError, Pager, ROW, SearchInput, Table, usePagedList, useSearchText, type Column } from "./list";
+import { cell, type Column, PAGE_SIZE, ROW, SearchInput, Table, usePagedList, useSearchText } from "./list";
+import { Badge, Button, Notice, Pager } from "@/components/ui";
 
 const COLUMNS: Column[] = [
   { label: "เลขที่ใบเสร็จ" },
@@ -55,7 +56,7 @@ export function ReceiptList({ version, onChanged }: { version: number; onChanged
         <SearchInput label="ค้นหาใบเสร็จ" placeholder="ค้นหาเลขที่ ชื่อ หรือเบอร์โทร…" value={typed} onChange={setTyped} />
       </div>
       {error ? (
-        <ListError>{error}</ListError>
+        <Notice tone="error" className="mb-4">{error}</Notice>
       ) : (
         <Table
           columns={COLUMNS}
@@ -102,9 +103,9 @@ export function ReceiptList({ version, onChanged }: { version: number; onChanged
                     <>
                       <Badge tone={r.approved ? "green" : "amber"}>{r.approved ? "อนุมัติแล้ว" : "รออนุมัติเงิน"}</Badge>
                       {hasAction("payments", "approve_payment") && (
-                        <button type="button" onClick={() => voidReceipt(r)} className="mt-1 block text-xs font-medium text-red-700 hover:underline">
+                        <Button onClick={() => voidReceipt(r)} variant="dangerLink" size="sm" className="mt-1 block">
                           ยกเลิก
-                        </button>
+                        </Button>
                       )}
                     </>
                   )}
@@ -114,7 +115,7 @@ export function ReceiptList({ version, onChanged }: { version: number; onChanged
           }
         />
       )}
-      {result && <Pager page={page} total={result.total} onChange={setPage} />}
+      {result && <Pager pageSize={PAGE_SIZE} page={page} total={result.total} onChange={setPage} />}
     </>
   );
 }

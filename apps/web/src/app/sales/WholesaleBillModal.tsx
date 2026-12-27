@@ -14,16 +14,11 @@ import { paymentNoteParts } from "@/lib/paymentNotes";
 import { receiveMoney } from "@/lib/receive";
 import { printUrl, type WholesaleBill } from "@/lib/sales";
 import { alertError, alertInfo, confirm, toastSuccess } from "@/lib/swal";
-import { INPUT } from "./form/pickers";
 import { Box, Line, Sum } from "./form/Totals";
 import { CreditDays } from "./form/Wholesale";
 import { BillBadge } from "./WholesaleList";
+import { Button, buttonClass, Input, Notice, Textarea } from "@/components/ui";
 
-const PRIMARY =
-  "rounded-lg bg-primary-600 px-4 py-2.5 text-center text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50";
-const SECONDARY =
-  "rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-center text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50";
-const SMALL_LINK = "text-xs font-semibold text-primary-600 hover:underline";
 
 /** One wholesale bill: its motorcycles, its money, and everything that is done with it. */
 export function WholesaleBillModal({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
@@ -84,9 +79,7 @@ export function WholesaleBillModal({ id, onClose, onChanged }: { id: string; onC
   return (
     <FormModal open onClose={back} title={title} maxWidth={view === "bill" ? "max-w-4xl" : "max-w-lg"} fullOnPhone>
       {error && (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </p>
+        <Notice tone="error">{error}</Notice>
       )}
       {!bill && !error && <div className="h-64 animate-pulse rounded-lg bg-gray-100" />}
 
@@ -136,9 +129,7 @@ export function WholesaleBillModal({ id, onClose, onChanged }: { id: string; onC
                 ขาย {formatDate(bill.bill_date)} · เครดิต {bill.credit_days} วัน · ครบกำหนด{" "}
                 <span className="font-semibold">{formatDate(bill.due_date)}</span>{" "}
                 {bill.status === "open" && canSell && (
-                  <button type="button" onClick={() => setView("terms")} className={SMALL_LINK}>
-                    แก้
-                  </button>
+                  <Button onClick={() => setView("terms")} variant="link" size="sm">แก้</Button>
                 )}
               </p>
               {bill.notes && <p className="mt-1 whitespace-pre-line text-sm text-gray-500">{bill.notes}</p>}
@@ -180,37 +171,31 @@ export function WholesaleBillModal({ id, onClose, onChanged }: { id: string; onC
             <Sum label="ค้างชำระ" amount={bill.status === "cancelled" ? 0 : bill.outstanding} />
           </Box>
           {bill.status === "cancelled" && bill.approved > 0 && (
-            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-              บิลนี้ยกเลิกแล้วแต่มีเงินรับไว้ {formatPrice(bill.approved)} ต้องคืนเงินนอกระบบ
-            </p>
+            <Notice tone="error">บิลนี้ยกเลิกแล้วแต่มีเงินรับไว้ {formatPrice(bill.approved)} ต้องคืนเงินนอกระบบ</Notice>
           )}
 
           {bill.payments.length > 0 && <Payments bill={bill} canIssue={hasAction("payments", "edit") || canSell} onIssued={changed} />}
 
           <div className="grid gap-2 sm:grid-cols-2">
             {canReceive && (
-              <button type="button" onClick={() => setView("pay")} className={`${PRIMARY} sm:col-span-2`}>
+              <Button onClick={() => setView("pay")} variant="primary" size="lg" className="sm:col-span-2">
                 รับชำระ {formatPrice(bill.outstanding)}
-              </button>
+              </Button>
             )}
-            <a href={printUrl.bill(bill.id)} target="_blank" rel="noopener noreferrer" className={SECONDARY}>
+            <a href={printUrl.bill(bill.id)} target="_blank" rel="noopener noreferrer" className={buttonClass({ size: "lg" })}>
               พิมพ์บิลขายส่ง
             </a>
             {bill.tax_invoices.map((inv) => (
-              <a key={inv.id} href={printUrl.taxInvoice(inv.id)} target="_blank" rel="noopener noreferrer" className={SECONDARY}>
+              <a key={inv.id} href={printUrl.taxInvoice(inv.id)} target="_blank" rel="noopener noreferrer" className={buttonClass({ size: "lg" })}>
                 พิมพ์ใบกำกับ {inv.invoice_number}
               </a>
             ))}
             {bill.tax_invoices.length === 0 && bill.status !== "cancelled" && hasAction("payments", "approve_payment") && (
-              <button type="button" onClick={issueInvoice} disabled={working} className={SECONDARY}>
-                ออกใบกำกับภาษี
-              </button>
+              <Button onClick={issueInvoice} disabled={working} size="lg">ออกใบกำกับภาษี</Button>
             )}
           </div>
           {bill.status !== "cancelled" && canSell && (
-            <button type="button" onClick={() => setView("cancel")} className="text-sm font-medium text-red-700 hover:underline">
-              ยกเลิกรถบางคันหรือทั้งบิล
-            </button>
+            <Button onClick={() => setView("cancel")} variant="dangerLink" size="md">ยกเลิกรถบางคันหรือทั้งบิล</Button>
           )}
         </div>
       )}
@@ -278,16 +263,16 @@ function Terms({ bill, onSaved }: { bill: WholesaleBill; onSaved: () => void }) 
       <CreditDays value={days} standard={bill.credit_days} from={bill.bill_date} onChange={setDays} />
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-gray-600">หมายเหตุ</span>
-        <textarea rows={3} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} className={INPUT} />
+        <Textarea rows={3} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </label>
       {error && (
         <p role="alert" className="text-sm text-red-700">
           {error}
         </p>
       )}
-      <button type="button" onClick={save} disabled={saving || !valid} className={`${PRIMARY} w-full`}>
+      <Button onClick={save} disabled={saving || !valid} variant="primary" size="lg" className="w-full">
         {saving ? "กำลังบันทึก…" : "บันทึก"}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -346,34 +331,29 @@ function CancelBikes({ bill, isAdmin, onDone }: { bill: WholesaleBill; isAdmin: 
         </Box>
       )}
       {adminOnly ? (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          บิลนี้{bill.approved > 0 ? "รับเงิน" : "ออกใบกำกับภาษี"}แล้ว ยกเลิกได้เฉพาะผู้ดูแลระบบ
-        </p>
+        <Notice tone="warning">บิลนี้{bill.approved > 0 ? "รับเงิน" : "ออกใบกำกับภาษี"}แล้ว ยกเลิกได้เฉพาะผู้ดูแลระบบ</Notice>
       ) : (
         all &&
         bill.approved > 0 && (
-          <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            มีเงินรับแล้ว {formatPrice(bill.approved)} ต้องคืนเงินนอกระบบ
-          </p>
+          <Notice tone="error">มีเงินรับแล้ว {formatPrice(bill.approved)} ต้องคืนเงินนอกระบบ</Notice>
         )
       )}
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-gray-600">เหตุผล</span>
-        <input type="text" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="เช่น ร้านขอเปลี่ยนรุ่น" className={INPUT} />
+        <Input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="เช่น ร้านขอเปลี่ยนรุ่น" />
       </label>
       {error && (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </p>
+        <Notice tone="error">{error}</Notice>
       )}
-      <button
-        type="button"
+      <Button
         onClick={cancel}
         disabled={saving || adminOnly || ticked.length === 0 || reason.trim().length < 3}
-        className="w-full rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+        variant="danger"
+        size="lg"
+        className="w-full"
       >
         {saving ? "กำลังยกเลิก…" : all ? "ยกเลิกทั้งบิล" : `ยกเลิก ${ticked.length} คัน`}
-      </button>
+      </Button>
     </div>
   );
 }
