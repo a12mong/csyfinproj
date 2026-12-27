@@ -139,6 +139,8 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "POST late-fees/contracts/:id/waive": "ยกเว้นค่าปรับ",
   "POST payments": "บันทึกการรับชำระ",
   "POST sales/:id/finance-money": "บันทึกเงินที่ไฟแนนซ์โอนเข้า",
+  "PUT sales/:id/commission": "ระบุค่าคอมจากไฟแนนซ์",
+  "POST sales/commission-transfers": "บันทึกเงินโอนค่าคอมหลายคัน",
   "POST wholesale-bills": "ออกบิลขายส่ง",
   "POST wholesale-bills/:id/cancel": "ยกเลิกบิลขายส่งหรือรถในบิล",
   "POST wholesale-bills/:id/tax-invoice": "ออกใบกำกับภาษีของบิลขายส่ง",
@@ -253,8 +255,8 @@ function referenceFrom(entity: string, source: Fields): string {
   if (entity === "roles" || entity === "users" || entity === "reports") parts.push(textOf(source.name));
   if (entity === "motorcycles" || entity === "sales") {
     const bike = entity === "sales" ? fieldsOf(source.motorcycle) : source;
-    const { brand, model, chassisNumber, chassis_number } = bike;
-    parts.push([brand, model, chassisNumber ?? chassis_number].map(textOf).filter(Boolean).join(" "));
+    const { brand, model, color, chassisNumber, chassis_number, engineNumber, engine_number } = bike;
+    parts.push([brand, model, color, chassisNumber ?? chassis_number, engineNumber ?? engine_number].map(textOf).filter(Boolean).join(" "));
   }
   return [...new Set(parts.filter(Boolean))].join(" · ");
 }

@@ -17,8 +17,10 @@ export type PaymentPurpose =
 export interface Bike {
   brand: string;
   model: string;
+  modelVersion?: string | null;
   color?: string | null;
   chassisNumber: string;
+  engineNumber: string | null;
 }
 
 interface Person {

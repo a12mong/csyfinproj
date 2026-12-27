@@ -119,6 +119,14 @@ tables:
       - name: finance_amount
         type: decimal(12,2)
         description: "total_price - down_payment"
+      - name: commission_amount
+        type: decimal(12,2)
+        nullable: true
+        description: "Of the finance company, including VAT: agreed on, and once it is in what really came"
+      - name: commission_awaited
+        type: boolean
+        default: false
+        description: "A commission will come and nobody knows yet how much. Never together with commission_amount"
       - name: num_installments
         type: integer
       - name: interest_rate

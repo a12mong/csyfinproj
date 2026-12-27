@@ -2,16 +2,16 @@
 
 import { useEffect, useState } from "react";
 import type { Customer, Motorcycle, PaginatedResponse, Sale } from "@csyfinproj/shared";
+import { BikeText } from "@/components/Bike";
 import FormModal from "@/components/FormModal";
 import { MoneyForm } from "@/components/MoneyForm";
 import { ReceiptLink } from "@/components/ReceiptAction";
-import Select from "@/components/Select";
 import { Segments } from "@/components/Tabs";
 import { apiFetch, postWithSlip } from "@/lib/api";
 import { formatDate, formatPrice } from "@/lib/format";
-import { DEPOSIT_KINDS, shortFrame, type Deposit, type DepositKind, type ReceiptRef } from "@/lib/sales";
+import { DEPOSIT_KINDS, type Deposit, type DepositKind, type ReceiptRef } from "@/lib/sales";
 import { alertInfo, toastSuccess } from "@/lib/swal";
-import { BikeSelect, CustomerSelect, Field, INPUT } from "./form/pickers";
+import { BikeSelect, Choice, CustomerSelect, Field, INPUT, LIST } from "./form/pickers";
 
 type Party = Pick<Customer, "id" | "name" | "phone">;
 type SaleRow = Sale & { motorcycle: Motorcycle };
@@ -21,7 +21,8 @@ export function DepositForm({ onClose, onSaved }: { onClose: () => void; onSaved
   const [kind, setKind] = useState<DepositKind>("booking");
   const [customer, setCustomer] = useState<Party | null>(null);
   const [bike, setBike] = useState<Motorcycle | null>(null);
-  const [inStock, setInStock] = useState<"yes" | "no">("yes");
+  // Hardly any deposit is for a motorcycle that stands in the shop
+  const [inStock, setInStock] = useState<"yes" | "no">("no");
   const [wanted, setWanted] = useState("");
   const [saleId, setSaleId] = useState("");
   const [saved, setSaved] = useState<{ deposit: Deposit; receipt: ReceiptRef } | null>(null);
@@ -112,8 +113,8 @@ export function DepositForm({ onClose, onSaved }: { onClose: () => void; onSaved
             <Segments
               label="รถที่จอง"
               options={[
-                { value: "yes", label: "มีรถในร้าน" },
                 { value: "no", label: "รอรถเข้า" },
+                { value: "yes", label: "มีรถในร้าน" },
               ]}
               value={inStock}
               onChange={setInStock}
@@ -156,16 +157,19 @@ function SaleSelect({ customerId, value, onChange }: { customerId: string; value
   }, [customerId]);
 
   return (
-    <Field label="รถที่จะโอนเล่ม">
-      <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={!sales} className={INPUT}>
-        <option value="">{sales ? "ไม่ผูกกับการขายในระบบ" : "กำลังโหลด…"}</option>
+    <div role="group" aria-label="รถที่จะโอนเล่ม">
+      <p className="mb-1 text-xs font-medium text-gray-600">รถที่จะโอนเล่ม</p>
+      <div className={LIST}>
         {(sales ?? []).map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.motorcycle.brand} {s.motorcycle.model} {shortFrame(s.motorcycle.chassisNumber)} · {formatDate(s.saleDate)}
-          </option>
+          <Choice key={s.id} chosen={s.id === value} right={formatDate(s.saleDate)} onClick={() => onChange(s.id)}>
+            <BikeText bike={s.motorcycle} />
+          </Choice>
         ))}
-      </Select>
-    </Field>
+        <Choice chosen={!value} disabled={!sales} onClick={() => onChange("")}>
+          <span className="text-sm text-gray-700">{sales ? "ไม่ผูกกับการขายในระบบ" : "กำลังโหลด…"}</span>
+        </Choice>
+      </div>
+    </div>
   );
 }
 
@@ -193,9 +197,9 @@ export function DepositBike({ deposit, onSaved }: { deposit: Deposit; onSaved: (
     <div className="space-y-4">
       <p className="text-sm text-gray-700">
         {deposit.customer.name}
-        {deposit.motorcycle && ` · จองอยู่ ${deposit.motorcycle.name} ${shortFrame(deposit.motorcycle.chassis_number)}`}
-        {!deposit.motorcycle && deposit.wanted && ` · ต้องการ ${deposit.wanted}`}
+        {deposit.motorcycle ? " · คันที่จองอยู่" : deposit.wanted && ` · ต้องการ ${deposit.wanted}`}
       </p>
+      {deposit.motorcycle && <BikeText bike={deposit.motorcycle} className="rounded-lg border border-gray-200 px-3 py-2.5" />}
       <BikeSelect value={bike} onChange={setBike} />
       {error && (
         <p role="alert" className="text-sm text-red-700">

@@ -1,4 +1,5 @@
 import { Prisma, type ContractStatus, type SaleStatus } from "@prisma/client";
+import { BIKE_FIELDS } from "../../lib/bike.js";
 import { prisma } from "../../lib/prisma.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { httpError, type Paging } from "../../lib/http-error.js";
@@ -309,15 +310,7 @@ export async function listContracts(query: ListContractsQuery, { page, limit, sk
             sale: {
               select: {
                 id: true,
-                motorcycle: {
-                  select: {
-                    id: true,
-                    brand: true,
-                    model: true,
-                    color: true,
-                    chassisNumber: true,
-                  },
-                },
+                motorcycle: { select: { ...BIKE_FIELDS, id: true } },
               },
             },
           },

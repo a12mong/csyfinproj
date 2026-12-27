@@ -44,6 +44,10 @@ const CONTRADICTIONS: Array<[what: string, sql: string]> = [
      WHERE t.total_amount <> p.amount + COALESCE(p.withheld_tax, 0) OR t.total_amount <> t.amount + t.vat_amount`,
   ],
   [
+    "a sale that waits to learn a commission it already has",
+    "SELECT id FROM sales WHERE commission_awaited = 1 AND (commission_amount IS NOT NULL OR status = 'cancelled')",
+  ],
+  [
     "an approved payment with more than one tax invoice",
     "SELECT payment_id FROM tax_invoices WHERE payment_id IS NOT NULL GROUP BY payment_id HAVING COUNT(*) > 1",
   ],
@@ -136,6 +140,7 @@ export async function verify(prisma: PrismaClient, api: Api, shop: Shop): Promis
   waiting["finance money expected"] = await prisma.payment.count({
     where: { purpose: { in: ["finance_payout", "commission"] }, batchId: null, verified: false, rejectedAt: null },
   });
+  waiting["commissions not known yet"] = await prisma.sale.count({ where: { commissionAwaited: true } });
   waiting["wholesale bills open"] = await prisma.wholesaleBill.count({ where: { status: "open" } });
   waiting["wholesale bills overdue"] = await prisma.wholesaleBill.count({ where: { status: "open", dueDate: { lt: new Date(span.end) } } });
   for (const [what, n] of Object.entries(waiting)) if (n === 0) problems.push(`nothing to show for: ${what}`);
@@ -201,6 +206,7 @@ async function checkPages(api: Api, { team, span }: Shop, problems: string[]): P
     "/purchase-invoices?limit=20",
     "/purchase-invoices/available-bikes",
     "/sales?limit=20",
+    "/sales/commissions-waiting",
     "/wholesale-bills?state=all",
     "/deposits?state=all",
     "/customers?limit=20",

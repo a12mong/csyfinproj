@@ -8,7 +8,7 @@ import { PAYMENT_LINES, type StatementLine } from "../cash-drawer/statement.js";
 import { satang, sumOf } from "../finance/money.js";
 import { bikesSold, type SoldBike } from "./bikes-sold.js";
 import { count, dayAfter, money, monthOf, periodText } from "./format.js";
-import { visible, type Period, type Report, type ReportContext, type Row, type Sheet } from "./report.js";
+import { bikeColumns, bikeOnReport, visible, type Period, type Report, type ReportContext, type Row, type Sheet } from "./report.js";
 
 // The shop's daily sheet: income on the left, expenses on the right, the cash of
 // the day below. Everything about the drawer comes from the cash drawer module.
@@ -187,11 +187,9 @@ function soldSheet(sold: SoldBike[], period: string, { dates, seesCost }: Report
       kind: "line",
       cells: [
         count(i + 1),
-        bike.contract ?? "-",
-        dates.date(bike.day),
-        bike.engine ?? "-",
-        bike.invoice ?? "-",
-        bike.kind,
+        `${dates.date(bike.day)}\n${bike.kind}`,
+        [bike.contract, bike.invoice].filter(Boolean).join("\n") || "-",
+        ...bikeOnReport(bike.bike),
         money(bike.price),
         money(bike.paid),
         money((satang(bike.price) - satang(bike.paid)) / 100),
@@ -212,15 +210,13 @@ function soldSheet(sold: SoldBike[], period: string, { dates, seesCost }: Report
     period,
     orientation: "portrait",
     columns: [
-      { label: "ลำดับ", width: 11, align: "right" },
-      { label: "เลขบัญชี", width: 26 },
-      { label: "วันที่", width: 18 },
-      { label: "หมายเลขเครื่อง", width: 28 },
-      { label: "ใบกำกับภาษี", width: 31 },
-      { label: "ประเภท", width: 18 },
-      { label: "ราคาขาย", width: 20, align: "right" },
-      { label: "ดาวน์/ชำระ", width: 19, align: "right" },
-      { label: "คงเหลือ", width: 20, align: "right" },
+      { label: "ลำดับ", width: 7.5, align: "right" },
+      { label: "วันที่ / ประเภท", width: 18.5 },
+      { label: "เลขบัญชี / ใบกำกับภาษี", width: 27.5 },
+      ...bikeColumns(23, 13.5, 30.5, 22),
+      { label: "ราคาขาย", width: 16.5, align: "right" },
+      { label: "ดาวน์/ชำระ", width: 16, align: "right" },
+      { label: "คงเหลือ", width: 16.5, align: "right" },
     ],
     rows,
     empty: "ไม่มีการขายรถในวันนี้",

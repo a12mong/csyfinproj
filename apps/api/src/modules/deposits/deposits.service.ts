@@ -1,5 +1,6 @@
 import type { CustomerDeposit, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { BIKE_FIELDS, bikeAnswer, bikeNumberHas, type BikeFields } from "../../lib/bike.js";
 import { todayInBangkok } from "../../lib/dates.js";
 import { nextDepositNumber } from "../../lib/doc-number.js";
 import { NEEDS_SLIP } from "../../lib/form.js";
@@ -25,7 +26,7 @@ import {
 } from "./ledger.js";
 
 const person = { select: { id: true, name: true } } as const;
-const bikeFields = { select: { id: true, brand: true, model: true, color: true, chassisNumber: true, status: true } } as const;
+const bikeFields = { select: { ...BIKE_FIELDS, id: true, status: true } } as const;
 
 const depositInclude = {
   customer: { select: { id: true, name: true, phone: true } },
@@ -53,8 +54,7 @@ const depositInclude = {
 } satisfies Prisma.CustomerDepositInclude;
 type FullDeposit = Prisma.CustomerDepositGetPayload<{ include: typeof depositInclude }>;
 
-const bikeOf = (m: { id: string; brand: string; model: string; color: string; chassisNumber: string; status: string } | null) =>
-  m && { id: m.id, name: `${m.brand} ${m.model}`, color: m.color, chassis_number: m.chassisNumber, status: m.status };
+const bikeOf = (m: (BikeFields & { id: string; status: string }) | null) => m && { ...bikeAnswer(m), status: m.status };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const stateOf = (p: { verified: boolean; rejectedAt: Date | null }) =>
@@ -148,8 +148,8 @@ export async function listDeposits(filter: ListDepositsInput, { page, limit, ski
         { depositNumber: { contains: filter.q } },
         { customer: { name: { contains: filter.q } } },
         { customer: { phone: { contains: filter.q } } },
-        { motorcycle: { chassisNumber: { contains: filter.q } } },
-        { sale: { motorcycle: { chassisNumber: { contains: filter.q } } } },
+        { motorcycle: bikeNumberHas(filter.q) },
+        { sale: { motorcycle: bikeNumberHas(filter.q) } },
       ],
     }),
   };

@@ -60,16 +60,16 @@ function motorcycleGrid(m: any): string {
   return `
       <div class="grid">
         <div><span class="label">ยี่ห้อ:</span> <span class="value">${esc(m.brand)}</span></div>
-        <div><span class="label">รุ่น:</span> <span class="value">${esc(m.model)}</span></div>
         <div><span class="label">ปี:</span> <span class="value">${esc(m.year)}</span></div>
+        <div><span class="label">แบบ/รุ่นรถ:</span> <span class="value">${esc(m.model)}</span></div>
         <div><span class="label">สี:</span> <span class="value">${esc(m.color)}</span></div>
-        <div><span class="label">เลขตัวถัง (Chassis #):</span> <span class="value">${esc(m.chassisNumber)}</span></div>
-        <div><span class="label">เลขเครื่องยนต์ (Engine #):</span> <span class="value">${esc(m.engineNumber)}</span></div>
+        <div><span class="label">หมายเลขตัวถัง:</span> <span class="value">${esc(m.chassisNumber)}</span></div>
+        <div><span class="label">หมายเลขเครื่อง:</span> <span class="value">${esc(m.engineNumber ?? "-")}</span></div>
       </div>`;
 }
 
 const motorcycleText = (m: any) =>
-  `ยี่ห้อ <strong>${esc(m?.brand || "-")}</strong> รุ่น <strong>${esc(m?.model || "-")}</strong> หมายเลขตัวถัง <strong>${esc(m?.chassisNumber || "-")}</strong> หมายเลขเครื่องยนต์ <strong>${esc(m?.engineNumber || "-")}</strong> สี <strong>${esc(m?.color || "-")}</strong>`;
+  `ยี่ห้อ <strong>${esc(m?.brand || "-")}</strong> รุ่น <strong>${esc(m?.model || "-")}</strong> สี <strong>${esc(m?.color || "-")}</strong> หมายเลขตัวถัง <strong>${esc(m?.chassisNumber || "-")}</strong> หมายเลขเครื่องยนต์ <strong>${esc(m?.engineNumber || "-")}</strong>`;
 
 export function generateCoverPageHtml(contract: any, options: PrintOptions): string {
   const customer = contract.customer;

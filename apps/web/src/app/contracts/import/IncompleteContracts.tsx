@@ -5,6 +5,7 @@ import Link from "next/link";
 import FormModal from "@/components/FormModal";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
+import { BIKE_LABELS } from "@/lib/bike";
 import { toastSuccess } from "@/lib/swal";
 import { formatDate, formatPrice } from "@/lib/format";
 import { confirmIdCard } from "@/lib/idCard";
@@ -159,7 +160,7 @@ function CompleteForm({ contract, onSaved }: { contract: IncompleteContract; onS
     e.preventDefault();
     setError(null);
     if (addsBike && (bikeFields.some((v) => !v.trim()) || !form.year.trim() || !form.down.trim())) {
-      setError("ข้อมูลรถต้องกรอกให้ครบ ทั้งรุ่น สี ปี เลขตัวถัง เลขเครื่อง และเงินดาวน์");
+      setError("ข้อมูลรถต้องกรอกให้ครบ ทั้งรุ่น สี เลขตัวถัง เลขเครื่อง ปี และเงินดาวน์");
       return;
     }
     const numbers = [form.cashPrice && money(form.cashPrice), addsBike && money(form.down), addsBike && Number(form.year)];
@@ -206,11 +207,11 @@ function CompleteForm({ contract, onSaved }: { contract: IncompleteContract; onS
           <legend className="text-sm font-semibold text-gray-900">ข้อมูลรถ (บันทึกแล้วระบบจะสร้างใบขายให้)</legend>
           <div className="grid grid-cols-2 gap-3">
             <Field label="ยี่ห้อ" value={form.brand} onChange={set("brand")} />
-            <Field label="รุ่น" value={form.model} onChange={set("model")} />
-            <Field label="สี" value={form.color} onChange={set("color")} />
             <Field label="ปีรถ (ค.ศ.)" value={form.year} onChange={set("year")} inputMode="numeric" />
-            <Field label="เลขตัวถัง" value={form.chassis} onChange={set("chassis")} />
-            <Field label="เลขเครื่อง" value={form.engine} onChange={set("engine")} />
+            <Field label={BIKE_LABELS[0]} value={form.model} onChange={set("model")} />
+            <Field label={BIKE_LABELS[1]} value={form.color} onChange={set("color")} />
+            <Field label={BIKE_LABELS[2]} value={form.chassis} onChange={set("chassis")} />
+            <Field label={BIKE_LABELS[3]} value={form.engine} onChange={set("engine")} />
             <Field label="เงินดาวน์" value={form.down} onChange={set("down")} inputMode="decimal" />
           </div>
         </fieldset>

@@ -18,8 +18,10 @@ interface BikeRef {
   id: string;
   /** Brand and model */
   name: string;
+  model_version: string | null;
   color: string;
   chassis_number: string;
+  engine_number: string | null;
 }
 
 // ─── Wholesale ────────────────────────────────────────────────────────────────
@@ -55,7 +57,7 @@ export interface WholesaleBill {
   pending: number;
   /** Not recorded yet */
   outstanding: number;
-  bikes: Array<{ sale_id: string; status: string; price: number; motorcycle: BikeRef & { engine_number: string | null } }>;
+  bikes: Array<{ sale_id: string; status: string; price: number; motorcycle: BikeRef }>;
   payments: BillPayment[];
   tax_invoices: Array<{ id: string; invoice_number: string }>;
 }
@@ -151,9 +153,6 @@ export const printUrl = {
   bill: (id: string) => `${API_BASE_URL}/wholesale-bills/${id}/print`,
   taxInvoice: (id: string) => `${API_BASE_URL}/payments/invoices/${id}/print`,
 };
-
-/** …012345: enough to tell the shop's motorcycles apart */
-export const shortFrame = (chassisNumber: string) => `…${chassisNumber.slice(-6)}`;
 
 /** The day a credit of `days` runs out, counted from a day YYYY-MM-DD */
 export const dueText = (from: string, days: number) =>
