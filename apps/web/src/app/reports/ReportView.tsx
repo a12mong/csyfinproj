@@ -2,21 +2,37 @@ import type { ReportColumn, ReportRow, ReportSheet } from "./types";
 
 const ALIGN = { left: "text-left", right: "text-right", center: "text-center" } as const;
 /** Side padding: narrower where there are many columns */
-const paddingOf = (columns: ReportColumn[]) => (columns.length > 10 ? "px-1.5" : "px-2");
+const paddingOf = (columns: ReportColumn[]) => (columns.length > 10 ? "px-1 first:pl-4 last:pr-2" : "px-2 first:pl-4 last:pr-4");
 /** Padding, alignment, and a line where one group of columns meets the next, as between income and expense */
 const styleOf = (columns: ReportColumn[], i: number, align = columns[i]!.align ?? "left") => {
   const [before, group] = [columns[i - 1]?.group, columns[i]!.group];
   return `${paddingOf(columns)} ${ALIGN[align]} ${before && group && before !== group ? "border-l border-gray-200 pl-4" : ""}`;
 };
-const HEAD = "py-2 first:pl-4 last:pr-4 font-medium text-gray-500 align-bottom whitespace-normal";
-const CELL = "py-1.5 first:pl-4 last:pr-4 text-gray-700";
-/** Cells keep to one line (globals.css); only longer names may wrap */
-const wrapOf = (text: string) =>
-  text.includes("\n")
-    ? `whitespace-pre-line tabular-nums ${text.length > 24 ? "min-w-[8.5rem]" : ""}`
-    : text.length > 20 && /[ก-๙]| .* /.test(text)
-      ? "min-w-[8.5rem] whitespace-normal"
-      : "tabular-nums";
+const HEAD = "py-2 font-medium text-gray-500 align-bottom whitespace-normal";
+const CELL = "py-1.5 text-gray-700";
+const THAI = /[ก-๙]/;
+/**
+ * Cells keep to one line (globals.css), or to the two they are written in. Longer names may
+ * wrap, and so may a model with its code in a row that is two lines high as it is.
+ */
+const wrapOf = (text: string, isTwoLines: boolean) => {
+  const isWords = / .* /.test(text) && !THAI.test(text);
+  if (isTwoLines && isWords) return "min-w-[6rem] whitespace-normal";
+  const isLong = text.split("\n").some((line) => line.length > 20 && (THAI.test(line) || isWords || line.includes(", ")));
+  if (isLong) return "min-w-[7.5rem] whitespace-pre-line tabular-nums";
+  return text.includes("\n") ? "whitespace-pre tabular-nums" : "tabular-nums";
+};
+/** A code such as DM-FZ125 or 69W-0134 stays whole where its cell wraps */
+const codesWhole = (text: string) =>
+  text.split(/([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    )
+  );
 
 function TableHead({ columns }: { columns: ReportColumn[] }) {
   if (!columns.some((c) => c.group)) {
@@ -80,6 +96,7 @@ function TableRow({ row, columns }: { row: ReportRow; columns: ReportColumn[] })
   }
   const labelled = row.kind === "total" ? columns.length - row.cells.length : 0;
   const isTotal = row.kind === "total";
+  const isTwoLines = row.cells.some((text) => text.includes("\n"));
   return (
     <tr className={isTotal ? "font-semibold bg-gray-50/70" : "hover:bg-gray-50"}>
       {isTotal && (
@@ -88,8 +105,8 @@ function TableRow({ row, columns }: { row: ReportRow; columns: ReportColumn[] })
         </td>
       )}
       {row.cells.map((text, i) => (
-        <td key={i} className={`${CELL} ${styleOf(columns, labelled + i)} ${wrapOf(text)}`}>
-          {text}
+        <td key={i} className={`${CELL} ${styleOf(columns, labelled + i)} ${wrapOf(text, isTwoLines)}`}>
+          {codesWhole(text)}
         </td>
       ))}
     </tr>
