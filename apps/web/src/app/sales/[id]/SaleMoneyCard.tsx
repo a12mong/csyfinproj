@@ -9,6 +9,7 @@ import { formatDate, formatPrice, round2, sumMoney, TH, toNum } from "@/lib/form
 import { paymentNoteParts } from "@/lib/paymentNotes";
 import { paymentState, PAYMENT_STATE_LABELS } from "@/lib/paymentStatus";
 import { printUrl } from "@/lib/sales";
+import { CommissionStateModal } from "../CommissionStateModal";
 import FinanceMoney from "./FinanceMoney";
 import type { Receivable, SaleDetail, SalePayment } from "./types";
 
@@ -17,6 +18,9 @@ function receiveUrl(saleId: string, row: Receivable): string {
   if (row.addon_id) params.set("addonId", row.addon_id);
   return `/payments?${params}`;
 }
+
+const BUTTON = "rounded-lg px-4 py-2 text-sm font-medium shadow-sm transition-colors";
+const PLAIN = "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50";
 
 const isFinanceMoney = (purpose: string) => purpose === "finance_payout" || purpose === "commission";
 
@@ -35,6 +39,7 @@ const toReceiptable = (p: SalePayment): Receiptable => ({
 export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; onChanged: () => void }) {
   const { hasAction } = useAuth();
   const [takingFinance, setTakingFinance] = useState(false);
+  const [statingCommission, setStatingCommission] = useState(false);
   const isLive = sale.status !== "cancelled";
   const canReceive = isLive && hasAction("payments", "edit");
   const canIssue = hasAction("payments", "edit") || hasAction("sales", "edit");
@@ -53,8 +58,12 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
   });
   /** The finance company still has to send this much */
   const owed = (purpose: string) => (isLive ? (rows.find((r) => r.purpose === purpose)?.outstanding ?? 0) : 0);
-  const waiting = round2(owed("finance_payout") + owed("commission"));
+  const promised = owed("commission");
+  const waiting = round2(owed("finance_payout") + promised);
+  const awaited = isLive && !!sale.commissionAwaited;
   const mayTakeFinance = isLive && canIssue && sale.paymentMethod === "finance_company";
+  /** Once some of it is in the bank, more is recorded when it comes */
+  const mayStateCommission = mayTakeFinance && !rows.some((r) => r.purpose === "commission" && r.approved + r.pending > 0);
 
   const amount = (value: number, className: string) => (
     <td className={`px-5 py-3 text-right ${value > 0 ? className : "text-gray-400"}`}>
@@ -67,29 +76,47 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-gray-900">การรับเงิน</h2>
         {mayTakeFinance && (
-          <button
-            type="button"
-            onClick={() => setTakingFinance(true)}
-            className={`rounded-lg px-4 py-2 text-sm font-medium shadow-sm transition-colors ${
-              waiting > 0
-                ? "bg-primary-600 text-white hover:bg-primary-700"
-                : "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
-            }`}
-          >
-            {waiting > 0 ? "บันทึกเงินไฟแนนซ์เข้า" : "บันทึกค่าคอมเพิ่ม"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {mayStateCommission && (
+              <button type="button" onClick={() => setStatingCommission(true)} className={`${BUTTON} ${PLAIN}`}>
+                {promised > 0 ? "แก้ค่าคอม" : "ระบุค่าคอม"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setTakingFinance(true)}
+              className={`${BUTTON} ${waiting > 0 || awaited ? "bg-primary-600 text-white hover:bg-primary-700" : PLAIN}`}
+            >
+              {waiting > 0 ? "บันทึกเงินไฟแนนซ์เข้า" : awaited ? "บันทึกค่าคอมเข้า" : "บันทึกค่าคอมเพิ่ม"}
+            </button>
+          </div>
         )}
       </div>
-      {waiting > 0 && (
+      {(waiting > 0 || awaited) && (
         <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
-          รอ {sale.financeCompanyName ?? "ไฟแนนซ์"} โอน {formatPrice(waiting)}
+          {[
+            waiting > 0 && `รอ ${sale.financeCompanyName ?? "ไฟแนนซ์"} โอน ${formatPrice(waiting)}`,
+            awaited && "รอทราบยอดค่าคอม ยังไม่นับเป็นรายได้",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
+      )}
+      {statingCommission && (
+        <CommissionStateModal
+          sale={{ id: sale.id, motorcycle: sale.motorcycle, commission: promised || null }}
+          onClose={() => setStatingCommission(false)}
+          onSaved={() => {
+            setStatingCommission(false);
+            onChanged();
+          }}
+        />
       )}
       {takingFinance && (
         <FinanceMoney
           sale={sale}
           owed={owed("finance_payout")}
-          promised={owed("commission")}
+          promised={promised}
           onClose={() => setTakingFinance(false)}
           onSaved={() => {
             setTakingFinance(false);
@@ -137,6 +164,13 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
                   </td>
                 </tr>
               ))}
+              {awaited && (
+                <tr className="border-b border-gray-50">
+                  <td className="px-5 py-3 text-gray-900">ค่าคอมมิชชัน</td>
+                  <td className="whitespace-nowrap px-5 py-3 text-right font-medium text-amber-700">รอทราบยอด</td>
+                  <td colSpan={4} />
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

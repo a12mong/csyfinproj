@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { BikeList } from "@/components/Bike";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
@@ -368,16 +369,7 @@ export default function SaleDetailPage() {
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
               รถจักรยานยนต์
             </p>
-            <p className="text-sm font-semibold text-gray-900">
-              {sale.motorcycle.brand} {sale.motorcycle.model}{" "}
-              {sale.motorcycle.year}
-            </p>
-            <p className="text-sm text-gray-500 mt-1">
-              {sale.motorcycle.color}
-            </p>
-            <p className="text-xs text-gray-400 font-mono mt-1">
-              {sale.motorcycle.chassisNumber}
-            </p>
+            <BikeList bike={sale.motorcycle} year={sale.motorcycle.year} />
           </div>
         </div>
 
@@ -403,8 +395,17 @@ export default function SaleDetailPage() {
             ...(!isWholePrice
               ? [{ label: financedLabel, value: formatPrice(sale.financeAmount) }]
               : []),
-            ...(isFinanceCompany && toNum(sale.commissionAmount) > 0
-              ? [{ label: "ค่าคอมมิชชัน", value: formatPrice(sale.commissionAmount) }]
+            ...(isFinanceCompany
+              ? [
+                  {
+                    label: "ค่าคอมมิชชัน",
+                    value: sale.commissionAwaited
+                      ? "รอทราบยอด"
+                      : toNum(sale.commissionAmount) > 0
+                        ? formatPrice(sale.commissionAmount)
+                        : "ไม่มีหรือไม่ได้ระบุ",
+                  },
+                ]
               : []),
             ...(sale.invoiceCustomer
               ? [{ label: "ผู้รับใบกำกับ", value: sale.invoiceCustomer.name }]

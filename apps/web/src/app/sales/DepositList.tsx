@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { BikeText } from "@/components/Bike";
 import FormModal from "@/components/FormModal";
 import { MoneyForm } from "@/components/MoneyForm";
 import { ReceiptAction } from "@/components/ReceiptAction";
@@ -9,7 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch, postWithSlip } from "@/lib/api";
 import { formatDate, formatPrice, TH } from "@/lib/format";
 import { receiveMoney } from "@/lib/receive";
-import { DEPOSIT_KINDS, shortFrame, type Deposit, type DepositMovement, type DepositsResponse, type PayoutKind } from "@/lib/sales";
+import { DEPOSIT_KINDS, type Deposit, type DepositMovement, type DepositsResponse, type PayoutKind } from "@/lib/sales";
 import { alertError, confirm, promptReason, toastSuccess } from "@/lib/swal";
 import { DepositBike } from "./DepositForm";
 import { Badge, ListError, Pager, SearchInput, usePagedList, useSearchText } from "./list";
@@ -60,7 +61,7 @@ export function DepositList({ version, onSell, onChanged }: { version: number; o
             onChange={setView}
           />
         </div>
-        <SearchInput label="ค้นหามัดจำและเงินฝาก" placeholder="ค้นหาเลขที่ ชื่อลูกค้า เบอร์โทร…" value={typed} onChange={setTyped} />
+        <SearchInput label="ค้นหามัดจำและเงินฝาก" placeholder="ค้นหาเลขที่ ชื่อลูกค้า เลขตัวถัง เลขเครื่อง…" value={typed} onChange={setTyped} />
         {summary && (
           <p className="text-sm text-gray-500">
             ถือไว้ <span className="font-semibold tabular-nums text-gray-900">{formatPrice(summary.booking.amount + summary.transfer_fee.amount)}</span>
@@ -123,21 +124,13 @@ function DepositCard({
           <Link href={`/customers/${deposit.customer.id}`} className="font-bold text-gray-900 hover:underline">
             {deposit.customer.name}
           </Link>
-          <p className="text-sm text-gray-600">
-            {bike ? (
-              <>
-                {isBooking && "จอง "}
-                {bike.name} {bike.color} <span title={bike.chassis_number} className="whitespace-nowrap">{shortFrame(bike.chassis_number)}</span>
-              </>
-            ) : (
-              deposit.wanted && `รอรถเข้า: ${deposit.wanted}`
-            )}{" "}
-            {isOpen && isBooking && canTakeMoney && (
-              <button type="button" onClick={() => onDo("bike")} className="text-xs font-semibold text-primary-600 hover:underline">
-                {bike ? "เปลี่ยนคัน" : "เลือกคัน"}
-              </button>
-            )}
-          </p>
+          {bike && <BikeText bike={bike} className="mt-0.5" />}
+          {!bike && deposit.wanted && <p className="text-sm text-gray-600">รอรถเข้า: {deposit.wanted}</p>}
+          {isOpen && isBooking && canTakeMoney && (
+            <button type="button" onClick={() => onDo("bike")} className="text-xs font-semibold text-primary-600 hover:underline">
+              {bike ? "เปลี่ยนคัน" : "เลือกคัน"}
+            </button>
+          )}
           {deposit.notes && <p className="text-xs text-gray-500">{deposit.notes}</p>}
         </div>
         <div className="shrink-0 text-right">
