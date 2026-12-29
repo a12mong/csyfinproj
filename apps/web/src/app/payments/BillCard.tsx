@@ -30,6 +30,7 @@ const KINDS: Record<PaymentBill["kind"], { label: string; tone: Tone }> = {
   contract: { label: "ค่างวด", tone: "amber" },
   wholesale: { label: "ขายส่ง", tone: "green" },
   deposit: { label: "เงินฝาก", tone: "sky" },
+  promotion: { label: "ค่าส่งเสริมการขาย", tone: "purple" },
   other: { label: "ไม่มีบิล", tone: "gray" },
 };
 
@@ -57,10 +58,10 @@ interface CardProps {
   onReject?: (bill: PaymentBill, payments: BillPayment[]) => void;
 }
 
-/** Everything that came in on one sale, contract, wholesale bill or deposit, in one box. */
+/** Everything that came in on one sale, contract, wholesale bill, deposit or promotion fee, in one box. */
 export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) {
   const [showAll, setShowAll] = useState(false);
-  const { sale, contract, wholesale, deposit, payments, others } = bill;
+  const { sale, contract, wholesale, deposit, promotion, payments, others } = bill;
   const kind = deposit?.kind === "booking" ? { ...KINDS.deposit, label: "มัดจำจองรถ" } : KINDS[bill.kind];
   const cancelled = cancelledText(bill);
   const sections = sectionsOf(bill);
@@ -99,6 +100,11 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
                 {deposit.depositNumber}
               </Link>
             )}
+            {promotion && (
+              <Link href={`/sales?tab=promotion&fee=${promotion.id}`} className="font-semibold text-primary-600 hover:underline">
+                {promotion.feeNumber}
+              </Link>
+            )}
             {cancelled && <span className="font-semibold text-red-700">{cancelled}</span>}
           </p>
           <h2 className="mt-1 text-base font-bold text-gray-900">{customerOf(bill)}</h2>
@@ -111,6 +117,16 @@ export function BillCard({ bill, ...props }: CardProps & { bill: PaymentBill }) 
               {wholesale.sales.length} คัน รวม {formatPrice(wholesale.total)}
               {wholesale.status === "open" && ` · ค้างชำระ ${formatPrice(wholesale.outstanding)}`}
             </p>
+          )}
+          {promotion && (
+            <>
+              <p className="mt-0.5">{promotion.description}</p>
+              <p className="mt-0.5">
+                รวม {formatPrice(promotion.total)}
+                {!promotion.cancelledAt && promotion.outstanding > 0 && ` · ค้างรับ ${formatPrice(promotion.outstanding)}`}
+                {promotion.invoiceNumber && ` · ใบกำกับภาษี ${promotion.invoiceNumber}`}
+              </p>
+            </>
           )}
           {deposit?.motorcycle && <BikeText bike={deposit.motorcycle} className="mt-0.5" />}
           {deposit && !deposit.motorcycle && deposit.wanted && <p className="mt-0.5">รอรถเข้า: {deposit.wanted}</p>}

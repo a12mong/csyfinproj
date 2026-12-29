@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { BikeText } from "@/components/Bike";
 import FormModal from "@/components/FormModal";
@@ -116,7 +117,7 @@ export default function InvoiceModal({
 }
 
 function Detail({ invoice, onReverse }: { invoice: TaxInvoiceDetail; onReverse: ((adjustment: Adjustment) => void) | null }) {
-  const { received, receipt, bikes, bill } = invoice;
+  const { received, receipt, bikes, bill, promotion } = invoice;
   return (
     <div className="space-y-5">
       {invoice.differs && (
@@ -125,7 +126,7 @@ function Detail({ invoice, onReverse }: { invoice: TaxInvoiceDetail; onReverse: 
           ใบเสร็จของลูกค้ายังเป็นยอดที่รับจริง และรายการปรับยอดที่ส่งสำนักงานบัญชีบอกยอดจริงไว้ให้แล้ว
         </Notice>
       )}
-      {invoice.sale_cancelled && <Notice tone="error">การขายหรือสัญญาของใบกำกับนี้ยกเลิกแล้ว</Notice>}
+      {invoice.sale_cancelled && <Notice tone="error">{promotion ? "รายการค่าส่งเสริมการขาย" : "การขายหรือสัญญา"}ของใบกำกับนี้ยกเลิกแล้ว</Notice>}
 
       <FiguresTable
         rows={[
@@ -141,6 +142,14 @@ function Detail({ invoice, onReverse }: { invoice: TaxInvoiceDetail; onReverse: 
             { label: "วันที่ในใบกำกับ", value: formatDate(invoice.date) },
             { label: "ลูกค้า", value: invoice.customer.name },
             { label: "รายการ", value: subjectOf(invoice) },
+            promotion && {
+              label: "เลขที่รายการ",
+              value: (
+                <Link href={`/sales?tab=promotion&fee=${promotion.id}`} className="font-medium text-primary-600 hover:underline">
+                  {promotion.fee_number}
+                </Link>
+              ),
+            },
             ...bikes.map((b, i) => ({
               label: bikes.length > 1 ? `รถคันที่ ${i + 1}` : "รถ",
               value: (

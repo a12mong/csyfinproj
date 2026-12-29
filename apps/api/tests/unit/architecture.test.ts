@@ -97,6 +97,7 @@ const WRITERS: Record<string, string[]> = {
   notificationBatchItem: ["finance"],
   notificationLog: ["notifications", "contract-import"],
   payment: ["payments", "balances", "contract-import", "deposits", "receipts", "sales", "wholesale"],
+  promotionFee: ["promotion-fees"],
   purchaseInvoice: ["purchase-invoices"],
   purchaseInvoiceItem: ["purchase-invoices"],
   receipt: ["receipts"],

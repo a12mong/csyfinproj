@@ -29,7 +29,7 @@ export default function AdjustForm({
   /** Someone else changed the amounts meanwhile */
   onStale: () => void;
 }) {
-  const { current, received, bill, real_amount: real } = invoice;
+  const { issued, current, received, bill, promotion, real_amount: real } = invoice;
   const [categories, setCategories] = useState<AdjustmentCategory[] | null>(null);
   const [category, setCategory] = useState("");
   const [cost, setCost] = useState<CostInput>({
@@ -103,7 +103,11 @@ export default function AdjustForm({
   return (
     <form onSubmit={submit} onChange={() => setError(null)} className="space-y-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Stat dense label="ราคาขายรถ" value={amountText(invoice.sale_price)} note={invoice.sale_price !== null && "หลังหักส่วนลด"} />
+        {promotion ? (
+          <Stat dense label="ตอนออกใบกำกับ" value={amountText(issued.total)} />
+        ) : (
+          <Stat dense label="ราคาขายรถ" value={amountText(invoice.sale_price)} note={invoice.sale_price !== null && "หลังหักส่วนลด"} />
+        )}
         <Stat dense label="รับเงินจริง" value={amountText(received?.amount)} note={received ? formatDate(received.date) : bill && "ดูที่บิลขายส่ง"} />
         <Stat dense label="ยอดในใบกำกับตอนนี้" value={amountText(current.total)} note={`ก่อน VAT ${amountText(current.amount)} · VAT ${amountText(current.vat)}`} />
       </div>
@@ -153,6 +157,11 @@ export default function AdjustForm({
         </span>
         <span>ต่างกัน {signedText(change)}</span>
       </Notice>
+      {promotion && (
+        <Notice tone="info">
+          ยอดที่รอรับจาก {invoice.customer.name} ({promotion.fee_number}) จะเปลี่ยนตามยอดใหม่ของใบกำกับนี้
+        </Notice>
+      )}
       {real !== null && !sameMoney(total, real) && !isSame && (
         <Notice tone="warning">
           ยอดใหม่ไม่ตรงกับที่{bill ? "ขาย" : "รับเงิน"}จริง <b className="tabular-nums">{amountText(real)}</b> บาท

@@ -281,7 +281,7 @@ describe("Wholesale bills", () => {
     const { bill } = await sellWholesale([40000, 41000]);
     await shop.staff.pay({ wholesale_bill_id: bill.id, amount: 5000 });
     const bills = await shop.staff.done("GET", "/payments/bills?verified=false&kind=wholesale");
-    expect(bills.counts).toEqual({ all: 1, sale: 0, contract: 0, wholesale: 1, deposit: 0 });
+    expect(bills.counts).toEqual({ all: 1, sale: 0, contract: 0, wholesale: 1, deposit: 0, promotion: 0 });
     expect(bills.data[0]).toMatchObject({
       kind: "wholesale",
       wholesale: { billNumber: bill.bill_number, total: 81000, pending: 5000, outstanding: 76000, customer: { id: dealer.id } },

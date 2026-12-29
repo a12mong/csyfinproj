@@ -90,6 +90,8 @@ export function itemLabel(p: BillPayment): string {
       return "ยอดจัดไฟแนนซ์";
     case "commission":
       return "ค่าคอม";
+    case "promotion_fee":
+      return "ค่าส่งเสริมการขาย";
     case "addon":
       return p.addon?.name ?? "สินค้า/บริการเสริม";
     case "wholesale":
@@ -105,8 +107,8 @@ export function itemLabel(p: BillPayment): string {
 export const isExpected = (p: BillPayment) =>
   (p.purpose === "finance_payout" || p.purpose === "commission") && !p.batchId && !p.verified && !p.rejectedAt;
 
-/** Approving this kind of money also makes a tax invoice. A wholesale bill has one of its own, made on the bill. */
+/** Approving this kind of money also makes a tax invoice. A wholesale bill and a promotion fee have one for all of it. */
 export const makesInvoice = (p: BillPayment) =>
-  !["late_fee", "wholesale", "booking_deposit", "transfer_fee"].includes(p.purpose);
+  !["late_fee", "wholesale", "promotion_fee", "booking_deposit", "transfer_fee"].includes(p.purpose);
 
 export const isWithoutAmount = (p: BillPayment) => toNum(p.amount) === 0;

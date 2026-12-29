@@ -1,4 +1,4 @@
-import { Prisma, type Contract, type Customer, type CustomerDeposit, type Sale, type WholesaleBill } from "@prisma/client";
+import { Prisma, type Contract, type Customer, type CustomerDeposit, type PromotionFee, type Sale, type WholesaleBill } from "@prisma/client";
 import type { prisma } from "./prisma.js";
 import { httpError } from "./http-error.js";
 
@@ -11,6 +11,7 @@ export type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 // Order, always the same so transactions cannot wait for each other in a circle:
 //   1. lockSales     (create contract, cancel sale)
 //      lockBill      (wholesale bill: its payments, taking motorcycles off it)
+//      lockPromotionFee  (what a finance company pays for a month: its payments, its invoice)
 //   2. lockContract  (payments, contract status, schedule edit, late fees)
 //      lockDeposits  (money customers left; after the drawer's lock, where that one is needed)
 //   3. lockCustomer  (LINE slips only, as the only lock)
@@ -59,6 +60,14 @@ export async function lockBill(tx: Tx, id: string): Promise<WholesaleBill> {
   const bill = await tx.wholesaleBill.findUnique({ where: { id } });
   if (!bill) throw httpError(404, "ไม่พบบิลขายส่ง");
   return bill;
+}
+
+/** Lock one promotion fee and return it fresh. 404 when it does not exist. */
+export async function lockPromotionFee(tx: Tx, id: string): Promise<PromotionFee> {
+  await tx.$queryRaw`SELECT id FROM promotion_fees WHERE id = ${id} FOR UPDATE`;
+  const fee = await tx.promotionFee.findUnique({ where: { id } });
+  if (!fee) throw httpError(404, "ไม่พบรายการค่าส่งเสริมการขาย");
+  return fee;
 }
 
 /** Lock one tax invoice. 404 when it does not exist. */

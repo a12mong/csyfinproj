@@ -37,6 +37,7 @@ const matching = (q: string): Prisma.TaxInvoiceWhereInput => ({
     { invoiceNumber: { contains: q } },
     { customer: { name: { contains: q } } },
     { sale: { motorcycle: bikeNumberHas(q) } },
+    { promotionFee: { OR: [{ feeNumber: { contains: q } }, { description: { contains: q } }] } },
     { wholesaleBill: { OR: [{ billNumber: { contains: q } }, { sales: { some: { motorcycle: bikeNumberHas(q) } } }] } },
     { payment: { contract: { contractNumber: { contains: q } } } },
     { payment: { contract: { contractSales: { some: { sale: { motorcycle: bikeNumberHas(q) } } } } } },

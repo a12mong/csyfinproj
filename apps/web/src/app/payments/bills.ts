@@ -2,21 +2,26 @@ import { TH, formatDate, formatPrice, formatTime, sumMoney, todayLocalISO } from
 import { paymentState } from "@/lib/paymentStatus";
 import { buyerOf } from "./SalePicker";
 import type { Receiptable } from "@/components/ReceiptAction";
-import { isExpected, itemLabel, splitNotes } from "./helpers";
+import { isExpected, itemLabel, makesInvoice, splitNotes } from "./helpers";
 import type { BillPayment, BillSale, PaymentBill } from "./types";
 
 export const totalOf = (payments: BillPayment[]) => sumMoney(payments, (p) => p.amount);
 
 /** The customer behind a bill, also when a finance company pays part of it. */
 export const customerOf = (bill: PaymentBill): string =>
-  (bill.sale ? buyerOf(bill.sale) : (bill.contract ?? bill.wholesale ?? bill.deposit)?.customer)?.name ?? "—";
+  (bill.sale ? buyerOf(bill.sale) : (bill.contract ?? bill.wholesale ?? bill.deposit ?? bill.promotion)?.customer)?.name ?? "—";
 
 /** Why nothing on this bill can be approved any more. */
 export function cancelledText(bill: PaymentBill): string | null {
   if (bill.contract?.status === "cancelled") return "สัญญาถูกยกเลิกแล้ว";
   if (bill.wholesale?.status === "cancelled") return "บิลถูกยกเลิกแล้ว";
+  if (bill.promotion?.cancelledAt) return "รายการถูกยกเลิกแล้ว";
   return bill.sale?.status === "cancelled" ? "การขายถูกยกเลิกแล้ว" : null;
 }
+
+/** How many tax invoices the approval of these payments makes. A promotion fee gets its own with the first money, unless it has one. */
+export const newInvoices = ({ promotion }: PaymentBill, payments: BillPayment[]): number =>
+  promotion ? (promotion.invoiceNumber ? 0 : 1) : payments.filter(makesInvoice).length;
 
 /** When the motorcycle was sold: "วันนี้ 14:32 น." for the customer who has just been in. */
 export function soldAt({ saleDate, createdAt }: Pick<BillSale, "saleDate" | "createdAt">): string {
@@ -46,7 +51,7 @@ export function sectionsOf(bill: PaymentBill): BillSection[] {
     const isFinance =
       bill.sale?.paymentMethod === "finance_company" && (p.purpose === "finance_payout" || p.purpose === "commission");
     const isInstallment = p.purpose === "installment" || p.purpose === "late_fee";
-    const bySlip = isInstallment || bill.kind === "wholesale" || bill.kind === "deposit";
+    const bySlip = isInstallment || bill.kind === "wholesale" || bill.kind === "deposit" || bill.kind === "promotion";
     // Not here yet: never approved in one go with what has arrived
     const isWaiting = isFinance && isExpected(p);
     const key = isWaiting ? "finance-expected" : isFinance ? "finance" : bySlip ? `slip:${p.batchId ?? p.id}` : "buyer";

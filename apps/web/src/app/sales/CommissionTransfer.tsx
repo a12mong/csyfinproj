@@ -4,6 +4,7 @@ import DateInput from "@/components/DateInput";
 import FormModal from "@/components/FormModal";
 import { SlipInput } from "@/components/MoneyChannel";
 import { ReceiptLink } from "@/components/ReceiptAction";
+import { WithheldTax } from "@/components/WithheldTax";
 import { postWithSlip } from "@/lib/api";
 import { transferFigures, type WaitingCompany } from "@/lib/commission";
 import { formatPrice, round2, todayLocalISO, toNum } from "@/lib/format";
@@ -165,27 +166,13 @@ export function CommissionTransfer({ group, onClose, onSaved }: { group: Waiting
           </ul>
         </div>
 
-        <Field label="ภาษีหัก ณ ที่จ่าย รวมทุกคัน (ถ้ามี)">
-          <Input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="0.01"
-            value={withheld}
-            placeholder="0"
-            onChange={(e) => setWithheld(e.target.value)}
-            className="text-right font-semibold tabular-nums"
-          />
-        </Field>
-        {mayBeTax && (
-          <button
-            type="button"
-            onClick={() => setWithheld(String(-f.gap))}
-            className="block w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-sm text-amber-800"
-          >
-            เข้าบัญชีน้อยกว่าค่าคอมรวม {formatPrice(-f.gap)} <span className="font-semibold underline">ใส่เป็นภาษีหัก ณ ที่จ่าย</span>
-          </button>
-        )}
+        <WithheldTax
+          label="ภาษีหัก ณ ที่จ่าย รวมทุกคัน (ถ้ามี)"
+          value={withheld}
+          onChange={setWithheld}
+          missing={mayBeTax ? -f.gap : 0}
+          than="ค่าคอมรวม"
+        />
         <SlipInput file={slip} onChange={setSlip} label="แนบหลักฐานการโอน (ถ้ามี)" />
 
         <Box>

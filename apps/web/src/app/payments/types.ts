@@ -9,6 +9,7 @@ export type PaymentPurpose =
   | "motorcycle"
   | "finance_payout"
   | "commission"
+  | "promotion_fee"
   | "addon"
   | "wholesale"
   | "booking_deposit"
@@ -141,15 +142,28 @@ export interface DepositSummary {
   motorcycle: Bike | null;
 }
 
-/** What one sale, contract, wholesale bill or deposit brought in: the payments the list asked for, and a count of the rest. */
+/** What a finance company pays for promoting sales, in one sum for a month */
+export interface PromotionSummary {
+  id: string;
+  feeNumber: string;
+  description: string;
+  customer: Person;
+  cancelledAt: string | null;
+  total: number;
+  outstanding: number;
+  invoiceNumber: string | null;
+}
+
+/** What one sale, contract, wholesale bill, deposit or promotion fee brought in: the payments the list asked for, and a count of the rest. */
 export interface PaymentBill {
   /** "other" = a payment that belongs to none of them */
-  kind: "sale" | "contract" | "wholesale" | "deposit" | "other";
+  kind: "sale" | "contract" | "wholesale" | "deposit" | "promotion" | "other";
   id: string;
   sale: BillSale | null;
   contract: BillContract | null;
   wholesale: WholesaleSummary | null;
   deposit: DepositSummary | null;
+  promotion: PromotionSummary | null;
   payments: BillPayment[];
   others: Record<PaymentState, { count: number; amount: number }> | null;
 }

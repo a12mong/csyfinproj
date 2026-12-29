@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { BikeText } from "@/components/Bike";
 import { useAuth } from "@/contexts/AuthContext";
@@ -7,7 +8,7 @@ import { formatDate, formatPrice, sumMoney } from "@/lib/format";
 import { useLatest } from "../payments/helpers";
 import { CommissionStateModal } from "./CommissionStateModal";
 import { CommissionTransfer } from "./CommissionTransfer";
-import { Button, Card, Empty, Notice } from "@/components/ui";
+import { Button, buttonClass, Card, Empty, Notice } from "@/components/ui";
 
 /** Commissions that finance companies still have to pay, read again when `version` changes. */
 export function useCommissions(isWanted: boolean, version: number) {
@@ -54,7 +55,12 @@ export function CommissionList({ waiting, error, reload }: ReturnType<typeof use
               <p className="text-xs text-gray-600">{countText(group.sales)}</p>
             </div>
             {canRecord && (
-              <Button onClick={() => setReceiving(group)} variant="primary" className="w-full sm:w-auto">บันทึกค่าคอมเข้า</Button>
+              <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap">
+                <Link href={`/sales?tab=promotion&company=${group.company.id}`} className={buttonClass({ className: "flex-1 sm:flex-none" })}>
+                  รวมเป็นยอดรายเดือน
+                </Link>
+                <Button onClick={() => setReceiving(group)} variant="primary" className="flex-1 sm:flex-none">บันทึกค่าคอมเข้า</Button>
+              </div>
             )}
           </header>
           <ul className="divide-y divide-gray-100">

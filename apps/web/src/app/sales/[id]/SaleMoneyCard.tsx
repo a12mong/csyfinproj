@@ -10,6 +10,7 @@ import { paymentNoteParts } from "@/lib/paymentNotes";
 import { paymentState, PAYMENT_STATE_LABELS } from "@/lib/paymentStatus";
 import { printUrl } from "@/lib/sales";
 import { CommissionStateModal } from "../CommissionStateModal";
+import { CoveredCommission } from "./CoveredCommission";
 import FinanceMoney from "./FinanceMoney";
 import type { Receivable, SaleDetail, SalePayment } from "./types";
 import { Button, buttonClass, Card, HeadRow, Notice, Th } from "@/components/ui";
@@ -59,9 +60,11 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
   const promised = owed("commission");
   const waiting = round2(owed("finance_payout") + promised);
   const awaited = isLive && !!sale.commissionAwaited;
-  const mayTakeFinance = isLive && canIssue && sale.paymentMethod === "finance_company";
+  /** Its commission is part of what the company pays for a month */
+  const covered = sale.promotionFee;
+  const mayTakeFinance = isLive && canIssue && sale.paymentMethod === "finance_company" && (!covered || waiting > 0);
   /** Once some of it is in the bank, more is recorded when it comes */
-  const mayStateCommission = mayTakeFinance && !rows.some((r) => r.purpose === "commission" && r.approved + r.pending > 0);
+  const mayStateCommission = mayTakeFinance && !covered && !rows.some((r) => r.purpose === "commission" && r.approved + r.pending > 0);
 
   const amount = (value: number, className: string) => (
     <td className={`px-5 py-3 text-right ${value > 0 ? className : "text-gray-400"}`}>
@@ -156,6 +159,14 @@ export default function SaleMoneyCard({ sale, onChanged }: { sale: SaleDetail; o
                   </td>
                 </tr>
               ))}
+              {covered && (
+                <tr className="border-b border-gray-50">
+                  <td className="px-5 py-3 text-gray-900">ค่าคอมมิชชัน</td>
+                  <td colSpan={5} className="px-5 py-3 text-right text-gray-700">
+                    <CoveredCommission fee={covered} />
+                  </td>
+                </tr>
+              )}
               {awaited && (
                 <tr className="border-b border-gray-50">
                   <td className="px-5 py-3 text-gray-900">ค่าคอมมิชชัน</td>

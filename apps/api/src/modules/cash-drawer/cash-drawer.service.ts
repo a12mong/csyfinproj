@@ -3,7 +3,7 @@ import { Prisma, type CashCount, type CashEntry } from "@prisma/client";
 import { bangkokMonthRange, formatThaiDate, todayInBangkok } from "../../lib/dates.js";
 import { httpError } from "../../lib/http-error.js";
 import { FRESH_READS, retryOnDeadlock, type Tx } from "../../lib/locks.js";
-import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
+import { documentOf, OTHER_OWNERS, payerNameOf } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
 import { effectivePurpose, type PaymentPurpose } from "../../lib/sale-receivables.js";
 import { settleDeposits } from "../balances/index.js";
@@ -105,7 +105,7 @@ const paymentFields = {
       buyerCustomer: { select: { name: true } },
     },
   },
-  ...BILL_AND_DEPOSIT,
+  ...OTHER_OWNERS,
 } satisfies Prisma.PaymentSelect;
 
 type PaymentRow = Prisma.PaymentGetPayload<{ select: typeof paymentFields }>;
@@ -123,7 +123,7 @@ function describePayment(p: PaymentRow) {
     item: purpose === "addon" ? p.addon?.name ?? null : null,
     installment_number: p.installment?.installmentNumber ?? null,
     contract_number: contract?.contractNumber ?? null,
-    /** The number of its contract, wholesale bill or deposit */
+    /** The number of what it belongs to: see documentOf */
     document: documentOf(p),
     customer_name: payerNameOf(p),
     recorded_by: p.recordedBy,

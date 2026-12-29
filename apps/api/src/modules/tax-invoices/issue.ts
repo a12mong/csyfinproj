@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import { todayInBangkok } from "../../lib/dates.js";
+import { satang } from "../../lib/money.js";
 import { calculateVat } from "../../lib/vat.js";
 
 // Not in SETTING_KEYS, so no screen lists it. Whoever holds this row is the only
@@ -42,7 +43,7 @@ export async function generateTaxInvoiceNumber(tx: any = prisma): Promise<string
   return `${prefix}${String((Number.isNaN(lastSeq) ? 0 : lastSeq) + 1).padStart(4, "0")}`;
 }
 
-export type InvoiceType = "motorcycle" | "commission" | "installment" | "addon" | "down_payment" | "wholesale";
+export type InvoiceType = "motorcycle" | "commission" | "installment" | "addon" | "down_payment" | "wholesale" | "promotion_fee";
 
 export async function createTaxInvoice(
   tx: any,
@@ -51,11 +52,16 @@ export async function createTaxInvoice(
     paymentId?: string | null;
     customerId: string;
     wholesaleBillId?: string;
+    promotionFeeId?: string;
     type: InvoiceType;
+    /** Including VAT */
     totalAmount: number;
+    /** Part of the total, as on the other side's document. Left out: worked out */
+    vatAmount?: number;
   }
 ) {
-  const vatCalc = calculateVat(options.totalAmount, "included");
+  const { totalAmount } = options;
+  const vatAmount = options.vatAmount ?? calculateVat(totalAmount, "included").vatAmount;
   const invoiceNumber = await generateTaxInvoiceNumber(tx);
 
   return await tx.taxInvoice.create({
@@ -64,11 +70,12 @@ export async function createTaxInvoice(
       saleId: options.saleId ?? null,
       paymentId: options.paymentId ?? null,
       wholesaleBillId: options.wholesaleBillId ?? null,
+      promotionFeeId: options.promotionFeeId ?? null,
       customerId: options.customerId,
       type: options.type,
-      amount: vatCalc.amountBeforeTax,
-      vatAmount: vatCalc.vatAmount,
-      totalAmount: options.totalAmount,
+      amount: (satang(totalAmount) - satang(vatAmount)) / 100,
+      vatAmount,
+      totalAmount,
     },
   });
 }

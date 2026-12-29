@@ -30,6 +30,16 @@ export function financeRefusal(sale: Sale): string | null {
   return sale.status === "cancelled" ? "รายการขายนี้ถูกยกเลิกแล้ว" : null;
 }
 
+/** A commission that is part of a sum for the month is never paid by itself as well. */
+export async function refuseCovered(tx: Tx, sale: Sale): Promise<void> {
+  if (!sale.promotionFeeId) return;
+  const { feeNumber } = await tx.promotionFee.findUniqueOrThrow({ where: { id: sale.promotionFeeId }, select: { feeNumber: true } });
+  throw httpError(
+    409,
+    `ค่าคอมของรถคันนี้รวมอยู่ในค่าส่งเสริมการขาย ${feeNumber} แล้ว ถ้าไฟแนนซ์จ่ายแยก ให้เอารถออกจากรายการนั้นก่อน`
+  );
+}
+
 export async function financeRows(tx: Tx, sale: Sale, purpose: FinancePurpose) {
   const live = (await tx.payment.findMany({ where: { saleId: sale.id, rejectedAt: null } })).filter(
     (p) => effectivePurpose(p, sale) === purpose
@@ -73,6 +83,7 @@ async function arrive(tx: Tx, saleId: string, purpose: FinancePurpose, money: Mo
 
 /** A commission is in the bank: whatever was agreed on, the sale takes over what the company paid, with the tax it kept back. */
 export async function takeCommission(tx: Tx, sale: Sale, money: Money, arrived: Arrived): Promise<void> {
+  await refuseCovered(tx, sale);
   const { waiting, received } = await financeRows(tx, sale, "commission");
   await arrive(tx, sale.id, "commission", money, arrived, waiting[0]);
   const commissionAmount = (received + settledBy(money)) / 100;

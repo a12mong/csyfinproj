@@ -143,7 +143,7 @@ function Row({ invoice, canAdjust, onOpen }: { invoice: TaxInvoice; canAdjust: b
             <Badge tone={changeTone(difference.total)}>{difference.total === 0 ? "เคยปรับยอด" : `ปรับยอด ${signedText(difference.total)}`}</Badge>
           )}
           {invoice.differs && <Badge tone="red">ไม่ตรงกับยอดจริง {amountText(invoice.real_amount)}</Badge>}
-          {invoice.sale_cancelled && <Badge tone="red">ยกเลิกการขาย</Badge>}
+          {invoice.sale_cancelled && <Badge tone="red">{invoice.promotion ? "ยกเลิกแล้ว" : "ยกเลิกการขาย"}</Badge>}
         </span>
       </td>
       <td className="min-w-[14rem] px-5 py-3 text-gray-900">

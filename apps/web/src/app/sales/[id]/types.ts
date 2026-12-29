@@ -40,6 +40,8 @@ export interface SalePayment {
 }
 
 export interface SaleDetail extends SaleWithInstallments {
+  /** Its commission is in this sum for a month: it gets none of its own */
+  promotionFee: { id: string; feeNumber: string; month: string; taxInvoice: { invoiceNumber: string } | null } | null;
   discountAmount?: number | string;
   soldBy?: Person;
   /** `approvedAmount` = money received on it, to give back or set against the next contract */

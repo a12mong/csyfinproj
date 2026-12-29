@@ -229,6 +229,7 @@ model User {
   createdDeposits           CustomerDeposit[]
   recordedPayouts           DepositPayout[]     @relation("PayoutRecordedBy")
   decidedPayouts            DepositPayout[]     @relation("PayoutDecidedBy")
+  promotionFees             PromotionFee[]
   issuedReceipts            Receipt[]           @relation("ReceiptIssuedBy")
   voidedReceipts            Receipt[]           @relation("ReceiptVoidedBy")
   invoiceAdjustments        TaxInvoiceAdjustment[]
@@ -285,6 +286,7 @@ model Customer {
   taxInvoices       TaxInvoice[]
   wholesaleBills   WholesaleBill[]
   deposits         CustomerDeposit[]
+  promotionFees    PromotionFee[]
   receipts         Receipt[]
 
   @@map("customers")
@@ -361,6 +363,9 @@ model Sale {
   // The finance company will pay a commission and has not said how much. Never
   // together with commissionAmount, which is what was agreed on or came in
   commissionAwaited      Boolean       @default(false) @map("commission_awaited")
+  // The commission came, or comes, as part of a sum for the month. Then it has neither
+  // of the two above, and can't be paid a second time by itself
+  promotionFeeId         String?       @map("promotion_fee_id") @db.VarChar(36)
   financialInstitutionId String?       @map("financial_institution_id") @db.VarChar(36)
   status                 SaleStatus    @default(active)
   // When the motorcycle and add-ons went back into stock
@@ -384,6 +389,7 @@ model Sale {
   payments              Payment[]
   taxInvoices           TaxInvoice[]
   wholesaleBill        WholesaleBill?        @relation(fields: [wholesaleBillId], references: [id])
+  promotionFee         PromotionFee?         @relation(fields: [promotionFeeId], references: [id])
   deposits             CustomerDeposit[]
   invoiceAdjustmentLines TaxInvoiceAdjustmentLine[]
 
@@ -392,6 +398,7 @@ model Sale {
   @@index([buyerCustomerId])
   @@index([financialInstitutionId])
   @@index([wholesaleBillId])
+  @@index([promotionFeeId])
   @@map("sales")
 }
 
@@ -420,6 +427,41 @@ model WholesaleBill {
   @@index([customerId])
   @@index([status, dueDate])
   @@map("wholesale_bills")
+}
+
+/// Commissions that a finance company pays in one sum for a month, not divided over
+/// motorcycles. Its sales are those whose commission is in it; there may be none. The company often wants the tax invoice before it
+/// pays, so the invoice and the money hang on this row and come in either order.
+/// What is owed and what has come in is worked out by modules/payments/promotion-money.ts
+model PromotionFee {
+  id              String    @id @default(uuid()) @db.VarChar(36)
+  feeNumber       String    @unique @map("fee_number") @db.VarChar(20)
+  // The finance company
+  customerId      String    @map("customer_id") @db.VarChar(36)
+  // First day of the month it is paid for
+  month           DateTime  @db.Date
+  // As it stands on the tax invoice and the receipt
+  description     String    @db.VarChar(255)
+  // Before VAT, and the VAT. With a tax invoice, the invoice says what counts:
+  // its amounts can be adjusted
+  amount          Decimal   @db.Decimal(12, 2)
+  vatAmount       Decimal   @map("vat_amount") @db.Decimal(12, 2)
+  notes           String?   @db.VarChar(500)
+  createdByUserId String    @map("created_by_user_id") @db.VarChar(36)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  cancelledAt     DateTime? @map("cancelled_at")
+  cancelReason    String?   @map("cancel_reason") @db.VarChar(500)
+
+  customer   Customer    @relation(fields: [customerId], references: [id])
+  createdBy  User        @relation(fields: [createdByUserId], references: [id])
+  payments   Payment[]
+  taxInvoice TaxInvoice?
+  sales      Sale[]
+
+  @@index([customerId, month])
+  @@index([month])
+  @@map("promotion_fees")
 }
 
 /// Money a customer left with the shop: to reserve a motorcycle, or for a fee the
@@ -600,7 +642,8 @@ model Payment {
   recordedByUserId String?        @map("recorded_by_user_id") @db.VarChar(36)
   rejectedByUserId String?        @map("rejected_by_user_id") @db.VarChar(36)
   // What the money is for: installment, late_fee, down_payment, motorcycle,
-  // finance_payout, commission, addon, wholesale, booking_deposit, transfer_fee.
+  // finance_payout, commission, promotion_fee, addon, wholesale, booking_deposit,
+  // transfer_fee.
   // Null on older rows (see effectivePurpose)
   purpose          String?        @db.VarChar(20)
   // Rows made by one "receive payment", e.g. a slip that covers several installments
@@ -611,6 +654,7 @@ model Payment {
   withheldTax      Decimal?       @map("withheld_tax") @db.Decimal(12, 2)
   // The deposit this money went into, or, with channel "deposit", came out of
   depositId        String?        @map("deposit_id") @db.VarChar(36)
+  promotionFeeId   String?        @map("promotion_fee_id") @db.VarChar(36)
   createdAt        DateTime       @default(now()) @map("created_at")
 
   installment Installment? @relation(fields: [installmentId], references: [id])
@@ -624,10 +668,12 @@ model Payment {
   cashCountItems CashCountItem[]
   wholesaleBill  WholesaleBill?   @relation(fields: [wholesaleBillId], references: [id])
   deposit        CustomerDeposit? @relation(fields: [depositId], references: [id])
+  promotionFee   PromotionFee?    @relation(fields: [promotionFeeId], references: [id])
   receiptItems   ReceiptItem[]
 
   @@index([wholesaleBillId])
   @@index([depositId])
+  @@index([promotionFeeId])
   @@index([installmentId])
   @@index([contractId])
   @@index([saleId])
@@ -650,7 +696,9 @@ model TaxInvoice {
   paymentId     String?    @map("payment_id") @db.VarChar(36)
   customerId    String     @map("customer_id") @db.VarChar(36)
   wholesaleBillId String?  @map("wholesale_bill_id") @db.VarChar(36)
-  type            String   @db.VarChar(50) // e.g. "motorcycle", "commission", "installment", "addon", "wholesale"
+  // Unique: one sum of promotion fees never gets two invoices
+  promotionFeeId  String?  @unique @map("promotion_fee_id") @db.VarChar(36)
+  type            String   @db.VarChar(50) // e.g. "motorcycle", "commission", "installment", "addon", "wholesale", "promotion_fee"
   amount        Decimal    @db.Decimal(12, 2)
   vatAmount     Decimal    @map("vat_amount") @db.Decimal(12, 2)
   totalAmount   Decimal    @map("total_amount") @db.Decimal(12, 2)
@@ -661,6 +709,7 @@ model TaxInvoice {
   payment  Payment? @relation(fields: [paymentId], references: [id])
   customer Customer @relation(fields: [customerId], references: [id])
   wholesaleBill WholesaleBill? @relation(fields: [wholesaleBillId], references: [id])
+  promotionFee  PromotionFee?  @relation(fields: [promotionFeeId], references: [id])
   adjustments   TaxInvoiceAdjustment[]
 
   @@index([saleId])

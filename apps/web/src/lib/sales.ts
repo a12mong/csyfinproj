@@ -33,7 +33,9 @@ export interface BillPayment {
   channel: string;
   state: PaymentState;
   notes: string | null;
-  deposit: { id: string; deposit_number: string } | null;
+  /** Tax a finance company kept back; not in `amount` */
+  withheld_tax?: number;
+  deposit?: { id: string; deposit_number: string } | null;
   recorded_by: Person | null;
   decided_by: Person | null;
   receipt: ReceiptRef | null;

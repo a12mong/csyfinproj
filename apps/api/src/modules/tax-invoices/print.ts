@@ -14,6 +14,7 @@ const ON_PAPER = {
   customer: true,
   adjustments: { orderBy: NEWEST_FIRST, take: 1, include: { lines: true } },
   sale: { include: { motorcycle: true, buyerCustomer: true, financialInstitution: true } },
+  promotionFee: true,
   wholesaleBill: { include: { sales: { include: { motorcycle: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } } },
   payment: {
     include: {
