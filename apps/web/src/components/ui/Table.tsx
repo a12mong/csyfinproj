@@ -1,10 +1,13 @@
 import type { HTMLAttributes, ReactNode, ThHTMLAttributes } from "react";
 
-/** A table in a white box. The box scrolls sideways when the screen is too narrow for it */
+/**
+ * A table in a white box. The box scrolls sideways when the screen is too narrow for it.
+ * It is positioned, so that what is placed in a cell scrolls with it and doesn't widen the page.
+ */
 export function TableCard({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
     <div className={`overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm ${className}`.trimEnd()}>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full text-sm">{children}</table>
       </div>
     </div>

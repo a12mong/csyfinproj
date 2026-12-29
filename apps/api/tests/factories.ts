@@ -47,8 +47,9 @@ export const factories = {
   },
 
   /** The photo of the delivery note that a note needs before it can be submitted. Nothing is read from it. */
-  async photographNote(deliveryNoteId: string): Promise<void> {
-    await prisma.receivingFile.create({ data: { deliveryNoteId, fileName: "none.jpg", mimeType: "image/jpeg" } });
+  /** `elsewhere`: bikes that were read from the photo and left off the list */
+  async photographNote(deliveryNoteId: string, elsewhere?: Array<Record<string, string | boolean | string[]>>): Promise<void> {
+    await prisma.receivingFile.create({ data: { deliveryNoteId, fileName: "none.jpg", mimeType: "image/jpeg", elsewhere } });
   },
 
   async createMotorcycle(data?: Partial<Motorcycle>): Promise<Motorcycle> {

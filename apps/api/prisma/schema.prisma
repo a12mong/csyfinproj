@@ -977,7 +977,7 @@ model DeliveryNoteBike {
   onDocument       Boolean         @default(true) @map("on_document")
   // Names of fields read from a photo that nobody has confirmed yet
   unsure           Json?
-  // Those of them that were not read clearly, for staff to look at. Null: read before this was kept
+  // What staff are asked to look at: those of them that were not read clearly, and a typed frame number that is not 17 characters. Null: typed by hand, or read before this was kept
   doubtful         Json?
   // What each reading of the photo saw, and where the bike is on the picture of the table
   reading          Json?
@@ -1079,6 +1079,8 @@ model ReceivingFile {
   madeFromId        String?  @map("made_from_id") @db.VarChar(36)
   // On such a picture: where lines are whose frame number could not be read
   unread            Json?
+  // On a photographed page: the bikes read from it that are not on the list, since the shop had them already
+  elsewhere         Json?
   fileName          String   @map("file_name") @db.VarChar(255)
   mimeType          String   @map("mime_type") @db.VarChar(100)
   uploadedByUserId  String?  @map("uploaded_by_user_id") @db.VarChar(36)

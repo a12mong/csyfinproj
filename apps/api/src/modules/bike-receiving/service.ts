@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { httpError } from "../../lib/http-error.js";
 import { bangkokNow } from "../../lib/dates.js";
-import { discardFile, forgetLabelPhotos, formatFile, moveLabelPhotos, saveMadePicture, saveReceivingFile, shrinkPicture } from "../../lib/receiving-files.js";
+import { discardFile, forgetLabelPhotos, formatFile, keepElsewhere, moveLabelPhotos, saveMadePicture, saveReceivingFile, shrinkPicture } from "../../lib/receiving-files.js";
 import {
   findExistingDocument,
   isUniqueViolation,
@@ -27,7 +27,7 @@ import {
   UNKNOWN_COLOR,
   UNKNOWN_MODEL,
 } from "../bike-cards/index.js";
-import { brandOf, codeFits, engineParts, frameModel, modelOf, parseBikeCode, type BikeCode } from "./bike-code.js";
+import { FRAME_LENGTH, brandOf, codeFits, engineParts, frameModel, modelOf, parseBikeCode, type BikeCode } from "./bike-code.js";
 import { matchMisread, nearlySame, readAgain } from "./misread.js";
 import type {
   AddBikeInput,
@@ -113,9 +113,19 @@ function stageOf(note: { status: string; submittedAt: Date | null }): Stage {
 const unsureOf = (bike: { unsure: Prisma.JsonValue | null }): string[] =>
   Array.isArray(bike.unsure) ? (bike.unsure as string[]) : [];
 
-/** Those of them that were not read clearly. Of bikes read before that was kept, all */
-const doubtfulOf = (bike: { unsure: Prisma.JsonValue | null; doubtful: Prisma.JsonValue | null }): string[] =>
-  Array.isArray(bike.doubtful) ? (bike.doubtful as string[]) : unsureOf(bike);
+/** Whether a number taken from the paper isn't as long as frame numbers are: a character was left out or added */
+const isOdd = (bike: Pick<BikeRow, "chassisNumber" | "onDocument" | "receivedAt" | "scanMethod">) =>
+  bike.chassisNumber.length !== FRAME_LENGTH && bike.onDocument && !compared(bike);
+
+/**
+ * Fields to look at: those of them that were not read clearly, and odd frame
+ * numbers until someone says that they are right. Null on bikes typed by hand,
+ * and on those read before it was kept.
+ */
+function doubtfulOf(bike: Pick<BikeRow, "unsure" | "doubtful" | "chassisNumber" | "onDocument" | "receivedAt" | "scanMethod">): string[] {
+  if (Array.isArray(bike.doubtful)) return bike.doubtful as string[];
+  return [...new Set([...(isOdd(bike) ? ["chassis_number"] : []), ...unsureOf(bike)])];
+}
 
 /** What was read of a bike from a photo, and where: `file` is the picture of the table that `place` is on */
 interface Reading {
@@ -136,7 +146,7 @@ const readingOf = (bike: { reading: Prisma.JsonValue | null }) => bike.reading a
 /** Lists of fields without those that are settled now */
 const without = (bike: BikeRow, sure: { has: (field: string) => boolean }) => ({
   unsure: unsureOf(bike).filter((f) => !sure.has(f)),
-  ...(Array.isArray(bike.doubtful) && { doubtful: doubtfulOf(bike).filter((f) => !sure.has(f)) }),
+  doubtful: doubtfulOf(bike).filter((f) => !sure.has(f)),
 });
 
 /** What can be told about a bike from its row alone */
@@ -182,7 +192,7 @@ const cardOf = (cards: Card[], b: { modelVersion: string | null }) =>
   cards.find((c) => c.modelVersion === b.modelVersion) ?? null;
 
 /** Codes, name and colour of a bike: from stock once it is there, before that the name is its item card's. */
-function identify(b: BikeDetail, cards: Card[]) {
+function identify(b: Pick<BikeDetail, "chassisNumber" | "model" | "modelVersion" | "modelCode" | "color" | "motorcycle">, cards: Card[]) {
   const stock = b.motorcycle;
   if (stock) {
     return {
@@ -237,14 +247,17 @@ function formatBike(b: BikeDetail, cards: Card[]) {
   };
 }
 
-function formatNote(n: NoteDetail, cards: Card[]) {
+const NOTHING = { model: null, modelVersion: null, modelCode: null, color: null };
+
+function formatNote(n: NoteDetail, cards: Card[], elsewhere: Elsewhere[]) {
   const stage = stageOf(n);
   // Once submitted, staff have said which bikes are the same
   const open = stage === "receiving";
   const misread = open ? misreadOn(n.bikes) : new Map<string, string>();
-  const counts = countBikes(n.bikes, n.expectedCount, { open, misread });
+  const expected = expectedHere(n.expectedCount, elsewhere);
+  const counts = countBikes(n.bikes, expected, { open, misread });
   // Lines of the paper without a number that could be read, as long as bikes are missing on the list
-  const unlisted = Math.max(0, (n.expectedCount ?? 0) - n.bikes.filter((b) => b.onDocument).length);
+  const unlisted = Math.max(0, (expected ?? 0) - n.bikes.filter((b) => b.onDocument).length);
   const unread = n.files.flatMap((f) => {
     const { ratio, lines } = (f.unread as unknown as Unread | null) ?? { ratio: 1, lines: [] };
     return lines.map((place) => ({ file: f.id, ratio, place }));
@@ -273,6 +286,14 @@ function formatNote(n: NoteDetail, cards: Card[]) {
     /** Whether it can't be submitted before the delivery note is photographed */
     needs_photo: pages.length === 0 && !n.photoOptional,
     unread: open ? unread.slice(0, unlisted) : [],
+    /** On the paper too, but not on this list: `where` they are already, null when they could be received here now */
+    elsewhere: elsewhere.map(({ row, place }) => ({
+      chassis_number: row.chassisNumber,
+      engine_number: row.engineNumber ?? null,
+      ...identify({ ...NOTHING, ...row, motorcycle: null }, cards),
+      where: place?.reason ?? null,
+      note: place?.note ?? null,
+    })),
     bikes: n.bikes.map((b) => ({ ...formatBike(b, cards), looks_like: paperOf.get(b.chassisNumber) ?? null })),
   };
 }
@@ -282,7 +303,7 @@ export async function getBikeNote(id: string) {
   if (!note) throw httpError(404, "ไม่พบใบรับรถ");
   // Only a note that is still open is compared with the cards
   const cards = stageOf(note) === "approved" ? [] : await prisma.bikeCard.findMany();
-  return formatNote(note, cards);
+  return formatNote(note, cards, stageOf(note) === "cancelled" ? [] : await elsewhereOf(prisma, note));
 }
 
 // ─── Changing a note ──────────────────────────────────────────────────────────
@@ -395,7 +416,7 @@ interface KnownModel {
 /** The shop's bikes by how their frame numbers start: the newest of each SKU, newest first. */
 async function knownModels(tx: Tx, chassisNumbers: string[]): Promise<Map<string, KnownModel[]>> {
   const known = new Map<string, KnownModel[]>();
-  for (const start of new Set(chassisNumbers.filter((c) => c.length === 17).map(frameModel))) {
+  for (const start of new Set(chassisNumbers.filter((c) => c.length === FRAME_LENGTH).map(frameModel))) {
     known.set(
       start,
       await tx.motorcycle.findMany({
@@ -409,16 +430,49 @@ async function knownModels(tx: Tx, chassisNumbers: string[]): Promise<Map<string
   return known;
 }
 
-/** Where a frame number already is, in words, or null when the bike is new to the shop. */
-async function whereIs(tx: Tx, chassis: string, noteId: string): Promise<string | null> {
+/** Where a bike already is: in words, and the note it is being received on */
+interface Whereabouts {
+  reason: string;
+  note: { id: string; note_number: string } | null;
+}
+
+/** Where a frame number already is, or null when the bike is new to the shop. */
+async function whereIs(tx: Tx, chassis: string, noteId: string): Promise<Whereabouts | null> {
   const stock = await tx.motorcycle.findUnique({ where: { chassisNumber: chassis }, select: { status: true } });
-  if (stock) return stock.status === "sold" ? "รถคันนี้อยู่ในระบบแล้ว และขายไปแล้ว" : "รถคันนี้อยู่ในสต็อกแล้ว";
+  if (stock) return { reason: stock.status === "sold" ? "รถคันนี้อยู่ในระบบแล้ว และขายไปแล้ว" : "รถคันนี้อยู่ในสต็อกแล้ว", note: null };
   const other = await tx.deliveryNoteBike.findFirst({
     where: { chassisNumber: chassis, deliveryNoteId: { not: noteId }, deliveryNote: { status: "pending" } },
-    select: { deliveryNote: { select: { noteNumber: true } } },
+    select: { deliveryNote: { select: { id: true, noteNumber: true } } },
   });
-  return other ? `รถคันนี้อยู่ในใบรับ ${other.deliveryNote.noteNumber} ที่กำลังรับอยู่` : null;
+  if (!other) return null;
+  const { id, noteNumber } = other.deliveryNote;
+  return { reason: `รถคันนี้อยู่ในใบรับ ${noteNumber} ที่กำลังรับอยู่`, note: { id, note_number: noteNumber } };
 }
+
+/** A bike that was read from a photo of this note, but is not on its list */
+interface Elsewhere {
+  row: NewBike;
+  /** Null when it isn't there any more, e.g. since the other note was cancelled */
+  place: Whereabouts | null;
+}
+
+/** Bikes on the paper that were left off the list since the shop had them already, and where they are now. */
+async function elsewhereOf(tx: Tx, note: { id: string; bikes: Array<{ chassisNumber: string }> }): Promise<Elsewhere[]> {
+  const pages = await tx.receivingFile.findMany({
+    where: { deliveryNoteId: note.id, elsewhere: { not: Prisma.AnyNull } },
+    orderBy: { createdAt: "asc" },
+    select: { elsewhere: true },
+  });
+  const rows = new Map(pages.flatMap((p) => (p.elsewhere as unknown as NewBike[]).map((row) => [row.chassisNumber, row])));
+  for (const b of note.bikes) rows.delete(b.chassisNumber);
+  const found: Elsewhere[] = [];
+  for (const row of rows.values()) found.push({ row, place: await whereIs(tx, row.chassisNumber, note.id) });
+  return found;
+}
+
+/** How many of the bikes the paper says are for this note: the others are somewhere else already */
+const expectedHere = (expected: number | null, elsewhere: Elsewhere[]): number | null =>
+  expected && Math.max(0, expected - elsewhere.filter((e) => e.place).length);
 
 // ─── The list ─────────────────────────────────────────────────────────────────
 
@@ -508,7 +562,9 @@ async function settleAgain(tx: Tx, noteId: string): Promise<void> {
   const numbers = new Set(bikes.map((b) => b.chassisNumber));
   for (const [i, bike] of listed.entries()) {
     if (!readingOf(bike) || unsureOf(bike).length === 0) continue;
-    const { doubtful, ...values } = settled[i]!;
+    const { doubtful: unclear, ...values } = settled[i]!;
+    // What someone typed is not read again, but may be asked about
+    const doubtful = [...doubtfulOf(bike).filter((f) => !unsureOf(bike).includes(f)), ...unclear];
     const changed = FIELDS.filter((f) => (values[f] || null) !== bike[COLUMN[f] as keyof BikeRow]).filter(
       (f) => f !== "chassis_number" || !numbers.has(values.chassis_number)
     );
@@ -590,6 +646,7 @@ export async function addDocument(id: string, file: Express.Multer.File, userId:
       });
 
       const rows: NewBike[] = [];
+      const left: NewBike[] = []; // bikes the shop has already
       let found = 0; // bikes that were scanned before
       const again = readAgain(
         bikes.map((b) => b.chassis_number),
@@ -607,11 +664,6 @@ export async function addDocument(id: string, file: Express.Multer.File, userId:
           }
           continue;
         }
-        const reason = await whereIs(tx, chassis, id);
-        if (reason) {
-          skipped.push({ chassis_number: chassis, reason });
-          continue;
-        }
         const sheet = b.sheet ?? 0;
         const reading: Reading = {
           first: b.first,
@@ -620,7 +672,7 @@ export async function addDocument(id: string, file: Express.Multer.File, userId:
           ratio: read.sheets[sheet]?.ratio ?? 1,
           place: b.place ?? null,
         };
-        rows.push({
+        const row: NewBike = {
           chassisNumber: chassis,
           engineNumber: b.engine_number || null,
           model: b.description.slice(0, 255) || null,
@@ -632,21 +684,28 @@ export async function addDocument(id: string, file: Express.Multer.File, userId:
           ...(b.doubtful
             ? { unsure: [...FIELDS], doubtful: b.doubtful, reading: reading as unknown as Prisma.InputJsonValue }
             : { unsure: b.check.filter((c) => c !== "unit_cost" && b[c as keyof typeof b]).map((c) => FIELD_OF[c] ?? c) }),
-        });
+        };
+        const place = await whereIs(tx, chassis, id);
+        if (place) {
+          skipped.push({ chassis_number: chassis, reason: place.reason });
+          left.push(row);
+        } else rows.push(row);
       }
       await addRows(tx, note, rows);
       added = rows.length;
+      if (left.length > 0) await keepElsewhere(tx, page.id, left as unknown as Prisma.InputJsonValue);
 
       const free =
         read.supplier_doc_number &&
         !note.supplierDocNumber &&
         !(await findExistingDocument({ number: read.supplier_doc_number, supplierName: note.supplierName }, id, tx));
       if (free) docNumber = read.supplier_doc_number;
-      const listed = note.bikes.filter((b) => b.onDocument).length + added + found;
+      const elsewhere = (await elsewhereOf(tx, { id, bikes: [...note.bikes, ...rows] })).length;
+      const listed = note.bikes.filter((b) => b.onDocument).length + added + found + elsewhere;
       const lost = read.sheets.reduce((sum, s) => sum + s.lost.length, 0);
       const printed = read.sheets.flatMap((s) => s.count ?? []);
-      // Bikes that are elsewhere already are on this paper too, but not on this list
-      const count = skipped.length > 0 || added + found === 0 ? null : printed.length > 0 ? Math.max(...printed) : lost > 0 ? added + found + lost : null;
+      const onPage = added + found + left.length;
+      const count = onPage === 0 ? null : printed.length > 0 ? Math.max(...printed) : lost > 0 ? onPage + lost : null;
       await tx.deliveryNote.update({
         where: { id },
         data: { ...(docNumber && { supplierDocNumber: docNumber }), expectedCount: expectedWith(note.expectedCount, count, listed + lost) },
@@ -668,8 +727,15 @@ export async function addBike(id: string, input: AddBikeInput) {
       return;
     }
     if (listed) throw httpError(409, `เลขตัวถัง ${input.chassis_number} อยู่ในรายการแล้ว`);
-    const reason = await whereIs(tx, input.chassis_number, id);
-    if (reason) throw httpError(409, reason);
+    const place = await whereIs(tx, input.chassis_number, id);
+    if (place) throw httpError(409, place.reason);
+    // It was left out when the paper was read, and is free now: what was read then still holds
+    const read = Object.keys(input).length === 1 && (await elsewhereOf(tx, note)).find((e) => e.row.chassisNumber === input.chassis_number);
+    if (read) {
+      await addRows(tx, note, [read.row]);
+      await settleAgain(tx, id);
+      return;
+    }
     await addRows(tx, note, [
       {
         chassisNumber: input.chassis_number,
@@ -719,16 +785,18 @@ async function applyUpdates(tx: Tx, note: { id: string; bikes: BikeRow[] }, upda
       } else if (twin) {
         throw httpError(409, `เลขตัวถัง ${chassis} อยู่ในรายการแล้ว`);
       } else {
-        const reason = await whereIs(tx, chassis, note.id);
-        if (reason) throw httpError(409, reason);
+        const place = await whereIs(tx, chassis, note.id);
+        if (place) throw httpError(409, place.reason);
       }
     }
     const typed = new Set(fields.map(([key]) => key));
+    const settled = without(bike!, typed);
+    if (chassis && chassis !== bike!.chassisNumber && isOdd({ ...bike!, chassisNumber: chassis })) settled.doubtful.unshift("chassis_number");
     await tx.deliveryNoteBike.update({
       where: { id: bike!.id },
       data: {
         ...Object.fromEntries(fields.map(([key, value]) => [COLUMN[key]!, value])),
-        ...without(bike!, typed),
+        ...settled,
       },
     });
   }
@@ -916,8 +984,8 @@ export async function scanBike(id: string, input: ScanInput, userId: string) {
       const chassis = data.chassisNumber;
       if (chassis && chassis !== bike.chassisNumber) {
         if (note.bikes.some((b) => b.chassisNumber === chassis)) throw httpError(409, `เลขตัวถัง ${chassis} อยู่ในรายการแล้ว`);
-        const reason = await whereIs(tx, chassis, id);
-        if (reason) throw httpError(409, `${reason} (${chassis})`);
+        const place = await whereIs(tx, chassis, id);
+        if (place) throw httpError(409, `${place.reason} (${chassis})`);
       }
       await tx.deliveryNoteBike.update({
         where: { id: bike.id },
@@ -959,8 +1027,8 @@ export async function scanBike(id: string, input: ScanInput, userId: string) {
     const listed = note.bikes.find((b) => b.chassisNumber === chassis);
     if (listed?.receivedAt) return { result: "already", bike_id: listed.id };
     if (listed) return tick(listed);
-    const reason = await whereIs(tx, chassis, id);
-    if (reason) throw httpError(409, `${reason} (${chassis})`);
+    const place = await whereIs(tx, chassis, id);
+    if (place) throw httpError(409, `${place.reason} (${chassis})`);
 
     const bikeId = randomUUID();
     const engine = code.kind === "short" && isEngine(code) ? engineNumber(code) : null;
@@ -1089,7 +1157,7 @@ export async function submitNote(id: string, input: SubmitInput, userId: string)
       if (unanswered > 0) {
         throw httpError(409, `รถที่สแกน ${unanswered} คันเลขไม่ตรงกับใบส่งของ บอกก่อนว่าเป็นคันไหนในใบ`);
       }
-      const { received, missing } = countBikes(bikes, note.expectedCount, { open: true });
+      const { received, missing } = countBikes(bikes, expectedHere(note.expectedCount, await elsewhereOf(tx, note)), { open: true });
       if (received === 0) throw httpError(409, "ยังไม่มีรถให้รับในใบนี้ ถ่ายใบส่งของใหม่ให้ชัด หรือพิมพ์เลขตัวถังตามใบ");
       if (missing > 0 && !input.accept_missing) {
         throw httpError(409, `ยังขาดรถอีก ${missing} คันจากใบส่งของ`);
