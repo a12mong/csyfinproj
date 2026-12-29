@@ -1,5 +1,5 @@
 import type { DateWriter } from "../../lib/dates.js";
-import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
+import { documentOf, OTHER_OWNERS, payerNameOf } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
 import { NOT_HELD, effectivePurpose, settledBy } from "../../lib/sale-receivables.js";
 import {
@@ -40,7 +40,7 @@ async function transfersIn({ from, to }: Period) {
       addon: { select: { name: true } },
       contract: { select: contractFields },
       installment: { select: { installmentNumber: true, contract: { select: contractFields } } },
-      ...BILL_AND_DEPOSIT,
+      ...OTHER_OWNERS,
     },
     orderBy: [{ paymentDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
@@ -96,6 +96,7 @@ const isExpense = ({ key }: { key: string }) => {
 
 /** What the shop earned on a sale beside the price: commissions that arrived, and deposits it kept. */
 interface Extras {
+  /** Of one motorcycle, or in one sum for a month */
   commission: number;
   kept: number;
 }
@@ -409,7 +410,9 @@ export async function dailyCashFlow(context: ReportContext): Promise<Report> {
   ]);
   const extras: Extras = {
     commission: sumOf(
-      [...transfers.map((t) => ({ ...t, amount: t.earned })), ...drawer.payments].filter((p) => p.purpose === "commission"),
+      [...transfers.map((t) => ({ ...t, amount: t.earned })), ...drawer.payments].filter(
+        (p) => p.purpose === "commission" || p.purpose === "promotion_fee"
+      ),
       (p) => p.amount
     ),
     kept: sumOf(payouts.filter((p) => p.kind === "kept"), (p) => p.amount),

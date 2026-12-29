@@ -1,4 +1,5 @@
 import type { PrismaClient, User } from "@prisma/client";
+import { planAdjustments } from "./adjusting.js";
 import type { Api, Staff } from "./api.js";
 import { planDays, planVoidedReceipt } from "./closing.js";
 import { addDays, addMonths, dayOf, isSunday, minutesOf } from "./clock.js";
@@ -61,6 +62,7 @@ export async function replay(api: Api, team: Team, span: Span, { linkToLine, tak
   planReminders(shop);
   planDefaults(shop);
   planVoidedReceipt(shop);
+  planAdjustments(shop);
 
   await shop.runDay(span.setup);
   for (const day of shop.openDays()) {

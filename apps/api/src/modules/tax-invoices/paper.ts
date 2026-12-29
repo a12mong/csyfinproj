@@ -2,11 +2,13 @@ import { maskIdCard } from "../../lib/mask.js";
 import { bahtText } from "../../lib/baht-text.js";
 import { bikeAndColor, bikeNumbers, bikeText, type BikeFields } from "../../lib/bike.js";
 import type { DateWriter } from "../../lib/dates.js";
-import { baht, printPage, type PaperParts } from "../../lib/print-page.js";
-import { effectivePurpose } from "../../lib/sale-receivables.js";
-import type { Shop } from "../../lib/shop.js";
 import { satang } from "../../lib/money.js";
+import { baht, type PaperParts } from "../../lib/print-page.js";
+import { effectivePurpose, settledBy } from "../../lib/sale-receivables.js";
+import type { Shop } from "../../lib/shop.js";
 import { BIKE_COLUMNS, bikeRows } from "./bill-bikes.js";
+import { currentFigures, issuedFigures, sameFigures } from "./figures.js";
+import { priceOf } from "./subject.js";
 
 const CHANNELS: Record<string, string> = {
   cash: "เงินสด",
@@ -15,42 +17,47 @@ const CHANNELS: Record<string, string> = {
   deposit: "หักจากเงินมัดจำที่รับไว้",
 };
 
-/** What was paid for. `bike` ends the text where the motorcycle itself was. */
-function describe(invoice: any, bike: string): string {
+/** What was paid for, or only sold. `bike` ends the text where the motorcycle itself was. */
+function describe(invoice: any, bike: string, isPaid: boolean): string {
   const { sale, payment } = invoice;
   const company =
     sale?.financeCompanyName || sale?.financialInstitution?.name || invoice.customer?.name || "สถาบันการเงิน";
 
   /** The buyer handed over all of the price at once */
   const inFull =
+    isPaid &&
     sale?.paymentMethod === "cash" &&
     payment?.paymentChannel === "cash" &&
     satang(payment.amount) === satang(sale.totalPrice) - satang(sale.discountAmount);
+  const paid = isPaid ? "ชำระ" : "";
   switch (invoice.type) {
     case "motorcycle":
       return payment && effectivePurpose(payment, sale) === "finance_payout"
         ? `ยอดจัดไฟแนนซ์จาก ${company} ค่ารถจักรยานยนต์ ${bike}`
-        : `ชำระค่าซื้อรถจักรยานยนต์ ${bike}${inFull ? " (เงินสดเต็มจำนวน)" : ""}`;
+        : `${paid}ค่าซื้อรถจักรยานยนต์ ${bike}${inFull ? " (เงินสดเต็มจำนวน)" : ""}`;
     case "down_payment":
-      return `ชำระเงินดาวน์รถจักรยานยนต์ ${bike}`;
+      return `${paid}เงินดาวน์รถจักรยานยนต์ ${bike}`;
     case "installment": {
       const number = payment?.installment?.installmentNumber;
       const contract = payment?.contract?.contractNumber;
-      return `ชำระค่างวด${number ? `ที่ ${number}` : ""}${contract ? ` สัญญาเลขที่ ${contract}` : ""}`;
+      return `${paid}ค่างวด${number ? `ที่ ${number}` : ""}${contract ? ` สัญญาเลขที่ ${contract}` : ""}`;
     }
     case "commission":
-      return `ค่าแนะนำการขาย/ค่าคอมมิชชั่น (Commission) - ${company}`;
+      return `ค่าส่งเสริมการขาย - ${company}`;
     case "addon":
       return `สินค้า/บริการเสริม: ${payment?.addon?.name ?? "อุปกรณ์ตกแต่ง"}`;
+    case "promotion_fee":
+      return invoice.promotionFee.description;
     default:
-      return "ชำระค่าบริการ / สินค้า";
+      return `${paid}ค่าบริการ / สินค้า`;
   }
 }
 
 /** Invoices whose text names the motorcycle; the numbers stand below it */
 const FOR_BIKE = ["motorcycle", "down_payment"];
 
-export function generateInvoiceHtml(
+/** What stands on an invoice: always the amounts it is for today, adjustments included. */
+export function invoiceParts(
   invoice: any,
   options: {
     maskId: boolean;
@@ -61,12 +68,25 @@ export function generateInvoiceHtml(
     /** On wholesale invoices only */
     copies?: PaperParts["copies"];
   }
-): string {
+): PaperParts {
   const { shop, dates, receiptNumber } = options;
-  const { customer, sale, payment, wholesaleBill: bill } = invoice;
+  const { customer, sale, payment, wholesaleBill: bill, promotionFee: fee } = invoice;
+  const { amount, vat, total } = currentFigures(invoice);
+  const [last] = invoice.adjustments;
+  // An adjustment changes what the goods are invoiced at, not the money that came in
+  const isPaid = !last || (payment && satang(total) === settledBy(payment));
+  // So that whoever gets the paper finds the change in the list of adjustments. One taken back leaves no trace here
+  const prices = new Map<string, number>((last?.lines ?? []).map((l: any) => [l.saleId, Number(l.totalAfter)]));
+  const isAdjusted =
+    !sameFigures(issuedFigures(invoice), currentFigures(invoice)) ||
+    (bill?.sales ?? []).some((s: any) => prices.has(s.id) && prices.get(s.id) !== priceOf(s));
+  const adjustedBy = isAdjusted ? [`ปรับยอดตามรายการเลขที่ ${last.adjustmentNumber}`] : [];
+  /** Made out for all of something whose money comes at another time, perhaps in parts */
+  const onAccount = bill || fee;
   // Money gets one receipt. Where the shop wrote one, where the money came in
-  // earlier as a deposit, or the goods went out on credit, this is a tax invoice only
-  const isReceipt = !receiptNumber && invoice.type !== "wholesale" && payment?.paymentChannel !== "deposit";
+  // earlier as a deposit, is yet to come, or another amount came in, this is a tax
+  // invoice only
+  const isReceipt = isPaid && !receiptNumber && !onAccount && payment?.paymentChannel !== "deposit";
 
   // Finance companies added while selling carry a made-up number starting FI-
   const idCard = (value: string | null | undefined) =>
@@ -79,7 +99,7 @@ export function generateInvoiceHtml(
   const buyer = sale?.buyerCustomer && sale.buyerCustomer.id !== customer.id ? sale.buyerCustomer : null;
   const details = [
     ...(named ? [bikeNumbers(named)] : bikes.map(bikeText)),
-    ...(payment
+    ...(payment && isPaid
       ? [`ชำระวันที่ ${dates.date(payment.paymentDate)} · ช่องทาง: ${CHANNELS[payment.paymentChannel] ?? payment.paymentChannel}`]
       : []),
     ...(receiptNumber ? [`รับเงินแล้วตามใบเสร็จรับเงินเลขที่ ${receiptNumber}`] : []),
@@ -90,15 +110,14 @@ export function generateInvoiceHtml(
         ]
       : []),
   ];
-  const total = Number(invoice.totalAmount);
-
   const contract = payment?.contract ?? payment?.installment?.contract;
   const cancelled = [
     ...(sale?.status === "cancelled" ? ["รายการขายนี้ถูกยกเลิกแล้ว"] : []),
     ...(contract?.status === "cancelled" ? ["สัญญาของใบกำกับนี้ถูกยกเลิกแล้ว"] : []),
     ...(bill?.status === "cancelled" ? ["บิลขายส่งนี้ถูกยกเลิกแล้ว"] : []),
+    ...(fee?.cancelledAt ? ["รายการนี้ถูกยกเลิกแล้ว"] : []),
   ];
-  return printPage(shop, {
+  return {
     title: isReceipt ? "ใบกำกับภาษี / ใบเสร็จรับเงิน" : "ใบกำกับภาษี",
     subtitle: isReceipt ? "TAX INVOICE / RECEIPT" : "TAX INVOICE",
     facts: [`เลขที่ ${invoice.invoiceNumber}`, `วันที่ ${dates.date(invoice.issuedAt)}`],
@@ -106,7 +125,11 @@ export function generateInvoiceHtml(
       role: "ลูกค้า",
       name: customer.name,
       address: customer.address || "—",
-      facts: [`เลขประจำตัวผู้เสียภาษี / บัตรประชาชน ${idCard(customer.idCardNumber)}`, `โทร. ${customer.phone}`],
+      facts: [
+        // Who is registered for VAT needs the branch on the paper to claim the tax
+        `เลขประจำตัวผู้เสียภาษี / บัตรประชาชน ${idCard(customer.idCardNumber)}${customer.taxBranch ? ` (${customer.taxBranch})` : ""}`,
+        `โทร. ${customer.phone}`,
+      ],
     },
     columns: bill
       ? BIKE_COLUMNS
@@ -116,22 +139,23 @@ export function generateInvoiceHtml(
           { label: "ราคารวม VAT (บาท)", width: 32, align: "right" },
         ],
     rows: bill
-      ? bikeRows(bill.sales)
-      : [["1", { text: describe(invoice, named ? bikeAndColor(named) : "").trim(), details }, baht(total)]],
+      ? bikeRows(bill.sales, prices)
+      : [["1", { text: describe(invoice, named ? bikeAndColor(named) : "", isPaid).trim(), details }, baht(total)]],
     notes: [
       `(${bahtText(total)})`,
       ...(bill ? [`รวม ${bill.sales.length} คัน ตามบิลขายส่งเลขที่ ${bill.billNumber}`] : []),
+      ...adjustedBy,
     ],
     sums: [
-      ["มูลค่าก่อนภาษี", Number(invoice.amount)],
-      ["ภาษีมูลค่าเพิ่ม 7%", Number(invoice.vatAmount)],
+      ["มูลค่าก่อนภาษี", amount],
+      ["ภาษีมูลค่าเพิ่ม 7%", vat],
       ["ยอดรวมทั้งสิ้น", total],
     ],
     signatures: [
-      [bill ? "ผู้รับสินค้า" : "ผู้จ่ายเงิน", customer.name],
-      [bill ? "ผู้ขาย" : "ผู้รับเงิน", `ผู้มีอำนาจลงนาม ${shop.short_name}`],
+      [fee ? "ผู้รับบริการ" : bill || !isPaid ? "ผู้รับสินค้า" : "ผู้จ่ายเงิน", customer.name],
+      [fee ? "ผู้ให้บริการ" : bill || !isPaid ? "ผู้ขาย" : "ผู้รับเงิน", `ผู้มีอำนาจลงนาม ${shop.short_name}`],
     ],
     stamp: cancelled.length > 0 ? { text: cancelled } : undefined,
     copies: bill ? (options.copies ?? "together") : undefined,
-  });
+  };
 }

@@ -14,13 +14,11 @@ import {
   getPaymentDetail,
 } from "./payments.service.js";
 import { listPaymentBills } from "./payment-bills.service.js";
-import { requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
+import { requireAnyPermission, requireAuth, requirePermission, userCan } from "../../middleware/auth.js";
 import { sendError } from "../../lib/http-error.js";
 import { uploadSlip, verifyUploadedFiles } from "../../lib/upload.js";
-import { generateInvoiceHtml } from "./invoices-print.js";
 import { copiesOf } from "../../lib/print-page.js";
-import { prisma } from "../../lib/prisma.js";
-import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
+import { invoicePage, seesFullId } from "../tax-invoices/index.js";
 import { getShop } from "../../lib/shop.js";
 import { getPaperDates } from "../settings/index.js";
 
@@ -120,52 +118,19 @@ paymentsRouter.patch("/:id/verify", requireAuth, requirePermission("payments", "
   }
 });
 
-// GET /api/v1/payments/invoices/:id/print
-paymentsRouter.get("/invoices/:id/print", requireAuth, requirePermission("payments", "view"), async (req, res) => {
+// GET /api/v1/payments/invoices/:id/print. The list of tax invoices (finance.view) leads here too
+paymentsRouter.get("/invoices/:id/print", requireAuth, requireAnyPermission("payments.view", "finance.view"), async (req, res) => {
   try {
-    const invoice = await prisma.taxInvoice.findUnique({
-      where: { id: req.params["id"] as string },
-      include: {
-        customer: true,
-        sale: { include: { motorcycle: true, buyerCustomer: true, financialInstitution: true } },
-        wholesaleBill: {
-          include: {
-            // With its invoice made, only the whole bill can be cancelled: what is on it stays on the paper
-            sales: { include: { motorcycle: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
-          },
-        },
-        payment: {
-          include: {
-            addon: true,
-            installment: { include: { contract: { select: { status: true } } } },
-            contract: { include: { contractSales: { include: { sale: { include: { motorcycle: true } } } } } },
-            ...RECEIPT_OF_PAYMENT,
-          },
-        },
-      },
+    const html = await invoicePage(req.params["id"] as string, {
+      maskId: !(await seesFullId(req)),
+      shop: await getShop(),
+      dates: await getPaperDates(),
+      copies: copiesOf(req.query),
     });
-
-    if (!invoice) {
+    if (!html) {
       res.status(404).send("ไม่พบใบกำกับภาษี");
       return;
     }
-
-    // Those who take the money need the full ID on the paper; people who only look don't
-    const fullId =
-      (await userCan(req, "customers.view_pii")) ||
-      (await userCan(req, "payments.edit")) ||
-      (await userCan(req, "payments.approve_payment"));
-    const receipt = invoice.payment ? receiptOf(invoice.payment) : null;
-    if (invoice.wholesaleBill && invoice.wholesaleBill.status !== "cancelled") {
-      invoice.wholesaleBill.sales = invoice.wholesaleBill.sales.filter((s) => s.status !== "cancelled");
-    }
-    const html = generateInvoiceHtml(invoice, {
-      maskId: !fullId,
-      shop: await getShop(),
-      dates: await getPaperDates(),
-      receiptNumber: receipt?.receipt_number,
-      copies: copiesOf(req.query),
-    });
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(html);
   } catch (err: unknown) {

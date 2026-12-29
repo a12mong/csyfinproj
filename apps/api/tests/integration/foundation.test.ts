@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
 import { TEST_API_URL, generateToken, makeRequest, parallel, postPayment } from "../helpers";
-import { createTaxInvoice } from "../../src/modules/payments/invoices.service";
+import { createTaxInvoice } from "../../src/modules/tax-invoices/issue";
 import { lockContract, lockSales } from "../../src/lib/locks";
 import type { User } from "@prisma/client";
 

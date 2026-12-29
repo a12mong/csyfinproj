@@ -18,9 +18,10 @@ import {
   takeFromDeposits,
 } from "../balances/index.js";
 import { satang } from "../../lib/money.js";
-import { createTaxInvoice, rejectUndecided } from "../payments/index.js";
+import { rejectUndecided } from "../payments/index.js";
 import { RECEIPT_OF_PAYMENT, receiptAfterwards, receiptOf } from "../receipts/index.js";
 import { getSetting } from "../settings/index.js";
+import { ADJUSTMENTS, createTaxInvoice, currentFigures } from "../tax-invoices/index.js";
 import type { CancelBillInput, CreateBillInput, ListBillsInput, UpdateBillInput } from "./wholesale.schemas.js";
 
 const DAY_MS = 86_400_000;
@@ -51,7 +52,7 @@ const billInclude = {
       ...RECEIPT_OF_PAYMENT,
     },
   },
-  taxInvoices: { select: { id: true, invoiceNumber: true, issuedAt: true, totalAmount: true } },
+  taxInvoices: { include: ADJUSTMENTS },
 } satisfies Prisma.WholesaleBillInclude;
 export type FullBill = Prisma.WholesaleBillGetPayload<{ include: typeof billInclude }>;
 
@@ -102,7 +103,7 @@ function describe(bill: FullBill, today: Date) {
       id: t.id,
       invoice_number: t.invoiceNumber,
       issued_at: t.issuedAt,
-      total_amount: Number(t.totalAmount),
+      total_amount: currentFigures(t).total,
     })),
   };
 }

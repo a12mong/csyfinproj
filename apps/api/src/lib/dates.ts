@@ -36,6 +36,15 @@ export function bangkokMonthRange(year: number, month: number): DateRange {
   return { start: new Date(Date.UTC(year, month - 1, 1)), end: new Date(Date.UTC(year, month, 1)) };
 }
 
+/** The day in Thailand at that moment, as a date-only value. */
+export const dayOf = (moment: Date): Date => bangkokDayRange(bangkokNow(moment)).start;
+
+/** The moment a date-only day starts in Thailand: 17:00 UTC of the day before. */
+export const startOf = (day: Date): Date => new Date(`${day.toISOString().slice(0, 10)}T00:00:00+07:00`);
+
+/** Date-only bounds as moments, for a column that holds a time. */
+export const asMoments = ({ start, end }: DateRange) => ({ gte: startOf(start), lt: startOf(end) });
+
 /** Past its due date. Due today is not overdue. */
 export function isOverdue(dueDate: Date, today: Date = todayInBangkok()): boolean {
   return dueDate.getTime() < today.getTime();

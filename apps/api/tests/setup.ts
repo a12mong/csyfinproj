@@ -35,6 +35,7 @@ afterEach(async () => {
   await testPrisma.depositPayout.deleteMany({});
   await testPrisma.cashEntry.deleteMany({});
   await testPrisma.cashCount.deleteMany({});
+  await testPrisma.taxInvoiceAdjustment.deleteMany({});
   await testPrisma.taxInvoice.deleteMany({});
   await testPrisma.notificationLog.deleteMany({});
   await testPrisma.notificationBatch.deleteMany({});
@@ -48,6 +49,7 @@ afterEach(async () => {
   await testPrisma.customerDeposit.deleteMany({});
   await testPrisma.sale.deleteMany({});
   await testPrisma.wholesaleBill.deleteMany({});
+  await testPrisma.promotionFee.deleteMany({});
   await testPrisma.purchaseInvoice.deleteMany({});
   await testPrisma.motorcycle.deleteMany({});
   await testPrisma.bikeCard.deleteMany({});

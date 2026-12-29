@@ -11,6 +11,7 @@ import { formatPrice, round2, todayLocalISO, toNum } from "@/lib/format";
 import { alertInfo, toastSuccess } from "@/lib/swal";
 import { Field } from "../form/pickers";
 import { Box, Line, Sum } from "../form/Totals";
+import { CoveredCommission } from "./CoveredCommission";
 import type { SaleDetail } from "./types";
 import { Button, Input, Notice } from "@/components/ui";
 
@@ -97,14 +98,23 @@ export default function FinanceMoney({
     <FormModal open onClose={onClose} title={`เงินจาก ${sale.financeCompanyName ?? "ไฟแนนซ์"}`} fullOnPhone>
       <div className="space-y-4">
         <p className="text-sm text-gray-600">
-          ใส่ตามยอดที่เข้าบัญชีจริง ถ้าค่ารถกับค่าคอมเข้าคนละวัน ให้บันทึกแยกครั้ง ถ้าเงินก้อนเดียวเป็นค่าคอมของหลายคัน ให้บันทึกที่{" "}
-          <Link href="/sales?tab=finance_company&show=commissions" className="font-medium text-primary-600 hover:underline">
-            รายการรอค่าคอม
-          </Link>
+          {sale.promotionFee ? (
+            <>
+              ใส่ตามยอดค่ารถที่เข้าบัญชีจริง ค่าคอมของคันนี้ <CoveredCommission fee={sale.promotionFee} />
+            </>
+          ) : (
+            <>
+              ใส่ตามยอดที่เข้าบัญชีจริง ถ้าค่ารถกับค่าคอมเข้าคนละวัน ให้บันทึกแยกครั้ง ถ้าเงินก้อนเดียวเป็นค่าคอมของหลายคัน ให้บันทึกที่{" "}
+              <Link href="/sales?tab=finance_company&show=commissions" className="font-medium text-primary-600 hover:underline">
+                รายการรอค่าคอม
+              </Link>
+            </>
+          )}
         </p>
-        <div className="grid grid-cols-2 gap-3">
+        <div className={sale.promotionFee ? undefined : "grid grid-cols-2 gap-3"}>
           {money(owed > 0 ? `ค่ารถ (รอ ${formatPrice(owed)})` : "ค่ารถ (ครบแล้ว)", payout, setPayout)}
-          {money(promised > 0 ? `ค่าคอม (รอ ${formatPrice(promised)})` : sale.commissionAwaited ? "ค่าคอม (รอทราบยอด)" : "ค่าคอม", commission, setCommission)}
+          {!sale.promotionFee &&
+            money(promised > 0 ? `ค่าคอม (รอ ${formatPrice(promised)})` : sale.commissionAwaited ? "ค่าคอม (รอทราบยอด)" : "ค่าคอม", commission, setCommission)}
         </div>
         {sale.commissionAwaited && toNum(commission) === 0 && (
           <p className="text-xs text-gray-500">ถ้าค่าคอมยังไม่เข้า เว้นว่างไว้ รถคันนี้จะยังอยู่ในรายการรอค่าคอม</p>
@@ -127,7 +137,7 @@ export default function FinanceMoney({
         <SlipInput file={slip} onChange={setSlip} label="แนบหลักฐานการโอน (ถ้ามี)" />
         <Box>
           <Line label="ค่ารถ" amount={toNum(payout)} />
-          <Line label="ค่าคอม" amount={toNum(commission)} />
+          {!sale.promotionFee && <Line label="ค่าคอม" amount={toNum(commission)} />}
           <Sum label="เข้าบัญชีรวม" amount={total} />
           {tax > 0 && <Line label="ค่าคอมก่อนหักภาษี" amount={earned} />}
           {earned > 0 && (

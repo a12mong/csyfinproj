@@ -12,6 +12,7 @@ import { formatPrice, formatDate, TH, interestRateLabel, installmentLabel, sumMo
 import { isPaidUnapproved, paymentState, type PaymentState } from "@/lib/paymentStatus";
 import type { Installment } from "@csyfinproj/shared";
 import CancelSale from "./CancelSale";
+import { CoveredCommission } from "./CoveredCommission";
 import SaleMoneyCard from "./SaleMoneyCard";
 import type { SaleDetail } from "./types";
 import { Badge, Button, buttonClass, Card, Facts, HeadRow, Notice, PageHeader, Stat, TableCard, Th } from "@/components/ui";
@@ -299,11 +300,13 @@ export default function SaleDetailPage() {
                 ? [
                     {
                       label: "ค่าคอมมิชชัน",
-                      value: sale.commissionAwaited
-                        ? "รอทราบยอด"
-                        : toNum(sale.commissionAmount) > 0
-                          ? formatPrice(sale.commissionAmount)
-                          : "ไม่มีหรือไม่ได้ระบุ",
+                      value:
+                        (sale.promotionFee && <CoveredCommission fee={sale.promotionFee} />) ||
+                        (sale.commissionAwaited
+                          ? "รอทราบยอด"
+                          : toNum(sale.commissionAmount) > 0
+                            ? formatPrice(sale.commissionAmount)
+                            : "ไม่มีหรือไม่ได้ระบุ"),
                     },
                   ]
                 : []),

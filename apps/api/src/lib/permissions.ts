@@ -25,7 +25,8 @@ export const SPECIAL_ACTIONS: Partial<Record<PermissionPage, string[]>> = {
   receiving: ["approve", "purchase_invoice"],
   customers: ["view_pii"],
   contracts: ["edit_schedule", "import", "late_fee"],
-  finance: ["send_reminder"],
+  // adjust_invoice: change the amounts of sales tax invoices, and the categories they are booked under
+  finance: ["send_reminder", "adjust_invoice"],
   // approve_own: also what the user recorded or counted; without it someone else must approve
   payments: ["approve_payment", "approve_own"],
   cash_drawer: ["approve_cash", "approve_own"],

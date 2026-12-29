@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { User } from "@prisma/client";
 import { lockSales } from "../../src/lib/locks";
 import { DEFAULT_SHOP } from "../../src/lib/shop";
-import { createTaxInvoice } from "../../src/modules/payments/invoices.service";
+import { createTaxInvoice } from "../../src/modules/tax-invoices/issue";
 import { testPrisma as prisma } from "../setup";
 import { factories } from "../factories";
 import { TEST_API_URL, generateToken, makeRequest, parallel, postPayment, todayIso } from "../helpers";

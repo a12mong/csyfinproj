@@ -9,6 +9,7 @@ export const KEPT_TABLES = [
   "system_settings",
   "financial_institutions",
   "report_sets",
+  "invoice_adjustment_categories",
   "_prisma_migrations",
 ] as const;
 
@@ -23,6 +24,8 @@ export const CLEARED_TABLES = [
   "cash_counts",
   "receipt_items",
   "receipts",
+  "tax_invoice_adjustment_lines",
+  "tax_invoice_adjustments",
   "tax_invoices",
   "deposit_payouts",
   "customer_deposits",
@@ -35,6 +38,7 @@ export const CLEARED_TABLES = [
   "sale_addons",
   "sales",
   "wholesale_bills",
+  "promotion_fees",
   "receiving_files",
   "purchase_invoice_items",
   "purchase_invoices",

@@ -5,7 +5,7 @@ import { BIKE_FIELDS } from "../../lib/bike.js";
 import { prisma } from "../../lib/prisma.js";
 import { bangkokDayRange, bangkokMonthRange, businessDate, todayInBangkok } from "../../lib/dates.js";
 import { httpError, parsePaging, sendError } from "../../lib/http-error.js";
-import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
+import { documentOf, OTHER_OWNERS, payerNameOf } from "../../lib/payment-owner.js";
 import { LIVE_CONTRACT_STATUSES, effectivePurpose } from "../../lib/sale-receivables.js";
 import { requireAuth, requirePermission } from "../../middleware/auth.js";
 import { lateFeeDebts } from "../late-fees/index.js";
@@ -196,7 +196,7 @@ financeRouter.get("/daily-summary", requirePermission("finance", "view"), async 
           contract: { include: { customer: { select: { name: true } } } },
           installment: { include: { contract: { include: { customer: { select: { name: true } } } } } },
           sale: { include: { customer: { select: { name: true } } } },
-          ...BILL_AND_DEPOSIT,
+          ...OTHER_OWNERS,
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       }),

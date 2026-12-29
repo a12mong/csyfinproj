@@ -83,7 +83,7 @@ const listFilters = z.object({
   date: businessDate({ maxFutureDays: 3660 }).optional(),
   /** Day the payment was rejected or approved. An approval has no time of its own: see paymentsWhere */
   decided_on: businessDate({ maxFutureDays: 3660 }).optional(),
-  /** Part of the customer's name or phone, the number of the contract, wholesale bill or deposit, or the frame number */
+  /** Part of the customer's name or phone, the number of the contract, wholesale bill, deposit or promotion fee, or the frame number */
   q: z.string().trim().max(100).optional(),
   // Checked by parsePaging
   page: z.unknown(),
@@ -99,7 +99,7 @@ const NOT_DECIDED = {
 export const listPaymentsQuerySchema = listFilters.refine(isDecided, NOT_DECIDED);
 
 export const listBillsQuerySchema = listFilters
-  .extend({ kind: z.enum(["sale", "contract", "wholesale", "deposit"]).optional() })
+  .extend({ kind: z.enum(["sale", "contract", "wholesale", "deposit", "promotion"]).optional() })
   .refine(isDecided, NOT_DECIDED);
 
 export type CreatePaymentInput = Omit<z.infer<typeof createPaymentBodySchema>, "late_fee_amount"> & {

@@ -1,6 +1,7 @@
 import type { DateWriter } from "../../lib/dates.js";
 import { SARABUN_CSS } from "../../lib/fonts.js";
-import { esc } from "../../lib/html.js";
+import { esc, scopeCss } from "../../lib/html.js";
+import { PAPER_STYLE } from "../../lib/print-page.js";
 import type { Shop } from "../../lib/shop.js";
 import { breakLines, longestPiece } from "../../lib/text-lines.js";
 import type { Column, Report, Row, Sheet } from "./report.js";
@@ -244,6 +245,10 @@ footer .printed { position: absolute; right: 0; font-size: 7pt; }
   body { background: #e5e7eb; }
   .sheet { background: #fff; margin: 6mm auto; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 }
+`;
+
+/** What stands above the pages, on screen only */
+const BAR_STYLE = `
 @media print { .no-print { display: none; } }
 .bar { padding: 4mm 6mm; background: #fff; border-bottom: 1px solid #d1d5db; font-size: 10.5pt; line-height: 1.4; }
 .bar button { padding: 2.5mm 6mm; background: #0284c7; color: #fff; border: 0; border-radius: 5px; font: inherit; font-weight: bold; cursor: pointer; }
@@ -257,6 +262,8 @@ export interface PrintOptions {
   printNow: boolean;
   /** Said above the reports, on screen only */
   notices: string[];
+  /** Sheets of documents (lib/print-page.ts) that go behind the reports */
+  papers?: string[];
 }
 
 /** Sheets worth paper: those with rows, or the first one, which then says that there is nothing. */
@@ -266,22 +273,31 @@ function sheetsToPrint({ sheets }: Report): Sheet[] {
 }
 
 /** One page to print with every report, in the given order. */
-export function reportsHtml(reports: Report[], { shop, dates, printNow, notices }: PrintOptions): string {
+export function reportsHtml(reports: Report[], { shop, dates, printNow, notices, papers = [] }: PrintOptions): string {
   const printedAt = dates.date(new Date());
   const remarks = [...notices, ...reports.flatMap((r) => r.checks.map((check) => `${r.title}: ${check}`))];
+  const sheets = reports.flatMap((r) => sheetsToPrint(r).map((sheet) => sheetHtml(sheet, shop, printedAt))).join("");
+  // Reports and documents are drawn with rules of their own, which must not reach each other
+  const [style, body] =
+    papers.length === 0
+      ? [STYLE, sheets]
+      : [
+          `body { margin: 0; font-family: 'Sarabun', sans-serif; }${scopeCss(STYLE, ".reports")}${scopeCss(PAPER_STYLE, ".papers")}.papers > .sheet:first-child { break-before: page; }`,
+          `<div class="reports">${sheets}</div><div class="papers">${papers.join("\n")}</div>`,
+        ];
   return `<!DOCTYPE html>
 <html lang="th">
 <head>
 <meta charset="utf-8">
 <title>${esc(reports.map((r) => r.title).join(", "))}</title>
-<style>${STYLE}</style>
+<style>${style}${BAR_STYLE}</style>
 </head>
 <body${printNow ? " data-print-now" : ""}>
 <div class="bar no-print">
   <button type="button" data-print>พิมพ์ทั้งหมด</button>
   ${remarks.length > 0 ? `<ul>${remarks.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
 </div>
-${reports.flatMap((r) => sheetsToPrint(r).map((sheet) => sheetHtml(sheet, shop, printedAt))).join("")}
+${body}
 <script src="/api/v1/static/print.js?v=3"></script>
 </body>
 </html>`;

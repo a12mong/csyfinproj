@@ -44,8 +44,27 @@ const CONTRADICTIONS: Array<[what: string, sql: string]> = [
      WHERE t.total_amount <> p.amount + COALESCE(p.withheld_tax, 0) OR t.total_amount <> t.amount + t.vat_amount`,
   ],
   [
+    "an adjustment that does not start from the amounts before it",
+    `SELECT a.id FROM tax_invoice_adjustments a JOIN tax_invoices t ON t.id = a.tax_invoice_id
+     LEFT JOIN tax_invoice_adjustments b ON b.id = (SELECT x.id FROM tax_invoice_adjustments x
+       WHERE x.tax_invoice_id = a.tax_invoice_id AND x.adjustment_number < a.adjustment_number ORDER BY x.adjustment_number DESC LIMIT 1)
+     WHERE a.amount_before <> COALESCE(b.amount_after, t.amount) OR a.vat_before <> COALESCE(b.vat_after, t.vat_amount)`,
+  ],
+  [
     "a sale that waits to learn a commission it already has",
     "SELECT id FROM sales WHERE commission_awaited = 1 AND (commission_amount IS NOT NULL OR status = 'cancelled')",
+  ],
+  [
+    "a sale whose commission is in a monthly sum and also comes by itself, or not from that company",
+    `SELECT s.id FROM sales s JOIN promotion_fees f ON f.id = s.promotion_fee_id
+     WHERE s.commission_awaited = 1 OR s.commission_amount IS NOT NULL OR s.invoice_customer_id <> f.customer_id
+        OR EXISTS (SELECT 1 FROM payments p WHERE p.sale_id = s.id AND p.purpose = 'commission' AND p.rejected_at IS NULL)`,
+  ],
+  [
+    "a monthly sum that brought in money without a tax invoice, or more than the invoice says",
+    `SELECT p.promotion_fee_id FROM payments p LEFT JOIN tax_invoices t ON t.promotion_fee_id = p.promotion_fee_id
+     WHERE p.promotion_fee_id IS NOT NULL AND p.verified = 1
+     GROUP BY p.promotion_fee_id, t.total_amount HAVING t.total_amount IS NULL OR SUM(p.amount + COALESCE(p.withheld_tax, 0)) > t.total_amount`,
   ],
   [
     "an approved payment with more than one tax invoice",
@@ -81,6 +100,8 @@ const TIMES = [
   ["contracts", "created_at"],
   ["receipts", "issued_at"],
   ["tax_invoices", "issued_at"],
+  ["tax_invoice_adjustments", "created_at"],
+  ["promotion_fees", "created_at"],
   ["cash_counts", "counted_at"],
   ["cash_entries", "created_at"],
   ["motorcycles", "created_at"],
@@ -140,7 +161,10 @@ export async function verify(prisma: PrismaClient, api: Api, shop: Shop): Promis
   waiting["finance money expected"] = await prisma.payment.count({
     where: { purpose: { in: ["finance_payout", "commission"] }, batchId: null, verified: false, rejectedAt: null },
   });
+  waiting["adjusted tax invoices"] = await prisma.taxInvoiceAdjustment.count();
   waiting["commissions not known yet"] = await prisma.sale.count({ where: { commissionAwaited: true } });
+  waiting["monthly sums without an invoice"] = await prisma.promotionFee.count({ where: { cancelledAt: null, taxInvoice: null } });
+  waiting["monthly sums not paid"] = await prisma.promotionFee.count({ where: { cancelledAt: null, taxInvoice: { isNot: null }, payments: { none: {} } } });
   waiting["wholesale bills open"] = await prisma.wholesaleBill.count({ where: { status: "open" } });
   waiting["wholesale bills overdue"] = await prisma.wholesaleBill.count({ where: { status: "open", dueDate: { lt: new Date(span.end) } } });
   for (const [what, n] of Object.entries(waiting)) if (n === 0) problems.push(`nothing to show for: ${what}`);
@@ -168,9 +192,17 @@ async function checkReports(api: Api, { span, team }: Shop, prisma: PrismaClient
     const start = new Date(`${month}T00:00:00+07:00`);
     const end = new Date(`${addMonths(month, 1)}T00:00:00+07:00`);
 
-    const sold = await prisma.taxInvoice.aggregate({ where: { issuedAt: { gte: start, lt: end } }, _sum: { amount: true, vatAmount: true } });
+    const issuedAt = { gte: start, lt: end };
+    const sold = await prisma.taxInvoice.aggregate({ where: { issuedAt }, _sum: { amount: true, vatAmount: true } });
+    const adjusted = await prisma.taxInvoiceAdjustment.aggregate({
+      where: { taxInvoice: { issuedAt } },
+      _sum: { amountBefore: true, vatBefore: true, amountAfter: true, vatAfter: true },
+    });
     const [net, vat] = totalOf(await read("sales_vat", month, to));
-    if (net !== satang(sold._sum.amount) || vat !== satang(sold._sum.vatAmount)) {
+    if (
+      net !== satang(sold._sum.amount) + satang(adjusted._sum.amountAfter) - satang(adjusted._sum.amountBefore) ||
+      vat !== satang(sold._sum.vatAmount) + satang(adjusted._sum.vatAfter) - satang(adjusted._sum.vatBefore)
+    ) {
       problems.push(`the sales VAT report of ${month.slice(0, 7)} differs from the tax invoices`);
     }
 
@@ -208,6 +240,9 @@ async function checkPages(api: Api, { team, span }: Shop, problems: string[]): P
     "/sales?limit=20",
     "/sales/commissions-waiting",
     "/wholesale-bills?state=all",
+    "/promotion-fees?state=open",
+    "/promotion-fees?state=paid",
+    "/promotion-fees?state=uninvoiced",
     "/deposits?state=all",
     "/customers?limit=20",
     "/contracts",

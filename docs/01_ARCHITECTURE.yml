@@ -94,9 +94,11 @@ packages:
       - name: notifications
         description: "Messages to customers on LINE"
       - name: payments
-        description: "Money received: recording, approving and rejecting it, and the tax invoices that follow"
+        description: "Money received: recording, approving and rejecting it"
       - name: permissions
         description: "Rights of one user, from before there were roles"
+      - name: promotion-fees
+        description: "Commissions that a finance company pays in one sum for a month: the sales in it, its tax invoice and its money"
       - name: purchase-invoices
         description: "Tax invoices of suppliers, and the cost they give each motorcycle"
       - name: receipts
@@ -109,6 +111,8 @@ packages:
         description: "Sales: cash, through a finance company and on installments"
       - name: settings
         description: "Settings of the shop and the system"
+      - name: tax-invoices
+        description: "Tax invoices the shop makes out: their numbers and paper, and every change of their amounts under a category of the shop's own"
       - name: users
         description: "Accounts of the staff"
       - name: webhooks

@@ -4,19 +4,22 @@ import { prisma } from "../../lib/prisma.js";
 import { effectivePurpose, type PaymentPurpose } from "../../lib/sale-receivables.js";
 import { billFiguresOf, billLedger, UNAPPROVED_RECEIPTS } from "../balances/index.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
+import { INVOICE_NUMBERS } from "../tax-invoices/index.js";
 import type { ListBillsQuery } from "./payments.schemas.js";
 import { bike, paymentsOrder, paymentsWhere, person, saleSummary, slipTotals } from "./payments.service.js";
+import { feeFiguresOf, feeLedger } from "./promotion-money.js";
 
 // A bill is what a payment belongs to: the contract for installments and late
 // fees, the wholesale bill for what another shop pays, the sale for everything
 // paid on the sale itself (also with a deposit, and for the installments of old
-// sales without a contract), and the deposit for money a customer only leaves
-// with the shop. The same choice as when a payment is approved.
+// sales without a contract), the deposit for money a customer only leaves with the
+// shop, and the promotion fee for what a finance company pays for a month. The same
+// choice as when a payment is approved.
 
-type Links = Pick<Payment, "id" | "contractId" | "saleId" | "installmentId" | "wholesaleBillId" | "depositId">;
+type Links = Pick<Payment, "id" | "contractId" | "saleId" | "installmentId" | "wholesaleBillId" | "depositId" | "promotionFeeId">;
 
 interface Bill {
-  kind: "sale" | "contract" | "wholesale" | "deposit" | "other";
+  kind: "sale" | "contract" | "wholesale" | "deposit" | "promotion" | "other";
   id: string;
 }
 
@@ -27,6 +30,7 @@ const LINKS = {
   installmentId: true,
   wholesaleBillId: true,
   depositId: true,
+  promotionFeeId: true,
 } as const;
 
 /** Tells the bill of each of `rows`. Some old rows hang only on an installment. */
@@ -45,6 +49,7 @@ async function billFinder(rows: Links[]) {
     const contractId = row.contractId ?? installment?.contractId;
     if (contractId) return { kind: "contract", id: contractId };
     if (row.wholesaleBillId) return { kind: "wholesale", id: row.wholesaleBillId };
+    if (row.promotionFeeId) return { kind: "promotion", id: row.promotionFeeId };
     const saleId = row.saleId ?? installment?.saleId;
     if (saleId) return { kind: "sale", id: saleId };
     // Without a bill: never made by the system, but the money must not go missing from the list
@@ -64,6 +69,7 @@ const ITEM_ORDER: PaymentPurpose[] = [
   "late_fee",
   "finance_payout",
   "commission",
+  "promotion_fee",
 ];
 
 const stateOf = (p: { verified: boolean; rejectedAt: Date | null }) =>
@@ -142,12 +148,13 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
     contract: countOf("contract"),
     wholesale: countOf("wholesale"),
     deposit: countOf("deposit"),
+    promotion: countOf("promotion"),
   };
   const bills = all.filter((b) => !kind || b.kind === kind).slice(skip, skip + limit);
   const idsOf = (wanted: Bill["kind"]) => bills.filter((b) => b.kind === wanted).map((b) => b.id);
   const paymentIds = bills.flatMap((b) => b.paymentIds);
 
-  const [payments, sales, contracts, wholesaleBills, deposits, othersOf] = await Promise.all([
+  const [payments, sales, contracts, wholesaleBills, deposits, promotionFees, othersOf] = await Promise.all([
     prisma.payment.findMany({
       where: { id: { in: paymentIds } },
       include: {
@@ -156,7 +163,7 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
         recordedBy: person,
         verifiedBy: person,
         rejectedBy: person,
-        taxInvoices: { select: { id: true, invoiceNumber: true } },
+        taxInvoices: INVOICE_NUMBERS,
         deposit: {
           select: { id: true, depositNumber: true, payments: { where: UNAPPROVED_RECEIPTS, select: { id: true } } },
         },
@@ -198,6 +205,7 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
       where: { id: { in: idsOf("deposit") } },
       select: { id: true, depositNumber: true, kind: true, wanted: true, customer: person, motorcycle: bike },
     }),
+    prisma.promotionFee.findMany({ where: { id: { in: idsOf("promotion") } }, include: { customer: person, ...feeLedger } }),
     otherPaymentsOfSales(idsOf("sale"), paymentIds),
   ]);
   const slipOf = await slipTotals(payments);
@@ -213,6 +221,13 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
         sales: sales.map(({ id, motorcycle }) => ({ id, motorcycle })),
       },
     ])
+  );
+  const promotionById = new Map(
+    promotionFees.map((fee) => {
+      const { id, feeNumber, description, customer, cancelledAt, taxInvoice } = fee;
+      const { total, outstanding } = feeFiguresOf(fee);
+      return [id, { id, feeNumber, description, customer, cancelledAt, total, outstanding, invoiceNumber: taxInvoice?.invoiceNumber ?? null }];
+    })
   );
   const depositById = new Map(deposits.map((d) => [d.id, d]));
 
@@ -247,6 +262,7 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
       contract: (bill.kind === "contract" && contractById.get(bill.id)) || null,
       wholesale: (bill.kind === "wholesale" && wholesaleById.get(bill.id)) || null,
       deposit: (bill.kind === "deposit" && depositById.get(bill.id)) || null,
+      promotion: (bill.kind === "promotion" && promotionById.get(bill.id)) || null,
       payments: items,
       others: sale && othersOf(sale.id),
     };

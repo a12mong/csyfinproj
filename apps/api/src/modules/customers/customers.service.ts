@@ -393,6 +393,7 @@ export async function anonymizeCustomer(id: string, lockYears: number) {
       contracts: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
       deposits: { orderBy: [{ closedAt: "asc" }, { updatedAt: "desc" }], select: { closedAt: true, updatedAt: true } },
       wholesaleBills: { where: { status: "open" }, take: 1, select: { billNumber: true } },
+      promotionFees: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
     },
   });
   if (!customer) {
@@ -413,6 +414,7 @@ export async function anonymizeCustomer(id: string, lockYears: number) {
     customer.sales[0]?.saleDate,
     customer.contracts[0]?.createdAt,
     ...customer.deposits.map((d) => d.updatedAt),
+    customer.promotionFees[0]?.createdAt,
     customer.createdAt,
   ]
     .filter(Boolean)

@@ -9,11 +9,12 @@ import {
   lockContract,
   lockCustomer,
   lockDeposits,
+  lockPromotionFee,
   lockSales,
   retryOnDeadlock,
   type Tx,
 } from "../../lib/locks.js";
-import { BILL_AND_DEPOSIT } from "../../lib/payment-owner.js";
+import { OTHER_OWNERS } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
 import {
   LIVE_CONTRACT_STATUSES,
@@ -26,7 +27,6 @@ import {
   type PaymentPurpose,
 } from "../../lib/sale-receivables.js";
 import type { CreatePaymentInput, VerifyPaymentInput, ListPaymentsQuery } from "./payments.schemas.js";
-import { createTaxInvoice, type InvoiceType } from "./invoices.service.js";
 import {
   billFigures,
   DEPOSIT_PURPOSE,
@@ -37,7 +37,9 @@ import {
 import { sendPaymentConfirmation } from "../notifications/index.js";
 import { assessContract, completeContractIfSettled, reopenContract } from "../late-fees/index.js";
 import { voidReceiptsOf } from "../receipts/index.js";
+import { createTaxInvoice, INVOICE_NUMBERS, type InvoiceType } from "../tax-invoices/index.js";
 import { afterFinanceRejection, isExpected } from "./finance-money.js";
+import { invoiceOnceReceived } from "./promotion-money.js";
 
 // ─── List ─────────────────────────────────────────────────────────────────────
 
@@ -73,8 +75,18 @@ function matching(q: string): Prisma.PaymentWhereInput {
   const deposit: Prisma.CustomerDepositWhereInput = {
     OR: [{ depositNumber: { contains: q } }, { customer }, { motorcycle }],
   };
+  const promotionFee: Prisma.PromotionFeeWhereInput = {
+    OR: [{ feeNumber: { contains: q } }, { description: { contains: q } }, { customer }],
+  };
   return {
-    OR: [{ sale }, { contract }, { installment: { OR: [{ sale }, { contract }] } }, { wholesaleBill }, { deposit }],
+    OR: [
+      { sale },
+      { contract },
+      { installment: { OR: [{ sale }, { contract }] } },
+      { wholesaleBill },
+      { deposit },
+      { promotionFee },
+    ],
   };
 }
 
@@ -174,8 +186,8 @@ export async function listPayments(query: ListPaymentsQuery) {
         recordedBy: person,
         verifiedBy: person,
         rejectedBy: person,
-        taxInvoices: true,
-        ...BILL_AND_DEPOSIT,
+        taxInvoices: INVOICE_NUMBERS,
+        ...OTHER_OWNERS,
       },
       orderBy: paymentsOrder(query),
     }),
@@ -555,9 +567,10 @@ const INVOICE_TYPES = {
 } as const satisfies Partial<Record<PaymentPurpose, InvoiceType>>;
 
 /**
- * Purposes whose approval makes no tax invoice: a late fee is a penalty, not part
- * of the price; a wholesale bill has one invoice for all of it, made on request;
- * money the shop only holds is not a sale yet.
+ * Purposes whose approval makes no tax invoice of its own: a late fee is a penalty, not
+ * part of the price; a wholesale bill has one invoice for all of it, made on request, and
+ * so has a promotion fee (see invoiceOnceReceived); money the shop only holds is not a
+ * sale yet.
  */
 const hasInvoice = (purpose: PaymentPurpose): purpose is keyof typeof INVOICE_TYPES =>
   Object.hasOwn(INVOICE_TYPES, purpose);
@@ -585,12 +598,13 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
 
   const contractId = payment.contractId ?? payment.installment?.contractId ?? null;
   const saleId = contractId ? null : (payment.saleId ?? payment.installment?.saleId ?? null);
-  const { wholesaleBillId: billId, depositId } = payment;
+  const { wholesaleBillId: billId, depositId, promotionFeeId: feeId } = payment;
   /** Must be the transaction's first statements: every balance read after it is current. */
   const lockOwner = async (tx: Tx) => ({
     contract: contractId ? await lockContract(tx, contractId) : null,
     sale: saleId ? (await lockSales(tx, [saleId]))[0]! : null,
     bill: billId ? await lockBill(tx, billId) : null,
+    fee: feeId ? await lockPromotionFee(tx, feeId) : null,
     deposit: depositId ? (await lockDeposits(tx, [depositId]))[0]! : null,
   });
   type Owners = Awaited<ReturnType<typeof lockOwner>>;
@@ -683,6 +697,7 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
       throw httpError(409, "รายการขายนี้ถูกยกเลิกแล้ว อนุมัติไม่ได้");
     }
     if (locked.bill?.status === "cancelled") throw httpError(409, "บิลขายส่งนี้ถูกยกเลิกแล้ว อนุมัติไม่ได้");
+    if (locked.fee?.cancelledAt) throw httpError(409, "ค่าส่งเสริมการขายนี้ถูกยกเลิกแล้ว อนุมัติไม่ได้");
     if (payment.paymentChannel === "deposit" && !(await depositApproved(tx, depositId!))) {
       throw httpError(409, `ต้องอนุมัติเงินมัดจำที่รับไว้ก่อน (${locked.deposit!.depositNumber}) จึงจะอนุมัติการหักมัดจำได้`);
     }
@@ -727,6 +742,7 @@ export async function verifyPayment(id: string, input: VerifyPaymentInput, { id:
     await completeIfSettled(tx, locked);
 
     const updated = await tx.payment.findUniqueOrThrow({ where: { id } });
+    if (locked.fee) await invoiceOnceReceived(tx, locked.fee);
     if (!hasInvoice(purpose)) return updated;
 
     // The finance company pays the payout and the commission; everything else the buyer

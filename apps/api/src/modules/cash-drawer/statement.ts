@@ -21,6 +21,7 @@ export const PAYMENT_LINES: Record<PaymentPurpose, string> = {
   addon: "สินค้า/บริการเสริม",
   finance_payout: "ยอดจัดไฟแนนซ์",
   commission: "ค่าคอมมิชชัน",
+  promotion_fee: "ค่าส่งเสริมการขาย",
   wholesale: "รับชำระขายส่ง",
   booking_deposit: "เงินมัดจำจองรถ",
   transfer_fee: "เงินฝากค่าโอนเล่ม",

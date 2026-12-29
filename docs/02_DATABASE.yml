@@ -127,6 +127,11 @@ tables:
         type: boolean
         default: false
         description: "A commission will come and nobody knows yet how much. Never together with commission_amount"
+      - name: promotion_fee_id
+        type: varchar(36)
+        references: promotion_fees.id
+        nullable: true
+        description: "The commission is part of this sum for a month. Then neither of the two above is set"
       - name: num_installments
         type: integer
       - name: interest_rate
@@ -192,7 +197,7 @@ tables:
       - name: purpose
         type: varchar(20)
         nullable: true
-        description: "installment | late_fee | down_payment | motorcycle | finance_payout | commission | addon | wholesale | booking_deposit | transfer_fee; null on some old rows"
+        description: "installment | late_fee | down_payment | motorcycle | finance_payout | commission | promotion_fee | addon | wholesale | booking_deposit | transfer_fee; null on some old rows"
       - name: batch_id
         type: varchar(36)
         nullable: true
@@ -200,10 +205,14 @@ tables:
       - name: withheld_tax
         type: decimal(12,2)
         nullable: true
-        description: "Tax the payer kept back (commissions). Not in amount, which is what came in"
+        description: "Tax the payer kept back (commissions, promotion fees). Not in amount, which is what came in"
       - name: wholesale_bill_id
         type: varchar(36)
         references: wholesale_bills.id
+        nullable: true
+      - name: promotion_fee_id
+        type: varchar(36)
+        references: promotion_fees.id
         nullable: true
       - name: deposit_id
         type: varchar(36)
@@ -284,6 +293,76 @@ tables:
         nullable: true
         references: users.id
       - name: created_at
+        type: timestamp
+
+  tax_invoices:
+    description: "Tax invoices the shop made out. amount, vat_amount and total_amount are those of the first day and never change: what an invoice is for today is what its newest adjustment says (modules/tax-invoices/figures.ts)"
+
+  tax_invoice_adjustments:
+    description: "One row for each time the amounts of a sales tax invoice were changed. Never edited or deleted: taking one back adds another"
+    columns:
+      - name: id
+        type: uuid
+        primary: true
+      - name: adjustment_number
+        type: varchar(20)
+        unique: true
+        description: "6912A-0001: year and month of the change, counted from 1 each month"
+      - name: tax_invoice_id
+        type: uuid
+        references: tax_invoices.id
+      - name: category_id
+        type: uuid
+        references: invoice_adjustment_categories.id
+      - name: amount_before, vat_before, amount_after, vat_after
+        type: decimal(12,2)
+        description: "Before VAT, and the VAT"
+      - name: reason
+        type: varchar(500)
+      - name: reverses_id
+        type: uuid
+        nullable: true
+        unique: true
+        references: tax_invoice_adjustments.id
+        description: "The adjustment this one takes back"
+      - name: created_by_user_id
+        type: uuid
+        references: users.id
+      - name: created_at
+        type: timestamp
+
+  tax_invoice_adjustment_lines:
+    description: "Wholesale only: the price including VAT of every motorcycle on the invoice, before and after the adjustment"
+    columns:
+      - name: id
+        type: uuid
+        primary: true
+      - name: adjustment_id
+        type: uuid
+        references: tax_invoice_adjustments.id
+      - name: sale_id
+        type: uuid
+        references: sales.id
+      - name: total_before, total_after
+        type: decimal(12,2)
+
+  invoice_adjustment_categories:
+    description: "What adjustments are reported under, named by the shop. Exactly one is the default, and it is open"
+    columns:
+      - name: id
+        type: uuid
+        primary: true
+      - name: name
+        type: varchar(100)
+        unique: true
+      - name: is_default
+        type: boolean
+      - name: active
+        type: boolean
+        description: "A closed one keeps its records and takes no new ones"
+      - name: created_at
+        type: timestamp
+      - name: updated_at
         type: timestamp
 
   report_sets:
@@ -505,6 +584,23 @@ tables:
       - { name: status, type: "enum(open, paid, cancelled)" }
       - { name: notes, type: text, nullable: true }
       - { name: sold_by_user_id, type: uuid, references: users.id }
+
+  promotion_fees:
+    description: "Commissions that a finance company pays in one sum for a month, not divided over motorcycles. Its sales (sales.promotion_fee_id) are those whose commission is in it, perhaps none. What is owed = its tax invoice with the adjustments, or while it has none what was typed, − its payments with the tax withheld"
+    columns:
+      - { name: id, type: uuid, primary: true }
+      - { name: fee_number, type: varchar(20), unique: true, description: "e.g. 6912P-0001" }
+      - { name: customer_id, type: uuid, references: customers.id, description: "The finance company" }
+      - { name: month, type: date, description: "First day of the month" }
+      - { name: description, type: varchar(255), description: "As it stands on the tax invoice and the receipt" }
+      - { name: amount, type: "decimal(12,2)", description: "Before VAT" }
+      - { name: vat_amount, type: "decimal(12,2)", description: "As on the company's document" }
+      - { name: notes, type: varchar(500), nullable: true }
+      - { name: created_by_user_id, type: uuid, references: users.id }
+      - { name: created_at, type: timestamp }
+      - { name: updated_at, type: timestamp }
+      - { name: cancelled_at, type: timestamp, nullable: true }
+      - { name: cancel_reason, type: varchar(500), nullable: true }
 
   customer_deposits:
     description: "Money a customer left with the shop. Balance = payments into it − payments with channel deposit − payouts, without the rejected ones"

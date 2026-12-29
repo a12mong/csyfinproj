@@ -337,7 +337,7 @@ export async function getContractDetail(id: string) {
         orderBy: { installmentNumber: "asc" },
         include: {
           payments: {
-            include: { taxInvoices: true },
+            include: { taxInvoices: { select: { id: true, invoiceNumber: true } } },
           },
         },
       },
@@ -345,7 +345,7 @@ export async function getContractDetail(id: string) {
         orderBy: { paymentDate: "desc" },
         include: {
           verifiedBy: { select: { id: true, name: true } },
-          taxInvoices: true,
+          taxInvoices: { select: { id: true, invoiceNumber: true } },
         },
       },
       contractParties: { orderBy: { role: "asc" } },

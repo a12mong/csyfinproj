@@ -15,6 +15,12 @@ interface Series {
 
 const BILLS: Series = { lock: "lock.wholesale_bill_number", table: "wholesale_bills", column: "bill_number" };
 const DEPOSITS: Series = { lock: "lock.deposit_number", table: "customer_deposits", column: "deposit_number" };
+const INVOICE_ADJUSTMENTS: Series = {
+  lock: "lock.invoice_adjustment_number",
+  table: "tax_invoice_adjustments",
+  column: "adjustment_number",
+};
+const PROMOTION_FEES: Series = { lock: "lock.promotion_fee_number", table: "promotion_fees", column: "fee_number" };
 const RECEIPTS: Series = { lock: "lock.receipt_number", table: "receipts", column: "receipt_number" };
 
 const ready = new Map<string, Promise<unknown>>();
@@ -60,6 +66,12 @@ const yearMonth = (day: Date) => `${buddhistYear(day)}${String(day.getUTCMonth()
 export const nextBillNumber = (tx: Tx, day: Date) => nextNumber(tx, BILLS, `${yearMonth(day)}S-`);
 /** 6912F-0001 (ฝาก) */
 export const nextDepositNumber = (tx: Tx, day: Date) => nextNumber(tx, DEPOSITS, `${yearMonth(day)}F-`);
+
+/** 6912P-0001 (promotion) */
+export const nextPromotionFeeNumber = (tx: Tx, day: Date) => nextNumber(tx, PROMOTION_FEES, `${yearMonth(day)}P-`);
+
+/** 6912A-0001 (adjustment of a sales tax invoice) */
+export const nextInvoiceAdjustmentNumber = (tx: Tx, day: Date) => nextNumber(tx, INVOICE_ADJUSTMENTS, `${yearMonth(day)}A-`);
 
 export const RECEIPT_NUMBER = /^(\d{2})W-(\d{4,6})$/;
 

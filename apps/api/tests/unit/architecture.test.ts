@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 const SRC = join(__dirname, "../../src");
 const MODULES = readdirSync(join(SRC, "modules"));
 
-/** "payments" of modules/payments/invoices.service.ts, "lib" of lib/dates.ts, "index.ts" of the program itself */
+/** "payments" of modules/payments/payments.service.ts, "lib" of lib/dates.ts, "index.ts" of the program itself */
 const partOf = (file: string) => {
   const [top, module] = file.split(sep) as [string, string?];
   return top === "modules" ? module! : top;
@@ -90,12 +90,14 @@ const WRITERS: Record<string, string[]> = {
   deliveryNoteItem: ["grn"],
   depositPayout: ["deposits"],
   installment: ["contracts", "contract-import", "payments"],
+  invoiceAdjustmentCategory: ["tax-invoices"],
   lateFeeWaiver: ["late-fees"],
   motorcycle: ["inventory", "bike-cards", "bike-receiving", "contract-import", "grn", "purchase-invoices"],
   notificationBatch: ["finance"],
   notificationBatchItem: ["finance"],
   notificationLog: ["notifications", "contract-import"],
   payment: ["payments", "balances", "contract-import", "deposits", "receipts", "sales", "wholesale"],
+  promotionFee: ["promotion-fees"],
   purchaseInvoice: ["purchase-invoices"],
   purchaseInvoiceItem: ["purchase-invoices"],
   receipt: ["receipts"],
@@ -108,7 +110,8 @@ const WRITERS: Record<string, string[]> = {
   saleAddon: ["sales"],
   stockAdjustment: ["addons"],
   systemSetting: ["settings", "late-fees", "lib"],
-  taxInvoice: ["payments", "contract-import"],
+  taxInvoice: ["tax-invoices", "contract-import"],
+  taxInvoiceAdjustment: ["tax-invoices"],
   user: ["users", "auth"],
   userPermission: ["permissions"],
   wholesaleBill: ["wholesale", "balances"],
