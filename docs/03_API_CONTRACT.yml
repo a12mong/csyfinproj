@@ -998,6 +998,41 @@ endpoints:
       response:
         200: { data: NotificationLog[], total: number }
 
+  # --- LINE account ---
+  line_account:
+    - method: GET
+      path: /api/v1/line-account
+      description: "Which Channel Access Token and Channel Secret are in use. Never the values, not even in part"
+      auth: "settings.view"
+      response:
+        200: { data: { source: "shop | deploy | none | unreadable", saved_at: "date-time or null", has_token: boolean, has_secret: boolean, deploy_complete: boolean, webhook_url: string } }
+
+    - method: PUT
+      path: /api/v1/line-account
+      description: "Save the shop's own values, sealed. One left out or empty stays as it is. LINE is asked first: only a pair that it accepts is saved"
+      auth: "role admin"
+      request:
+        body: { channel_access_token?: string, channel_secret?: string }
+      response:
+        200: "as GET"
+      errors:
+        400: "LINE refuses the token, or the secret is of another channel. Nothing was saved"
+        502: "LINE gave no answer. Nothing was saved"
+
+    - method: DELETE
+      path: /api/v1/line-account
+      description: "Forget the shop's values and use those of the deploy again"
+      auth: "role admin"
+      response:
+        200: "as GET"
+
+    - method: POST
+      path: /api/v1/line-account/check
+      description: "Ask LINE about the values in use. Sends no message to anyone"
+      auth: "settings.view"
+      response:
+        200: { data: { steps: [{ key: "token | secret | account | webhook", state: "ok | warning | failed | skipped", text: string }] } }
+
   # --- Add-ons ---
   addons:
     - method: GET

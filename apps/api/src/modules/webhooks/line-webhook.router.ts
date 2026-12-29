@@ -4,13 +4,12 @@ import fs from "fs";
 import path from "path";
 import { createLinePayment } from "../payments/index.js";
 import { linkCustomerByCode } from "../customers/index.js";
+import { lineCredentials, lineFetch } from "../line/index.js";
 import { auditSystem } from "../audit/index.js";
 
 export const lineWebhookRouter: IRouter = Router();
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "./uploads";
-const LINE_CHANNEL_SECRET = process.env.LINE_CHANNEL_SECRET;
-const LINE_CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
 const MAX_LINE_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -48,24 +47,18 @@ export function validateLineSignature(
  * Returns the local URL path, or undefined if download fails / no access token.
  */
 async function downloadLineImage(messageId: string): Promise<string | undefined> {
-  if (!LINE_CHANNEL_ACCESS_TOKEN) {
-    console.warn("[LINE Webhook] LINE_CHANNEL_ACCESS_TOKEN not set — cannot download image");
-    return undefined;
-  }
-
   if (!LINE_MESSAGE_ID_RE.test(messageId)) {
     console.warn("[LINE Webhook] Ignoring image with malformed message id");
     return undefined;
   }
 
   try {
-    const response = await fetch(
-      `https://api-data.line.me/v2/bot/message/${messageId}/content`,
-      {
-        headers: { Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}` },
-      }
-    );
+    const response = await lineFetch(`/v2/bot/message/${messageId}/content`);
 
+    if (!response) {
+      console.warn("[LINE Webhook] No Channel Access Token — cannot download image");
+      return undefined;
+    }
     if (!response.ok) {
       console.error(`[LINE Webhook] Failed to download image for message ${messageId}: ${response.status}`);
       return undefined;
@@ -108,14 +101,10 @@ async function downloadLineImage(messageId: string): Promise<string | undefined>
  * Reply to a LINE message using the reply token (free, no push quota).
  */
 async function replyLineMessage(replyToken: string, text: string): Promise<void> {
-  if (!LINE_CHANNEL_ACCESS_TOKEN) return;
   try {
-    await fetch("https://api.line.me/v2/bot/message/reply", {
+    await lineFetch("/v2/bot/message/reply", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ replyToken, messages: [{ type: "text", text }] }),
     });
   } catch (err) {
@@ -127,12 +116,9 @@ async function replyLineMessage(replyToken: string, text: string): Promise<void>
  * Fetch a LINE user's profile picture URL via the Messaging API.
  */
 async function fetchLineProfilePicture(lineUserId: string): Promise<string | undefined> {
-  if (!LINE_CHANNEL_ACCESS_TOKEN) return undefined;
   try {
-    const res = await fetch(`https://api.line.me/v2/bot/profile/${lineUserId}`, {
-      headers: { Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}` },
-    });
-    if (!res.ok) return undefined;
+    const res = await lineFetch(`/v2/bot/profile/${lineUserId}`);
+    if (!res?.ok) return undefined;
     const profile = (await res.json()) as { pictureUrl?: string };
     return profile.pictureUrl;
   } catch {
@@ -269,17 +255,19 @@ lineWebhookRouter.post(
     try {
       const rawBody: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
 
-      if (!LINE_CHANNEL_SECRET) {
-        if (IS_PRODUCTION) {
-          console.error("[LINE Webhook] LINE_CHANNEL_SECRET not set — rejecting webhook in production");
+      const { source, secret } = await lineCredentials();
+
+      if (!secret) {
+        if (IS_PRODUCTION || source === "unreadable") {
+          console.error(`[LINE Webhook] No Channel Secret (${source}) — rejecting webhook`);
           res.status(503).json({ error: "LINE webhook is not configured" });
           return;
         }
-        console.warn("[LINE Webhook] LINE_CHANNEL_SECRET not set — skipping signature validation (dev only)");
+        console.warn("[LINE Webhook] No Channel Secret — skipping signature validation (dev only)");
       } else {
         const signatureHeader = req.headers["x-line-signature"];
         const signature = Array.isArray(signatureHeader) ? undefined : signatureHeader;
-        if (!validateLineSignature(rawBody, signature, LINE_CHANNEL_SECRET)) {
+        if (!validateLineSignature(rawBody, signature, secret)) {
           res.status(401).json({ error: "Invalid signature" });
           return;
         }

@@ -6,30 +6,6 @@ import { sendError } from "../../lib/http-error.js";
 
 export const notificationsRouter: IRouter = Router();
 
-// GET /api/v1/notifications/line-status
-notificationsRouter.get("/line-status", requireAuth, requirePermission("settings", "view"), (req: Request, res: Response) => {
-  const hasAccessToken = !!process.env.LINE_CHANNEL_ACCESS_TOKEN;
-  const hasChannelSecret = !!process.env.LINE_CHANNEL_SECRET;
-
-  // Absolute webhook URL for pasting into the LINE Developers Console.
-  // PUBLIC_API_URL wins (for deployments behind proxies); otherwise derive
-  // from the request the staff browser used to reach this API.
-  const forwardedProto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0];
-  const base =
-    process.env.PUBLIC_API_URL ??
-    `${forwardedProto ?? req.protocol}://${req.get("host")}`;
-  const webhookUrl = `${base.replace(/\/+$/, "")}/api/v1/webhooks/line`;
-
-  res.json({
-    data: {
-      configured: hasAccessToken && hasChannelSecret,
-      hasAccessToken,
-      hasChannelSecret,
-      webhookUrl,
-    },
-  });
-});
-
 // POST /api/v1/notifications/send-reminders
 notificationsRouter.post("/send-reminders", requireAuth, requirePermission("finance", "send_reminder"), async (req: Request, res: Response) => {
   const parsed = sendRemindersBodySchema.safeParse(req.body);

@@ -12,6 +12,8 @@ const STRIP_KEYS = new Set([
   "current_password",
   "passwordHash",
   "token",
+  "channel_access_token",
+  "channel_secret",
 ]);
 const MASK_RULES: Record<string, (v: string) => string> = {
   idCardNumber: maskIdCard,
@@ -64,6 +66,7 @@ const ENTITY_LABELS: Record<string, string> = {
   finance: "การเงิน",
   "cash-drawer": "รายการเบ็ดเตล็ด",
   notifications: "การแจ้งเตือน",
+  "line-account": "การเชื่อมต่อ LINE",
   users: "ผู้ใช้งาน",
   roles: "บทบาท",
   settings: "การตั้งค่า",
@@ -141,6 +144,9 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "POST reports/sets": "สร้างชุดรายงาน",
   "PUT reports/sets/:id": "แก้ไขชุดรายงาน",
   "DELETE reports/sets/:id": "ลบชุดรายงาน",
+  "PUT line-account": "เปลี่ยน Channel Access Token / Channel Secret ของ LINE",
+  "DELETE line-account": "กลับไปใช้ค่า LINE เริ่มต้นของระบบ",
+  "POST line-account/check": "เช็คการเชื่อมต่อ LINE",
   "POST notifications/send-reminders": "ส่งแจ้งเตือนค่างวดที่ใกล้ครบกำหนด",
   "POST notifications/send-greeting": "ส่งข้อความทักทายทาง LINE",
 };
@@ -323,8 +329,10 @@ export function auditTap(req: Request, res: Response, next: NextFunction): void 
         data: answer,
       });
 
+      // A refused setting may be something else, such as LINE's token pasted into the wrong box
+      const refusedSetting = entityKey === "settings" && res.statusCode >= 400;
       const body =
-        req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)
+        !refusedSetting && req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)
           ? (maskForAudit(req.body) as object)
           : undefined;
 

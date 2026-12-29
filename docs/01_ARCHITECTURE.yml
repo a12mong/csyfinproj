@@ -89,6 +89,8 @@ packages:
         description: "Motorcycles in stock, and whether one is free, booked or sold"
       - name: late-fees
         description: "Late fees: how a contract charges them, what is owed and what was waived"
+      - name: line
+        description: "The shop's LINE account: which token and secret are used, and whether LINE accepts them. Everything that calls LINE goes through here"
       - name: notifications
         description: "Messages to customers on LINE"
       - name: payments

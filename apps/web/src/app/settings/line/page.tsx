@@ -7,16 +7,10 @@ import { apiFetch } from "@/lib/api";
 import { toastSuccess, alertError, alertInfo } from "@/lib/swal";
 import { TH, formatDateTime } from "@/lib/format";
 import { useAuth } from "@/contexts/AuthContext";
+import { AccountCards } from "./AccountCards";
 import { Badge, Button, Card, EmptyRow, HeadRow, Input, LoadingRows, Notice, PageHeader, Pager, Th, type Tone } from "@/components/ui";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-interface LineStatus {
-  configured: boolean;
-  hasAccessToken: boolean;
-  hasChannelSecret: boolean;
-  webhookUrl: string;
-}
 
 interface NotificationLog {
   id: string;
@@ -51,8 +45,6 @@ export default function LineSettingsPage() {
   const { user, hasAction } = useAuth();
   const canSendReminder = hasAction("finance", "send_reminder");
   const isAdmin = user?.role === "admin";
-  const [lineStatus, setLineStatus] = useState<LineStatus | null>(null);
-  const [statusLoading, setStatusLoading] = useState(true);
 
   const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [logsTotal, setLogsTotal] = useState(0);
@@ -64,6 +56,7 @@ export default function LineSettingsPage() {
 
   // System settings (LINE OA Basic ID)
   const [oaBasicId, setOaBasicId] = useState("");
+  const [savedOaBasicId, setSavedOaBasicId] = useState("");
   const [oaLoaded, setOaLoaded] = useState(false);
   const [savingOa, setSavingOa] = useState(false);
 
@@ -72,6 +65,7 @@ export default function LineSettingsPage() {
       .then((res) => {
         const row = res.data.find((s) => s.key === "line_oa_basic_id");
         setOaBasicId(row?.value ?? "");
+        setSavedOaBasicId(row?.value ?? "");
       })
       .catch(() => {})
       .finally(() => setOaLoaded(true));
@@ -84,6 +78,7 @@ export default function LineSettingsPage() {
         method: "PUT",
         body: JSON.stringify({ value: oaBasicId }),
       });
+      setSavedOaBasicId(oaBasicId.trim());
       toastSuccess("บันทึก LINE OA Basic ID เรียบร้อยแล้ว");
     } catch (err) {
       alertError(err instanceof Error ? err.message : "บันทึกการตั้งค่าไม่สำเร็จ");
@@ -91,15 +86,6 @@ export default function LineSettingsPage() {
       setSavingOa(false);
     }
   }
-
-  // Fetch LINE config status
-  useEffect(() => {
-    setStatusLoading(true);
-    apiFetch<{ data: LineStatus }>("/notifications/line-status")
-      .then((res) => setLineStatus(res.data))
-      .catch(() => setLineStatus(null))
-      .finally(() => setStatusLoading(false));
-  }, []);
 
   // Fetch LINE notification logs
   const fetchLogs = useCallback(async (page: number) => {
@@ -169,140 +155,7 @@ export default function LineSettingsPage() {
             here="LINE"
           />
 
-          {/* Connection Status Card */}
-          <Card className="p-6 mb-6">
-            <h2 className="text-sm font-semibold text-gray-900 mb-4">
-              สถานะการเชื่อมต่อ
-            </h2>
-            {statusLoading ? (
-              <div className="space-y-3">
-                <div className="h-4 bg-gray-100 rounded animate-pulse w-48" />
-                <div className="h-4 bg-gray-100 rounded animate-pulse w-64" />
-              </div>
-            ) : lineStatus ? (
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <span
-                    className={`w-2.5 h-2.5 rounded-full ${
-                      lineStatus.configured ? "bg-green-500" : "bg-yellow-500"
-                    }`}
-                  />
-                  <span className="text-sm text-gray-700">
-                    {lineStatus.configured
-                      ? "เชื่อมต่อ LINE แล้ว"
-                      : "ยังตั้งค่า LINE ไม่ครบ"}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
-                  <div className="flex items-center gap-2 text-sm">
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        lineStatus.hasAccessToken
-                          ? "bg-green-500"
-                          : "bg-gray-400"
-                      }`}
-                    />
-                    <span className="text-gray-600">Channel Access Token</span>
-                    <span
-                      className={`text-xs font-medium ${
-                        lineStatus.hasAccessToken
-                          ? "text-green-600"
-                          : "text-gray-400"
-                      }`}
-                    >
-                      {lineStatus.hasAccessToken
-                        ? "ตั้งค่าแล้ว"
-                        : "ยังไม่ได้ตั้งค่า"}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 text-sm">
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        lineStatus.hasChannelSecret
-                          ? "bg-green-500"
-                          : "bg-gray-400"
-                      }`}
-                    />
-                    <span className="text-gray-600">Channel Secret</span>
-                    <span
-                      className={`text-xs font-medium ${
-                        lineStatus.hasChannelSecret
-                          ? "text-green-600"
-                          : "text-gray-400"
-                      }`}
-                    >
-                      {lineStatus.hasChannelSecret
-                        ? "ตั้งค่าแล้ว"
-                        : "ยังไม่ได้ตั้งค่า"}
-                    </span>
-                  </div>
-                </div>
-                <div className="mt-3 p-3 bg-gray-50 rounded-lg">
-                  <p className="text-xs text-gray-500 mb-1">
-                    Webhook URL (นำไปวางใน LINE Developers Console → Messaging API)
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <code className="text-sm text-gray-700 break-all flex-1">
-                      {lineStatus.webhookUrl}
-                    </code>
-                    <Button
-                      onClick={() => {
-                        navigator.clipboard
-                          .writeText(lineStatus.webhookUrl)
-                          .then(() => toastSuccess("คัดลอก Webhook URL แล้ว"));
-                      }}
-                      size="sm"
-                      className="shrink-0"
-                    >
-                      คัดลอก
-                    </Button>
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-gray-400">
-                    หมายเหตุ: LINE ต้องเข้าถึง URL นี้ได้จากอินเทอร์เน็ต (HTTPS) —
-                    localhost ใช้ทดสอบกับ LINE จริงไม่ได้ ต้องใช้โดเมนที่ deploy แล้วหรือ tunnel เช่น ngrok
-                  </p>
-                </div>
-
-                {/* LINE-side configuration checklist */}
-                <div className="mt-3 rounded-lg border border-gray-200 p-4">
-                  <p className="text-xs font-semibold text-gray-700 mb-2">
-                    ✅ Checklist การตั้งค่าฝั่ง LINE (ทำครั้งเดียว)
-                  </p>
-                  <ul className="text-xs text-gray-600 space-y-1.5 list-disc pl-4">
-                    <li>
-                      <b>LINE Developers Console</b> → Messaging API: วาง Webhook URL ด้านบน
-                      แล้วเปิด <b>Use webhook = ON</b> (กด Verify เพื่อทดสอบได้)
-                    </li>
-                    <li>
-                      Channel ต้องเป็นของ OA เดียวกับ <b>LINE OA Basic ID</b> ที่ตั้งไว้ด้านล่าง
-                      (token/secret คนละ OA = ข้อความไม่เข้าระบบ)
-                    </li>
-                    <li>
-                      <b>LINE OA Manager</b> (manager.line.biz) → ตั้งค่าการตอบกลับ:
-                      ปิด <b>ตอบกลับอัตโนมัติ (Auto-response)</b> เพื่อไม่ให้ตอบซ้อนกับระบบ
-                      (เปิดโหมด Chat ควบคู่กับ Webhook ได้ แอดมินยังคุยกับลูกค้าได้ปกติ)
-                    </li>
-                    <li>
-                      แนะนำตั้ง <b>Greeting message</b> ตอน Add Friend เช่น
-                      &quot;หากมาเชื่อมต่อบัญชี กรุณากดส่งข้อความรหัสที่เตรียมไว้ให้ได้เลยครับ&quot;
-                    </li>
-                  </ul>
-                </div>
-                {!lineStatus.configured && (
-                  <Notice tone="warning" className="mt-3">
-                    ต้องตั้งค่า{" "}
-                    <code className="font-mono text-xs bg-yellow-100 px-1 py-0.5 rounded">LINE_CHANNEL_ACCESS_TOKEN</code> และ{" "}
-                    <code className="font-mono text-xs bg-yellow-100 px-1 py-0.5 rounded">LINE_CHANNEL_SECRET</code>{" "}
-                    บนเซิร์ฟเวอร์ก่อน จึงจะส่งข้อความ LINE ได้
-                  </Notice>
-                )}
-              </div>
-            ) : (
-              <div className="text-sm text-gray-500">
-                โหลดสถานะการเชื่อมต่อ LINE ไม่สำเร็จ
-              </div>
-            )}
-          </Card>
+          <AccountCards canEdit={isAdmin} basicId={savedOaBasicId} />
 
           {/* LINE OA Basic ID Setting */}
           <Card className="p-6 mb-6">
