@@ -30,7 +30,7 @@ import { Badge, Button, Card, EmptyRow, filterClass, HeadRow, IconButton, Input,
 type Tab = "motorcycles" | "cards" | "addons" | "services";
 const TABS: Array<{ value: Tab; label: string }> = [
   { value: "motorcycles", label: "รถจักรยานยนต์" },
-  { value: "cards", label: "Item card รถ" },
+  { value: "cards", label: "รหัสรุ่นรถ" },
   { value: "addons", label: "อะไหล่และอุปกรณ์เสริม" },
   { value: "services", label: "รายการบริการและของแถม" },
 ];
@@ -768,7 +768,7 @@ export default function InventoryPage() {
           {(activeTab === "cards" ? canEditCards : canEdit) && (
             <Button onClick={add} variant="primary" className="shrink-0 whitespace-nowrap">
               <span>+</span>{" "}
-              {{ motorcycles: "เพิ่มรถ", cards: "เพิ่ม item card", addons: "เพิ่มอะไหล่/อุปกรณ์เสริม", services: "เพิ่มรายการบริการ" }[activeTab]}
+              {{ motorcycles: "เพิ่มรถ", cards: "เพิ่มรหัสรุ่นรถ", addons: "เพิ่มอะไหล่/อุปกรณ์เสริม", services: "เพิ่มรายการบริการ" }[activeTab]}
             </Button>
           )}
         </PageHeader>

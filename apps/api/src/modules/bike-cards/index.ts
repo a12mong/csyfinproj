@@ -1,4 +1,4 @@
-// Item cards: the brand and model behind each code of a motorcycle.
+// Item cards ("รหัสรุ่นรถ" on screen): the brand and model behind each code of a motorcycle.
 
 export { bikeCardsRouter } from "./router.js";
 export { nearCard, UNKNOWN_COLOR, UNKNOWN_MODEL, type Card } from "./match.js";

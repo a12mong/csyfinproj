@@ -40,7 +40,7 @@ export const UNKNOWN_MODEL = "ยังไม่ทราบรุ่น";
 
 /** Why a bike in stock can't be sold yet, or null. An undefined price is one this user may not see. */
 export function notForSale(bike: Pick<Motorcycle, "engineNumber" | "sellingPrice" | "model">): string | null {
-  if (bike.model === UNKNOWN_MODEL) return "ยังไม่ทราบรุ่น ทำ item card ในคลังสินค้าก่อนขาย";
+  if (bike.model === UNKNOWN_MODEL) return "ยังไม่ทราบรุ่น เพิ่มรหัสรุ่นรถในคลังสินค้าก่อนขาย";
   if (!bike.engineNumber) return "ยังไม่มีเลขเครื่องยนต์ ใส่ในคลังสินค้าก่อนขาย";
   if (bike.sellingPrice === null) return "ยังไม่ตั้งราคาขาย";
   return null;

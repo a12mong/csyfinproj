@@ -241,9 +241,9 @@ export default function MotorcycleDetailPage() {
               </Field>
               {moto.card && (
                 <p className="text-sm text-gray-600">
-                  รุ่นมาจาก item card {moto.card.model_version} ถ้าจะแก้ให้แก้ที่{" "}
+                  รุ่นมาจากรหัสรุ่นรถ {moto.card.model_version} ถ้าจะแก้ให้แก้ที่{" "}
                   <Link href="/inventory?tab=cards" className="text-primary-600 hover:underline">
-                    การ์ด
+                    หน้ารหัสรุ่นรถ
                   </Link>
                 </p>
               )}
