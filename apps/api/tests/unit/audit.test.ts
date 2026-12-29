@@ -26,6 +26,10 @@ describe("describeAudit", () => {
     ["name only in what was sent", "DELETE", `roles/${ID}`, { name: "แคชเชียร์" }, undefined, "ลบบทบาท · แคชเชียร์"],
     ["setting", "PUT", "settings/wholesale_credit_days", { value: "45" }, { key: "wholesale_credit_days" }, "แก้ไขการตั้งค่า · วันเครดิตขายส่ง (วัน)"],
     ["LINE's token and secret", "PUT", "line-account", { channel_secret: "x" }, { source: "shop" }, "เปลี่ยน Channel Access Token / Channel Secret ของ LINE"],
+    ["tax invoice adjusted", "POST", `tax-invoices/${ID}/adjustments`, { reason: "x" }, { invoice_number: "TX-1", customer: { name: "ลูกค้าทดสอบ" } },
+      "ปรับยอดใบกำกับภาษีขาย · TX-1"],
+    ["adjustment taken back", "POST", `tax-invoices/${ID}/adjustments/${ID}/reverse`, { reason: "x" }, { invoice_number: "TX-1" }, "ยกเลิกการปรับยอดใบกำกับภาษีขาย · TX-1"],
+    ["category of adjustments", "PUT", `invoice-categories/${ID}`, { name: "x" }, { name: "ค่ารถบันทึกผิด" }, "แก้ไขหมวดการปรับยอดใบกำกับ · ค่ารถบันทึกผิด"],
     ["user switched off", "DELETE", `users/${ID}`, {}, { name: "พนักงาน หนึ่ง" }, "ปิดใช้งานผู้ใช้ · พนักงาน หนึ่ง"],
   ])("%s", (_, method, path, body, data, expected) => {
     expect(ok(method, path, body, data)).toBe(expected);

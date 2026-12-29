@@ -35,6 +35,7 @@ afterEach(async () => {
   await testPrisma.depositPayout.deleteMany({});
   await testPrisma.cashEntry.deleteMany({});
   await testPrisma.cashCount.deleteMany({});
+  await testPrisma.taxInvoiceAdjustment.deleteMany({});
   await testPrisma.taxInvoice.deleteMany({});
   await testPrisma.notificationLog.deleteMany({});
   await testPrisma.notificationBatch.deleteMany({});

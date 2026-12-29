@@ -4,7 +4,7 @@ import { baht, printPage, type PaperParts } from "../../lib/print-page.js";
 import type { Shop } from "../../lib/shop.js";
 import { satang } from "../../lib/money.js";
 import { billFiguresOf } from "../balances/index.js";
-import { BIKE_COLUMNS, bikeRows } from "../payments/index.js";
+import { BIKE_COLUMNS, bikeRows } from "../tax-invoices/index.js";
 import type { FullBill } from "./wholesale.service.js";
 
 /** Delivery note and bill in one: what was handed over, what it costs and when it is due. */

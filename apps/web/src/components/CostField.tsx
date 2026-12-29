@@ -61,7 +61,7 @@ export function costError(cost: CostInput): string | undefined {
   if (!Number.isFinite(price) || price < 0) return "กรุณากรอกราคาทุนที่ถูกต้อง";
   const { beforeVat, vat } = split(cost);
   if (vat < 0) return "ยอด VAT ไม่ถูกต้อง";
-  if (vat > beforeVat) return "ยอด VAT มากกว่าราคาทุน";
+  if (vat > beforeVat) return "ยอด VAT มากกว่าราคาก่อน VAT";
   return undefined;
 }
 
@@ -88,16 +88,18 @@ export async function confirmCost(cost: CostInput): Promise<boolean> {
   });
 }
 
-/** Cost price with a tick for "includes VAT" and a VAT amount that can be corrected. */
+/** A cost, or another price, with a tick for "includes VAT" and a VAT amount that can be corrected. */
 export default function CostField({
   value,
   onChange,
+  label = "ราคาทุน",
   error,
   required,
   note,
 }: {
   value: CostInput;
   onChange: (value: CostInput) => void;
+  label?: string;
   error?: string;
   required?: boolean;
   note?: string;
@@ -106,7 +108,7 @@ export default function CostField({
   return (
     <fieldset className="rounded-lg border border-gray-200 p-4">
       <legend className="px-1 text-sm font-medium text-gray-700">
-        ราคาทุน (บาท) {required && <span className="text-red-500">*</span>}
+        {label} (บาท) {required && <span className="text-red-500">*</span>}
       </legend>
       <label className="flex items-center gap-2 text-sm text-gray-700 mb-3">
         <input
@@ -118,7 +120,7 @@ export default function CostField({
       </label>
       <div className="grid grid-cols-2 gap-4">
         <label className="block text-xs text-gray-500">
-          ราคาทุน ({value.includesVat ? "รวม VAT" : "ก่อน VAT"})
+          {label} ({value.includesVat ? "รวม VAT" : "ก่อน VAT"})
           <Input
             type="number"
             min={0}

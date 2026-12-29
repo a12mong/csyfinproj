@@ -5,7 +5,7 @@ import { baht, type Cell, type Column } from "../../lib/print-page.js";
 
 // The motorcycles of a wholesale bill, one line each: on the bill and on its tax invoice.
 
-type BikeOnBill = Pick<Sale, "totalPrice" | "discountAmount"> & {
+type BikeOnBill = Pick<Sale, "id" | "totalPrice" | "discountAmount"> & {
   motorcycle: BikeFields;
 };
 
@@ -18,9 +18,10 @@ export const BIKE_COLUMNS: Column[] = [
   { label: "ราคารวม VAT (บาท)", width: 32, align: "right" },
 ];
 
-export const bikeRows = (sales: BikeOnBill[]): Cell[][] =>
-  sales.map(({ motorcycle: m, totalPrice, discountAmount }, i) => [
+/** `prices`: where an adjusted invoice has another price for a motorcycle than its sale */
+export const bikeRows = (sales: BikeOnBill[], prices?: ReadonlyMap<string, number>): Cell[][] =>
+  sales.map(({ id, motorcycle: m, totalPrice, discountAmount }, i) => [
     String(i + 1),
     ...bikeCells(m),
-    baht((satang(totalPrice) - satang(discountAmount)) / 100),
+    baht(prices?.get(id) ?? (satang(totalPrice) - satang(discountAmount)) / 100),
   ]);

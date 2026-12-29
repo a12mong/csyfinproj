@@ -51,6 +51,7 @@ const navItems: NavItem[] = [
   { href: "/customers", label: "ลูกค้า", exact: false, page: "customers" },
   { href: "/contracts", label: "สัญญา", exact: false, page: "contracts" },
   { href: "/finance", label: "การเงิน", exact: false, page: "finance" },
+  { href: "/tax-invoices", label: "ใบกำกับภาษีขาย", exact: false, page: "finance" },
   { href: "/payments", label: "รับชำระ", exact: false, page: "payments" },
   { href: "/cash-drawer", label: "รายการเบ็ดเตล็ด", exact: false, page: "cash_drawer" },
   { href: "/reports", label: "รายงาน", exact: false, page: ["inventory", "finance", "cash_drawer"] },

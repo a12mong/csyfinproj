@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUDDHIST_DATES, CE_DATES } from "../../src/lib/dates";
+import { scopeCss } from "../../src/lib/html";
 import { widthOf } from "../../src/lib/text-lines";
 import { asMoments, count, dayOf, money, monthOf, periodText } from "../../src/modules/reports/format";
 import { reportsHtml, splitIntoPages } from "../../src/modules/reports/print";
@@ -151,8 +152,34 @@ describe("reportsHtml", () => {
     expect(print([report([empty, sheet([], { empty: "ไม่มีอะไหล่" })])]).match(/<section/g)).toHaveLength(1);
   });
 
+  it("puts documents on sheets behind the reports, each with rules of their own", () => {
+    const html = reportsHtml([report([sheet(lines(1))])], {
+      shop,
+      dates: CE_DATES,
+      printNow: false,
+      notices: [],
+      papers: ['<div class="sheet">ใบที่หนึ่ง</div>', '<div class="sheet">ใบที่สอง</div>'],
+    });
+    expect(html.indexOf("รายงานทดสอบ</h2>")).toBeLessThan(html.indexOf("ใบที่หนึ่ง"));
+    const style = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+    // Both have a .sheet and a .list, laid out differently
+    for (const rule of [".reports .sheet{", ".papers .sheet{", ".reports .list{", ".papers .list{"]) expect(style).toContain(rule);
+    expect(style).not.toMatch(/(^|[},])\s*\.(sheet|list)\b/);
+  });
+
   it("opens the print dialog only when asked to", () => {
     expect(print([report([sheet([])])], true)).toContain("data-print-now");
     expect(print([report([sheet([])])])).not.toContain("data-print-now");
+  });
+});
+
+describe("scopeCss", () => {
+  it("keeps rules inside one part of a page, also those in a media query", () => {
+    const css = `/* a { b } */ @page { size: A4; } body { margin: 0; } h1, .a > .b { color: red; }
+      @media print { .a { top: 0; } @supports (x: y) { body { zoom: .9; } } }`;
+    expect(scopeCss(css, ".x").replace(/\s+/g, " ")).toBe(
+      "@page{ size: A4; }.x{ margin: 0; }.x h1,.x .a > .b{ color: red; }@media print{.x .a{ top: 0; }@supports (x: y){.x{ zoom: .9; }}}"
+    );
+    expect(() => scopeCss(".a { color: red;", ".x")).toThrow();
   });
 });

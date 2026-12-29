@@ -53,6 +53,8 @@ const ENTITY_LABELS: Record<string, string> = {
   "delivery-notes": "ใบรับสินค้า",
   "bike-receivings": "ใบรับรถ",
   "purchase-invoices": "ใบกำกับภาษีซื้อ",
+  "tax-invoices": "ใบกำกับภาษีขาย",
+  "invoice-categories": "หมวดการปรับยอดใบกำกับ",
   sales: "รายการขาย",
   "wholesale-bills": "บิลขายส่ง",
   deposits: "มัดจำและเงินฝาก",
@@ -110,6 +112,8 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "POST bike-receivings/:id/cancel": "ยกเลิกใบรับรถ",
   "POST purchase-invoices/:id/cancel": "ยกเลิกใบกำกับภาษีซื้อ",
   "POST purchase-invoices/:id/files": "แนบไฟล์ใบกำกับภาษีซื้อ",
+  "POST tax-invoices/:id/adjustments": "ปรับยอดใบกำกับภาษีขาย",
+  "POST tax-invoices/:id/adjustments/:id/reverse": "ยกเลิกการปรับยอดใบกำกับภาษีขาย",
   "POST customers/:id/line-link-code": "ออกรหัสเชื่อม LINE ใหม่",
   "POST customers/:id/link-line": "เชื่อม LINE",
   "POST customers/:id/unlink-line": "ยกเลิกการเชื่อม LINE",
@@ -242,7 +246,7 @@ function referenceFrom(entity: string, source: Fields): string {
     textOf(source.receipt_number),
   ];
   if (entity === "addons") parts.push([textOf(source.sku), textOf(source.name)].filter(Boolean).join(" "));
-  if (entity === "roles" || entity === "users" || entity === "reports") parts.push(textOf(source.name));
+  if (entity === "roles" || entity === "users" || entity === "reports" || entity === "invoice-categories") parts.push(textOf(source.name));
   if (entity === "motorcycles" || entity === "sales") {
     const bike = entity === "sales" ? fieldsOf(source.motorcycle) : source;
     const { brand, model, color, chassisNumber, chassis_number, engineNumber, engine_number } = bike;

@@ -26,7 +26,6 @@ import {
   type PaymentPurpose,
 } from "../../lib/sale-receivables.js";
 import type { CreatePaymentInput, VerifyPaymentInput, ListPaymentsQuery } from "./payments.schemas.js";
-import { createTaxInvoice, type InvoiceType } from "./invoices.service.js";
 import {
   billFigures,
   DEPOSIT_PURPOSE,
@@ -37,6 +36,7 @@ import {
 import { sendPaymentConfirmation } from "../notifications/index.js";
 import { assessContract, completeContractIfSettled, reopenContract } from "../late-fees/index.js";
 import { voidReceiptsOf } from "../receipts/index.js";
+import { createTaxInvoice, INVOICE_NUMBERS, type InvoiceType } from "../tax-invoices/index.js";
 import { afterFinanceRejection, isExpected } from "./finance-money.js";
 
 // ─── List ─────────────────────────────────────────────────────────────────────
@@ -174,7 +174,7 @@ export async function listPayments(query: ListPaymentsQuery) {
         recordedBy: person,
         verifiedBy: person,
         rejectedBy: person,
-        taxInvoices: true,
+        taxInvoices: INVOICE_NUMBERS,
         ...BILL_AND_DEPOSIT,
       },
       orderBy: paymentsOrder(query),
