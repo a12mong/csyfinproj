@@ -32,6 +32,9 @@ export interface BikeNumbers {
   engine_number: string | null;
 }
 
+/** How long the frame numbers of nearly every maker are */
+export const FRAME_LENGTH = 17;
+
 /** Makers by the first three characters of the frame number, which are registered to them */
 const MAKERS: Record<string, string> = {
   MLE: "Yamaha",
@@ -93,7 +96,7 @@ export function engineParts(engine: string | null): { prefix: string; serial: st
 }
 
 /** The five characters of a frame number that stand on the short label */
-export const modelOf = (chassis: string): string => (chassis.length === 17 ? chassis.slice(3, 8) : "");
+export const modelOf = (chassis: string): string => (chassis.length === FRAME_LENGTH ? chassis.slice(3, 8) : "");
 
 /** By which of its numbers a scanned text belongs to a bike, or null when it doesn't. */
 export function codeFits(raw: string, bike: BikeNumbers): "frame" | "label" | "engine" | null {

@@ -114,6 +114,54 @@ describe("Receiving motorcycles from the delivery note", () => {
     expect((await testPrisma.motorcycle.findMany({ orderBy: { chassisNumber: "asc" } })).map((m) => m.chassisNumber)).toEqual([frame(1), frame(2)]);
   });
 
+  it("tells where the bikes on the paper are that it left off the list, and takes them once they are free", async () => {
+    const staff = await staffCaller();
+    await factories.createMotorcycle({ chassisNumber: frame(3), status: "sold" });
+    const first = await openNote(staff, [frame(2)]);
+    const id = await openNote(staff, [frame(1)], { expected_count: 3 }, false);
+    const left = (n: number) => ({
+      chassisNumber: frame(n), engineNumber: `E00AA-00000${n}`, model: "TESTER 125", modelVersion: "XY1200", modelCode: "010A", color: "RED",
+      onDocument: true, unsure: ["color"], doubtful: ["color"],
+    });
+    await factories.photographNote(id, [left(2), left(3)]);
+
+    const read = async () => (await staff("GET", `/bike-receivings/${id}`)).body.data;
+    const note = await read();
+    expect(note.elsewhere).toMatchObject([
+      { chassis_number: frame(2), engine_number: "E00AA-000002", model: "TESTER 125", model_version: "XY1200", color: "RED", note: { id: first } },
+      { chassis_number: frame(3), where: "รถคันนี้อยู่ในระบบแล้ว และขายไปแล้ว", note: null },
+    ]);
+    expect(note.elsewhere[0].where).toContain(note.elsewhere[0].note.note_number);
+    // Three on the paper, and none of them is missing
+    expect(note).toMatchObject({ expected_count: 3, counts: { on_paper: 1, missing: 0 } });
+    expect((await staff("POST", `/bike-receivings/${id}/bikes`, { chassis_number: frame(2) })).status).toBe(409);
+
+    // The other note was the same paper photographed before
+    await staff("POST", `/bike-receivings/${first}/cancel`);
+    expect(await read()).toMatchObject({ counts: { missing: 1 }, elsewhere: [{ chassis_number: frame(2), where: null, note: null }, {}] });
+    expect((await staff("POST", `/bike-receivings/${id}/submit`, {})).body.error).toContain("ขาดรถอีก 1 คัน");
+    const added = (await staff("POST", `/bike-receivings/${id}/bikes`, { chassis_number: frame(2) })).body.data;
+    expect(added.bikes[1]).toMatchObject({ engine_number: "E00AA-000002", model_version: "XY1200", color: "RED", doubtful: ["color"] });
+    expect(added.elsewhere).toHaveLength(1);
+    expect((await staff("POST", `/bike-receivings/${id}/submit`, {})).body.data).toMatchObject({ stage: "submitted", counts: { received: 2, missing: 0 } });
+  });
+
+  it("asks about a frame number with a character too few until someone says that it is right", async () => {
+    const staff = await staffCaller();
+    const short = frame(1).slice(0, -1);
+    const id = await openNote(staff, [short, frame(2)]);
+    const asked = (note: any) => note.bikes.map((b: any) => b.doubtful);
+    const { bikes, ...note } = (await staff("GET", `/bike-receivings/${id}`)).body.data;
+    expect(asked({ ...note, bikes })).toEqual([["chassis_number"], []]);
+    const save = async (i: number, changes: object) =>
+      asked((await staff("PATCH", `/bike-receivings/${id}/bikes`, { bikes: [{ id: bikes[i].id, ...changes }] })).body.data);
+    expect(await save(0, { color: "RED" })).toEqual([["chassis_number"], []]);
+    expect(await save(0, { chassis_number: short })).toEqual([[], []]);
+    // A correction can be mistyped too
+    expect(await save(1, { chassis_number: `${frame(2)}0` })).toEqual([[], ["chassis_number"]]);
+    expect(await save(1, { chassis_number: frame(2) })).toEqual([[], []]);
+  });
+
   it("opens what was taken from the paper again when the manager sends the note back", async () => {
     const call = await callerFor();
     const id = await openNote(call, [frame(1), frame(2), frame(3)]);

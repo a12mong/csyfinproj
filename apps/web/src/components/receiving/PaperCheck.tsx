@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Button, Input } from "@/components/ui";
 import { API_BASE_URL } from "@/lib/api";
+import { FRAME_LENGTH } from "@/lib/bike-code";
 import { doubtsOf, type BikeApi, type BikeNoteApi, type BoxApi, type Doubt, type PrintedApi } from "@/lib/bikeReceiving";
 import { describe } from "./BikeFacts";
 
@@ -46,6 +47,17 @@ function PaperPiece({ url, ratio, box }: { url: string; ratio: number; box: BoxA
   );
 }
 
+/** Says that a typed frame number has a character too few or too many. It may be right all the same. */
+export function FrameLength({ number }: { number: string }) {
+  const { length } = number.replace(/[^A-Za-z0-9]/g, "");
+  if (length === FRAME_LENGTH) return null;
+  return (
+    <p className="text-sm text-amber-700">
+      มี {length} ตัว ปกติหมายเลขตัวถังมี {FRAME_LENGTH} ตัว
+    </p>
+  );
+}
+
 /** One cell: the piece of paper, what was read, and a button that says it is right */
 export function DoubtField({ bike, doubt, noteId, busy, save }: { bike: BikeApi; doubt: Doubt; noteId: string; busy: boolean; save: Save }) {
   const [text, setText] = useState(doubt.value);
@@ -76,6 +88,7 @@ export function DoubtField({ bike, doubt, noteId, busy, save }: { bike: BikeApi;
           {typed && typed === doubt.value ? "ตรงกัน" : "บันทึก"}
         </Button>
       </div>
+      {doubt.cell === "chassis_number" && typed && <FrameLength number={typed} />}
     </form>
   );
 }
@@ -88,6 +101,8 @@ export function PaperDoubts({ note, bikes, busy, save }: { note: BikeNoteApi; bi
   const [all, setAll] = useState(false);
   const asked = bikes.map((bike) => ({ bike, doubts: doubtsOf(bike) })).filter(({ doubts }) => doubts.length > 0);
   const shown = all ? asked : asked.slice(0, AT_ONCE);
+  /** With a line of the paper left out, the place on the list is not the row on the paper */
+  const whole = note.elsewhere.length === 0 && note.unread.length === 0;
   const rest = asked.slice(shown.length).reduce((sum, { doubts }) => sum + doubts.length, 0);
   return (
     <>
@@ -95,7 +110,8 @@ export function PaperDoubts({ note, bikes, busy, save }: { note: BikeNoteApi; bi
         {shown.map(({ bike, doubts }) => (
           <li key={bike.id} className="space-y-3 rounded-xl border border-amber-400 bg-white p-3">
             <p className="text-xs text-gray-600">
-              แถวที่ {note.bikes.filter((b) => b.on_document).indexOf(bike) + 1} · {describe(bike)}
+              {whole && `แถวที่ ${note.bikes.filter((b) => b.on_document).indexOf(bike) + 1} · `}
+              {describe(bike)}
               {!doubts.some((d) => d.cell === "chassis_number") && ` · ตัวถัง …${bike.chassis_number.slice(-6)}`}
             </p>
             {doubts.map((doubt) => (
@@ -142,6 +158,7 @@ export function UnreadLine({ noteId, printed, busy, add }: { noteId: string; pri
           เพิ่มรถ
         </Button>
       </div>
+      {text.trim() && <FrameLength number={text} />}
     </form>
   );
 }

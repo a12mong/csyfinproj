@@ -113,7 +113,7 @@ const KINDS: Record<string, string> = {
   motorcycle: "ค่ารถ",
   down_payment: "เงินดาวน์",
   installment: "ค่างวด",
-  commission: "ค่าคอมมิชชัน",
+  commission: "ค่าส่งเสริมการขาย",
   addon: "อุปกรณ์/บริการ",
   wholesale: "ขายส่ง",
 };

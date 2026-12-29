@@ -95,8 +95,17 @@ export interface BikeNoteApi {
   needs_photo: boolean;
   /** Lines of the paper that could not be read, while bikes are missing on the list */
   unread: PrintedApi[];
+  /** Bikes on the paper that are not on the list, since the shop had them already when it was read */
+  elsewhere: ElsewhereApi[];
   bikes: BikeApi[];
 }
+
+export type ElsewhereApi = Pick<BikeApi, "brand" | "model" | "model_version" | "color" | "chassis_number" | "engine_number"> & {
+  /** Where the bike is, in words. Null when it is nowhere any more and can be added to this note */
+  where: string | null;
+  /** The open note it is on */
+  note: { id: string; note_number: string } | null;
+};
 
 export type ScanOutcome =
   | { result: "received" | "added" | "already"; bike_id: string }
@@ -147,6 +156,10 @@ export async function uploadFile<T>(path: string, file: Blob): Promise<T> {
 }
 
 export const DOCUMENT_TYPES = "image/jpeg,image/png,application/pdf";
+
+/** How many of the bikes the paper says belong on this note: some may be somewhere else already */
+export const expectedHere = (note: BikeNoteApi) =>
+  note.expected_count && Math.max(0, note.expected_count - note.elsewhere.filter((b) => b.where).length);
 
 /** Its frame number was read from a photo, and neither a barcode nor a person has confirmed it */
 export const frameUnsure = (bike: BikeApi) => bike.unsure.includes("chassis_number");

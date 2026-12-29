@@ -19,6 +19,7 @@ import {
   DOCUMENT_TYPES,
   DocumentReadApi,
   doubtsOf,
+  expectedHere,
   frameUnsure,
   fromThaiKeys,
   groupBySku,
@@ -36,7 +37,7 @@ import { alertError, confirm, toastSuccess } from "@/lib/swal";
 import BikeFacts, { describe, Engine, Frame, ModelColor } from "./BikeFacts";
 import BikeScanner, { signal, type TakePicture } from "./BikeScanner";
 import LabelPhotos, { TakePhoto } from "./LabelPhotos";
-import { DoubtField, PaperCell, PaperDoubts, UnreadLine } from "./PaperCheck";
+import { DoubtField, FrameLength, PaperCell, PaperDoubts, UnreadLine } from "./PaperCheck";
 import ReceivedBike, { type Mark } from "./ReceivedBike";
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
@@ -187,7 +188,7 @@ const openDoubts = (note: BikeNoteApi) =>
 function beforeSending(note: BikeNoteApi) {
   const { received, missing } = note.counts;
   const byPaper = received > note.counts.compared;
-  const unlisted = Math.max(0, (note.expected_count ?? 0) - note.bikes.filter((b) => b.on_document).length);
+  const unlisted = Math.max(0, (expectedHere(note) ?? 0) - note.bikes.filter((b) => b.on_document).length);
   const doubts = openDoubts(note);
   return {
     title:
@@ -713,6 +714,7 @@ function Paper({
   const listed = note.bikes.filter((b) => b.on_document);
   const asked = listed.filter((b) => !b.missing && doubtsOf(b).length > 0);
   const questions = asked.reduce((sum, b) => sum + doubtsOf(b).length, 0) + note.unread.length;
+  const away = note.elsewhere.filter((b) => b.where).length;
   const wanted = Math.trunc(toNum(expected));
   const addBike = (chassis: string) =>
     change("POST", `/${note.id}/bikes`, { chassis_number: chassis }, "เพิ่มรถไม่สำเร็จ");
@@ -797,7 +799,8 @@ function Paper({
   return (
     <div className="space-y-5">
       {listed.length === 0 && paper}
-      {listed.length > 0 && <PaperCount listed={listed.length} expected={note.expected_count} questions={questions} fromPhoto={note.files.length > 0} />}
+      {listed.length > 0 && <PaperCount listed={listed.length + away} expected={note.expected_count} free={note.elsewhere.length - away} questions={questions} fromPhoto={note.files.length > 0} />}
+      <Elsewhere note={note} add={editable && !busy ? addBike : undefined} />
 
       {editable && questions > 0 && (
         <section className="space-y-3">
@@ -868,7 +871,7 @@ function Paper({
               ))}
             </ul>
           ))}
-        {editable && (showAll || listed.length === 0 || (note.expected_count ?? 0) > listed.length) && (
+        {editable && (showAll || listed.length === 0 || (expectedHere(note) ?? 0) > listed.length) && (
           <form onSubmit={addByHand} className="mt-3 flex gap-2">
             <Input
               type="text"
@@ -883,14 +886,15 @@ function Paper({
             </Button>
           </form>
         )}
+        {newFrame.trim() && <FrameLength number={newFrame} />}
       </section>
       {listed.length > 0 && <div className="border-t border-gray-100 pt-4">{paper}</div>}
     </div>
   );
 }
 
-/** Whether the list has as many bikes as the paper says */
-function PaperCount({ listed, expected, questions, fromPhoto }: { listed: number; expected: number | null; questions: number; fromPhoto: boolean }) {
+/** Whether the list has as many bikes as the paper says. `free`: bikes that were left out and can be added now */
+function PaperCount({ listed, expected, free, questions, fromPhoto }: { listed: number; expected: number | null; free: number; questions: number; fromPhoto: boolean }) {
   const full = expected === listed;
   const read = fromPhoto ? "อ่านได้" : "ในรายการมี";
   const [title, hint] = full
@@ -901,12 +905,51 @@ function PaperCount({ listed, expected, questions, fromPhoto }: { listed: number
     : expected === null
       ? [`${read} ${listed} คัน`, "ดูว่าครบตามใบไหม หรือใส่จำนวนคันบนใบไว้ด้านล่าง ระบบเช็คให้"]
       : expected > listed
-        ? [`${read} ${listed} จาก ${expected} คัน ขาดอีก ${expected - listed} คัน`, "พิมพ์เลขตัวถังของคันที่ขาดด้านล่าง หรือถ่ายใบใหม่ให้ชัด"]
+        ? [
+            `${read} ${listed} จาก ${expected} คัน ขาดอีก ${expected - listed} คัน`,
+            free >= expected - listed ? "ถ้ารถมาแล้ว กด เพิ่มเข้าใบนี้ ที่คันด้านล่าง" : "พิมพ์เลขตัวถังของคันที่ขาดด้านล่าง หรือถ่ายใบใหม่ให้ชัด",
+          ]
         : [`ในรายการมี ${listed} คัน แต่บนใบมี ${expected} คัน`, "ดูว่ามีคันที่เกินมาไหม หรือแก้จำนวนคันบนใบด้านล่าง"];
   return (
     <Notice role="status" tone={expected === null ? "plain" : full ? "success" : "warning"}>
       <p className="font-semibold">{title}</p>
       {hint && <p className="mt-0.5 text-sm opacity-90">{hint}</p>}
+    </Notice>
+  );
+}
+
+/** Bikes on the paper that are not on the list, since they are in stock or on another note: where, and how to get there */
+function Elsewhere({ note, add }: { note: BikeNoteApi; add?: (chassis: string) => Promise<unknown> }) {
+  const { elsewhere } = note;
+  if (elsewhere.length === 0) return null;
+  const all = !note.bikes.some((b) => b.on_document);
+  return (
+    <Notice tone="warning">
+      <p className="font-semibold">
+        {all ? "ทั้ง" : "อีก"} {elsewhere.length} คันบนใบส่งของ
+        {elsewhere.every((b) => b.where) ? "อยู่ในระบบแล้ว จึงไม่ได้เพิ่มในใบรับนี้" : "ยังไม่ได้อยู่ในใบรับนี้"}
+      </p>
+      {elsewhere.some((b) => b.note) && <p className="mt-0.5">ถ้าเป็นใบส่งของใบเดียวกัน ใช้ใบรับใบเดียว แล้วยกเลิกอีกใบ</p>}
+      <ul className="mt-2 space-y-2">
+        {elsewhere.map((bike) => (
+          <li key={bike.chassis_number} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-gray-900">
+            <BikeFacts bike={bike} />
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600">
+              <span>{bike.where ?? "ตอนนี้ไม่ได้อยู่ในใบรับอื่นแล้ว"}</span>
+              {bike.note && (
+                <Link href={`/receiving?open=${bike.note.id}`} className="font-medium text-primary-600 hover:underline">
+                  เปิดใบรับ {bike.note.note_number}
+                </Link>
+              )}
+              {!bike.where && add && (
+                <Button size="sm" onClick={() => add(bike.chassis_number)}>
+                  เพิ่มเข้าใบนี้
+                </Button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
     </Notice>
   );
 }
@@ -1672,7 +1715,7 @@ function compare(note: BikeNoteApi, answers: Answers): Comparison {
     if (!chosen.has(id) && looks_like && open.has(looks_like) && !taken.has(looks_like)) chosen.set(id, looks_like);
   }
   // The paper has more bikes than were read from the photo: the others are probably those
-  let unread = (note.expected_count ?? 0) - paper.length - [...chosen.values()].filter((a) => a === UNREAD).length;
+  let unread = (expectedHere(note) ?? 0) - paper.length - [...chosen.values()].filter((a) => a === UNREAD).length;
   for (const { id } of odd) if (!chosen.has(id)) chosen.set(id, unread-- > 0 ? UNREAD : NOT_ON_PAPER);
 
   const rows = odd.map((bike) => {
@@ -1689,7 +1732,7 @@ function compare(note: BikeNoteApi, answers: Answers): Comparison {
     rows,
     open: left,
     received: found + extra,
-    missing: Math.max(paper.length + added, note.expected_count ?? 0) - found,
+    missing: Math.max(paper.length + added, expectedHere(note) ?? 0) - found,
     extra,
     on_paper: onPaper.map((row) => ({ id: row.bike.id, paper_id: row.paper?.id ?? null })),
     not_on_paper: rows.filter((row) => row.answer === NOT_ON_PAPER).map((row) => row.bike.id),
@@ -2084,6 +2127,7 @@ function Approval({
           <p className="mt-0.5">รับตามใบส่งของ ดูเลขตัวถังบนการ์ดกับภาพจากใบ ถ้าตรงกันอนุมัติได้เลย</p>
         </Notice>
       )}
+      {waiting && <Elsewhere note={note} />}
       {waiting && unlisted > 0 && (
         <Notice tone="warning">
           บนใบมีอีก {unlisted} คันที่ไม่มีในรายการ จะไม่เข้าสต็อก ถ้ารถมาแล้วให้ส่งกลับไปเพิ่มเลขตัวถัง

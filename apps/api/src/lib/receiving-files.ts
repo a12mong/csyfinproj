@@ -87,6 +87,11 @@ export async function saveMadePicture(
   }
 }
 
+/** Keep with a page the bikes on it that were left off the note's list. */
+export async function keepElsewhere(tx: Prisma.TransactionClient, pageId: string, bikes: Prisma.InputJsonValue): Promise<void> {
+  await tx.receivingFile.update({ where: { id: pageId }, data: { elsewhere: bikes } });
+}
+
 /**
  * Forget the pictures of a bike, or one of them. Delete the files whose
  * names it returns with discardFile once the transaction is through.
