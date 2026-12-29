@@ -38,13 +38,14 @@ Below, a module needs only modules above it. All of them stand on `lib/` and `mi
 | 4 | receipts | balances, settings |
 | 5 | deposits | balances, cash-drawer, inventory, receipts |
 | 5 | notifications | installments, receipts |
-| 5 | reports | balances, cash-drawer, receipts, settings |
-| 6 | payments | balances, late-fees, notifications, receipts, settings |
+| 5 | tax-invoices | receipts |
+| 6 | payments | balances, late-fees, notifications, receipts, settings, tax-invoices |
+| 6 | reports | balances, cash-drawer, receipts, settings, tax-invoices |
 | 7 | dashboard | installments, payments |
 | 7 | finance | installments, late-fees, notifications, payments |
 | 7 | webhooks | audit, customers, payments |
-| 7 | wholesale | balances, deposits, inventory, payments, receipts, settings |
-| 8 | sales | balances, deposits, inventory, payments, receipts, wholesale |
+| 7 | wholesale | balances, deposits, inventory, payments, receipts, settings, tax-invoices |
+| 8 | sales | balances, deposits, inventory, payments, receipts, tax-invoices, wholesale |
 
 To let one module use something of another: export it from that module's `index.ts`, and
 check that the arrow points up in the table. If it would close a circle, the thing they share

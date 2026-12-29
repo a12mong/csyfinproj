@@ -1073,6 +1073,53 @@ endpoints:
       errors:
         409: "Not enough stock, stock changed since, or the SKU is in use"
 
+  # --- Sales tax invoices --- (rules: sales.md)
+  tax_invoices:
+    - method: GET
+      path: /api/v1/tax-invoices
+      description: "Invoices of a day or a month, the newest first, with the totals of each day and of everything found"
+      auth: "finance.view"
+      query: { from: date, to: "date, at most a month later", state?: "all | adjusted | differs", q?: string, page?: number, limit?: number }
+      response:
+        200: { data: "TaxInvoice[] — issued, current and difference as { amount, vat, total }", total: number, summary: object, days: object[] }
+
+    - method: GET
+      path: /api/v1/tax-invoices/:id
+      description: "One invoice with what was sold, the money that came in and its adjustments, the newest first"
+      auth: "finance.view"
+
+    - method: POST
+      path: /api/v1/tax-invoices/:id/adjustments
+      description: "Change what the invoice is for. The sale, the payment and the receipt stay as they are"
+      auth: "finance.adjust_invoice"
+      request:
+        body: { category_id: uuid, reason: string, vat_amount: number, amount?: "before VAT; not on a wholesale invoice", lines?: "wholesale: [{ sale_id, total }] for every motorcycle, including VAT", seen: "{ amount, vat_amount } that were on the screen" }
+      response:
+        201: "as GET /:id"
+      errors:
+        409: "Someone changed the amounts since, or the category is closed"
+
+    - method: POST
+      path: /api/v1/tax-invoices/:id/adjustments/:adjustmentId/reverse
+      description: "Take one adjustment back with another one the other way round"
+      auth: "finance.adjust_invoice"
+      request:
+        body: { reason: string }
+      response:
+        201: "as GET /:id"
+
+    - method: GET
+      path: /api/v1/tax-invoices/adjustments
+      description: "Every adjustment made on these days, and what each category comes to"
+      auth: "finance.view"
+      query: { from: date, to: date, category_id?: uuid, q?: string, page?: number, limit?: number }
+
+    - method: GET | POST | PUT | DELETE
+      path: /api/v1/invoice-categories[/:id]
+      description: "Categories of adjustments. One that was used can be closed, not deleted"
+      auth: "finance.view to read, finance.adjust_invoice to change"
+      request: { name: string, active?: boolean, is_default?: boolean }
+
   # --- Reports --- (what each shows and where its figures come from: reports.md)
   reports:
     - method: GET
@@ -1090,6 +1137,11 @@ endpoints:
       path: /api/v1/reports/print
       description: "HTML page with several reports, in the given order. Leaves out what the user may not read and says so"
       query: { reports: "keys, comma-separated", from: date, to: date, now: "1 = open the print dialog" }
+
+    - method: GET
+      path: /api/v1/reports/sales-invoices/print
+      description: "HTML page for the accounting office: the sales VAT report of the month with the list of adjustments, then every tax invoice. Needs finance.view"
+      query: { from: date, to: "a day of the month", now: "1 = open the print dialog" }
 
     - method: POST | PUT | DELETE
       path: /api/v1/reports/sets[/:id]

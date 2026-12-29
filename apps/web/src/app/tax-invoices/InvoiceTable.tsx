@@ -139,7 +139,9 @@ function Row({ invoice, canAdjust, onOpen }: { invoice: TaxInvoice; canAdjust: b
         </Button>
         <span className="block text-xs text-gray-500">{subjectOf(invoice)}</span>
         <span className="mt-1 flex flex-wrap gap-1">
-          {adjusted && <Badge tone={changeTone(difference.total)}>ปรับยอด {signedText(difference.total)}</Badge>}
+          {adjusted && (
+            <Badge tone={changeTone(difference.total)}>{difference.total === 0 ? "เคยปรับยอด" : `ปรับยอด ${signedText(difference.total)}`}</Badge>
+          )}
           {invoice.differs && <Badge tone="red">ไม่ตรงกับยอดจริง {amountText(invoice.real_amount)}</Badge>}
           {invoice.sale_cancelled && <Badge tone="red">ยกเลิกการขาย</Badge>}
         </span>

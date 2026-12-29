@@ -101,7 +101,7 @@ export default function AdjustForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-5">
+    <form onSubmit={submit} onChange={() => setError(null)} className="space-y-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Stat dense label="ราคาขายรถ" value={amountText(invoice.sale_price)} note={invoice.sale_price !== null && "หลังหักส่วนลด"} />
         <Stat dense label="รับเงินจริง" value={amountText(received?.amount)} note={received ? formatDate(received.date) : bill && "ดูที่บิลขายส่ง"} />
@@ -148,9 +148,10 @@ export default function AdjustForm({
 
       <Notice tone="plain" className="flex flex-wrap justify-between gap-x-6 gap-y-1 tabular-nums">
         <span>
-          ยอดใหม่ ก่อน VAT {amountText(amount)} · VAT {amountText(vat)} · <b>รวม VAT {amountText(total)}</b>
+          ยอดในใบกำกับ {amountText(current.total)} → <b>{amountText(total)}</b>
+          {bill && ` (ก่อน VAT ${amountText(amount)} · VAT ${amountText(vat)})`}
         </span>
-        <span>ต่างจากตอนนี้ {signedText(change)}</span>
+        <span>ต่างกัน {signedText(change)}</span>
       </Notice>
       {real !== null && !sameMoney(total, real) && !isSame && (
         <Notice tone="warning">
