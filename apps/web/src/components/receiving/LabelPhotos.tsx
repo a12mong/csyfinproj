@@ -60,7 +60,7 @@ interface Props {
   size?: string;
 }
 
-/** The label of a bike as a small picture, which opens large beside the bike's numbers. Nothing when there is none. */
+/** Pictures of a bike or its label: a small one, which opens large beside the bike's numbers. Nothing when there is none. */
 export default function LabelPhotos({ bike, photos, urlOf, unsent = [], onDelete, size = "h-16 w-16" }: Props) {
   const [open, setOpen] = useState(false);
   const pictures: Picture[] = [
@@ -76,7 +76,7 @@ export default function LabelPhotos({ bike, photos, urlOf, unsent = [], onDelete
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={`ดูรูปป้าย คัน ${frame.slice(-6)}`}
+        aria-label={`ดูรูปรถ คัน ${frame.slice(-6)}`}
         className={`relative block shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-gray-100 ${size}`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -122,7 +122,7 @@ function Viewer({
   }, [onClose]);
 
   async function remove(id: string) {
-    const ok = await confirm({ title: "ลบรูปป้ายนี้?", text: "ลบแล้วเอากลับมาไม่ได้", confirmText: "ลบรูป", icon: "warning" });
+    const ok = await confirm({ title: "ลบรูปนี้?", text: "ลบแล้วเอากลับมาไม่ได้", confirmText: "ลบรูป", icon: "warning" });
     if (!ok) return;
     const last = pictures.length === 1;
     if ((await onDelete!(id)) && last) onClose();
@@ -133,7 +133,7 @@ function Viewer({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="รูปป้ายรถ"
+      aria-label="รูปรถ"
       onClick={onClose}
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 sm:p-6"
     >
@@ -143,7 +143,7 @@ function Viewer({
       >
         <div className="flex min-h-0 flex-1 items-center justify-center bg-gray-900">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={shown.url} alt="ป้ายบาร์โค้ดของรถ" className="max-h-full max-w-full object-contain sm:max-h-[60vh]" />
+          <img src={shown.url} alt="รูปรถ" className="max-h-full max-w-full object-contain sm:max-h-[60vh]" />
         </div>
         <div className="space-y-3 px-4 py-4 sm:px-6">
           <BikeFields bike={bike} />

@@ -84,7 +84,12 @@ export function kindsOf(bikes: KnownBike[]): BikeKind[] {
     });
 }
 
-/** The models of all bikes the shop has or had. */
+/**
+ * The models of all bikes the shop has or had. A bike can enter stock as it was
+ * read from the paper, though the question about its model was left open. Neither
+ * it nor the others of its model on that note teach anything: a start or SKU that
+ * was read wrongly would never be asked about again.
+ */
 export async function kindsInStock(db: Prisma.TransactionClient): Promise<BikeKind[]> {
   // One row for each model, SKU and colour, whatever the number of bikes
   const rows = await db.$queryRaw<Array<{ start: string; version: string | null; code: string | null; color: string | null; engine: string | null; digits: bigint | number | null; count: bigint }>>`
@@ -94,6 +99,14 @@ export async function kindsInStock(db: Prisma.TransactionClient): Promise<BikeKi
            COUNT(*) AS count
     FROM motorcycles
     WHERE CHAR_LENGTH(chassis_number) = 17
+      AND NOT EXISTS (
+        SELECT 1
+        FROM delivery_note_bikes own
+        JOIN delivery_note_bikes asked
+          ON asked.delivery_note_id = own.delivery_note_id AND LEFT(asked.chassis_number, 11) = LEFT(own.chassis_number, 11)
+        WHERE own.motorcycle_id = motorcycles.id
+          AND (JSON_CONTAINS(asked.doubtful, '"chassis_number"') OR JSON_CONTAINS(asked.doubtful, '"model_version"'))
+      )
     GROUP BY 1, 2, 3, 4, 5, 6`;
   return kindsOf(
     rows.map((r) => ({

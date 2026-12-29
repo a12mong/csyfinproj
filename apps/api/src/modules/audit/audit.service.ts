@@ -102,8 +102,8 @@ const ROUTE_ACTIONS: Record<string, string> = {
   "POST bike-receivings/:id/bikes": "เพิ่มรถในใบรับ",
   "PATCH bike-receivings/:id/bikes": "แก้ข้อมูลรถในใบรับ",
   "DELETE bike-receivings/:id/bikes/:id": "ลบรถออกจากใบรับ",
-  "POST bike-receivings/:id/bikes/:id/photos": "เพิ่มรูปป้ายรถ",
-  "DELETE bike-receivings/:id/bikes/:id/photos/:id": "ลบรูปป้ายรถ",
+  "POST bike-receivings/:id/bikes/:id/photos": "เพิ่มรูปรถในใบรับ",
+  "DELETE bike-receivings/:id/bikes/:id/photos/:id": "ลบรูปรถในใบรับ",
   "POST bike-receivings/:id/submit": "ส่งใบรับรถให้ผู้จัดการ",
   "POST bike-receivings/:id/return": "ส่งใบรับรถกลับให้ตรวจใหม่",
   "POST bike-receivings/:id/approve": "อนุมัติรถเข้าสต็อก",
@@ -206,7 +206,10 @@ function actionText({ method, segments, body }: AuditCall): string {
   }
   if (route === "bike-receivings/:id/scan") return `สแกนรับรถ ${textOf(sent.code)}`;
   if (route === "bike-receivings/:id/bikes/:id/received") {
-    return sent.received === true ? "รับรถด้วยมือ" : "ยกเลิกการรับรถหนึ่งคัน";
+    return sent.received === true ? "เทียบเลขกับตัวรถแล้วหนึ่งคัน" : "ยกเลิกการสแกนรถหนึ่งคัน";
+  }
+  if (route === "bike-receivings/:id/bikes/:id/missing") {
+    return sent.missing === true ? "บันทึกว่ารถหนึ่งคันไม่ได้มา" : "บันทึกว่ารถหนึ่งคันมาแล้ว";
   }
   if (entity === "purchase-invoices" && (method === "PUT" || route === entity) && sent.confirm === true) {
     return "ยืนยันใบกำกับภาษีซื้อและบันทึกต้นทุนรถ";

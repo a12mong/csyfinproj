@@ -92,10 +92,12 @@ enum DeliveryItemType {
 }
 
 /// How a motorcycle was ticked off when it arrived
+/// How a received bike was compared with the bike itself
 enum BikeScanMethod {
   camera
   scanner
   manual
+  document // not at all: taken over from the delivery note
 }
 
 enum PurchaseInvoiceStatus {
@@ -774,15 +776,16 @@ model DeliveryNote {
   verifiedByUserId String?   @map("verified_by_user_id") @db.VarChar(36)
   verifiedAt       DateTime? @map("verified_at")
 
-  // Motorcycles checked against the supplier's delivery note by scanning each
-  // one. Such a note has `bikes` instead of `items` and no prices: these come
-  // later, from the purchase tax invoice. While pending it is being scanned, or,
-  // once submitted, waits for the manager's approval.
+  // Motorcycles received from a photo of the supplier's delivery note; scanning
+  // each one is optional. Such a note has `bikes` instead of `items` and no
+  // prices: these come later, from the purchase tax invoice. While pending staff
+  // work on it, or, once submitted, it waits for the manager's approval.
   bikeScan          Boolean   @default(false) @map("bike_scan")
   expectedCount     Int?      @map("expected_count") // number of bikes on the paper
   submittedAt       DateTime? @map("submitted_at")
   submittedByUserId String?   @map("submitted_by_user_id") @db.VarChar(36)
   returnReason      String?   @map("return_reason") @db.VarChar(500) // why the manager sent it back
+  photoOptional     Boolean   @default(false) @map("photo_optional") // begun before the photo was required
 
   createdAt        DateTime           @default(now()) @map("created_at")
   updatedAt        DateTime           @updatedAt @map("updated_at")
@@ -838,7 +841,7 @@ model DeliveryNoteItem {
   @@map("delivery_note_items")
 }
 
-/// One motorcycle on a delivery note: listed on the paper, ticked off, or both
+/// One motorcycle on a delivery note: listed on the paper, compared with the bike itself, or both
 model DeliveryNoteBike {
   id               String          @id @default(uuid()) @db.VarChar(36)
   deliveryNoteId   String          @map("delivery_note_id") @db.VarChar(36)
@@ -858,9 +861,12 @@ model DeliveryNoteBike {
   // What each reading of the photo saw, and where the bike is on the picture of the table
   reading          Json?
   conditionNote    String?         @map("condition_note") @db.VarChar(500) // damage seen on arrival
+  // When it was scanned or compared by hand; the others on the paper are received when the note is submitted
   receivedAt       DateTime?       @map("received_at")
   receivedByUserId String?         @map("received_by_user_id") @db.VarChar(36)
   scanMethod       BikeScanMethod? @map("scan_method")
+  // On the paper, but staff said that it was not on the truck
+  missing          Boolean         @default(false)
   // Set when the note is approved and the bike enters stock
   motorcycleId     String?         @unique @map("motorcycle_id") @db.VarChar(36)
   sortOrder        Int             @default(0) @map("sort_order")

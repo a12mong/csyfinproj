@@ -1080,7 +1080,12 @@ function Group({
                     ใบส่งของ {r.bike.note.supplier_doc_number ?? r.bike.note.note_number}
                   </span>
                 )}
-                {r.readAs && <span className="block text-xs text-amber-700">ในรูปอ่านได้ {r.readAs}</span>}
+                {r.readAs && (
+                  <span className="block text-xs text-amber-700">
+                    ในรูปอ่านได้ {r.readAs}
+                    {!r.bike.compared && " เลขในสต็อกมาจากใบส่งของ ดูว่าเลขไหนถูก ถ้าในสต็อกผิดให้ Admin แก้ที่หน้ารถ"}
+                  </span>
+                )}
               </div>
               <Input
                 aria-label={`เลขเครื่องยนต์ คัน ${r.bike.chassis_number.slice(-6)}`}

@@ -46,6 +46,11 @@ export const factories = {
     });
   },
 
+  /** The photo of the delivery note that a note needs before it can be submitted. Nothing is read from it. */
+  async photographNote(deliveryNoteId: string): Promise<void> {
+    await prisma.receivingFile.create({ data: { deliveryNoteId, fileName: "none.jpg", mimeType: "image/jpeg" } });
+  },
+
   async createMotorcycle(data?: Partial<Motorcycle>): Promise<Motorcycle> {
     return prisma.motorcycle.create({
       data: {

@@ -9,6 +9,7 @@ import {
   addBikeSchema,
   approveSchema,
   createBikeNoteSchema,
+  missingSchema,
   receiveSchema,
   returnSchema,
   scanSchema,
@@ -28,13 +29,14 @@ import {
   removeLabelPhoto,
   returnNote,
   scanBike,
+  setMissing,
   setReceived,
   submitNote,
   updateBikeNote,
   updateBikes,
 } from "./service.js";
 
-// Receiving motorcycles by scanning them. The list of notes is GET /delivery-notes.
+// Receiving motorcycles from the delivery note that came with them. The list of notes is GET /delivery-notes.
 export const bikeReceivingRouter: IRouter = Router();
 bikeReceivingRouter.use(requireAuth);
 
@@ -91,7 +93,7 @@ bikeReceivingRouter.post(
   verifyUploadedFiles,
   keepFile("กรุณาแนบรูปหรือไฟล์ PDF", (file, req) => addDocument(id(req), file, userId(req)))
 );
-// Also sends the pictures of labels
+// Also sends the pictures of bikes
 bikeReceivingRouter.get("/:id/files/:fileId", view, async (req, res) => {
   try {
     await sendReceivingFile(res, req.params["fileId"] as string, { deliveryNoteId: id(req) });
@@ -122,13 +124,21 @@ bikeReceivingRouter.put(
   )
 );
 
-// A picture of the bike's label (multipart field "file"). Answers with the picture, not the note
+bikeReceivingRouter.put(
+  "/:id/bikes/:bikeId/missing",
+  edit,
+  handle(missingSchema, async (body, req) =>
+    setMissing(id(req), req.params["bikeId"] as string, body.missing, userId(req), await userCan(req, "receiving.approve"))
+  )
+);
+
+// A picture of the bike or its label (multipart field "file"). Answers with the picture, not the note
 bikeReceivingRouter.post(
   "/:id/bikes/:bikeId/photos",
   edit,
   uploadPicture,
   verifyUploadedFiles,
-  keepFile("กรุณาแนบรูปป้าย", (file, req) => addLabelPhoto(id(req), req.params["bikeId"] as string, file, userId(req)))
+  keepFile("กรุณาแนบรูปรถ", (file, req) => addLabelPhoto(id(req), req.params["bikeId"] as string, file, userId(req)))
 );
 bikeReceivingRouter.delete(
   "/:id/bikes/:bikeId/photos/:fileId",

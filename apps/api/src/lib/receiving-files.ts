@@ -11,7 +11,7 @@ import { SECURE_UPLOAD_DIR, UploadValidationError, secureStorage } from "./uploa
 
 /**
  * Photos and PDFs of delivery notes and purchase tax invoices, and pictures of
- * the labels of received bikes. They show what the shop pays and which bikes it
+ * received bikes and their labels. They show what the shop pays and which bikes it
  * has, so they are kept outside the public folder and only sent by the endpoints
  * that check the right to see them.
  */
@@ -88,7 +88,7 @@ export async function saveMadePicture(
 }
 
 /**
- * Forget the pictures of a bike's label, or one of them. Delete the files whose
+ * Forget the pictures of a bike, or one of them. Delete the files whose
  * names it returns with discardFile once the transaction is through.
  */
 export async function forgetLabelPhotos(
@@ -98,6 +98,11 @@ export async function forgetLabelPhotos(
   const found = await tx.receivingFile.findMany({ where: photos, select: { fileName: true } });
   await tx.receivingFile.deleteMany({ where: photos });
   return found.map((f) => f.fileName);
+}
+
+/** Two rows of a note turned out to be one bike: its pictures go to the row that stays. */
+export async function moveLabelPhotos(tx: Prisma.TransactionClient, fromBikeId: string, toBikeId: string): Promise<void> {
+  await tx.receivingFile.updateMany({ where: { deliveryNoteBikeId: fromBikeId }, data: { deliveryNoteBikeId: toBikeId } });
 }
 
 export const formatFile = (f: { id: string; mimeType: string; createdAt: Date }) => ({

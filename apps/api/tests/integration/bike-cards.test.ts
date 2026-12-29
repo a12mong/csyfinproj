@@ -18,6 +18,7 @@ const stock = async () =>
 /** A note with these bikes on the paper, all scanned and sent to the manager */
 async function sentNote(who: Worker, bikes: object[]) {
   const { data: note } = await who.done("POST", "/bike-receivings", { supplier_name: "Test Supplier", received_date: "2026-12-26" });
+  await factories.photographNote(note.id);
   for (const [i, bike] of bikes.entries()) {
     await who.done("POST", `/bike-receivings/${note.id}/bikes`, { chassis_number: frame(i + 1), ...bike });
     await who.done("POST", `/bike-receivings/${note.id}/scan`, { code: frame(i + 1), method: "camera" });

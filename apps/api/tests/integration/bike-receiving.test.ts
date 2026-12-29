@@ -24,7 +24,8 @@ const managerCaller = () =>
 
 const frame = (n: number, model = "AB456") => `MLE${model}111${String(n).padStart(6, "0")}`;
 
-async function openNote(call: Call, listed: string[] = [], extra: object = {}) {
+/** `photo`: whether the delivery note was photographed, which every note needs before it is submitted */
+async function openNote(call: Call, listed: string[] = [], extra: object = {}, photo = true) {
   const res = await call("POST", "/bike-receivings", {
     supplier_name: "Test Supplier",
     received_date: "2026-12-25",
@@ -32,6 +33,7 @@ async function openNote(call: Call, listed: string[] = [], extra: object = {}) {
   });
   expect(res.status).toBe(201);
   const id = res.body.data.id as string;
+  if (photo) await factories.photographNote(id);
   for (const chassis_number of listed) {
     const added = await call("POST", `/bike-receivings/${id}/bikes`, { chassis_number, model: "TESTER 125" });
     expect(added.status).toBe(201);
@@ -42,7 +44,111 @@ const scan = (call: Call, id: string, code: string, extra: object = {}) =>
   call("POST", `/bike-receivings/${id}/scan`, { code, method: "camera", ...extra });
 const received = (note: any) => note.bikes.filter((b: any) => b.received_at).map((b: any) => b.chassis_number);
 
-describe("Receiving motorcycles by scanning", () => {
+describe("Receiving motorcycles from the delivery note", () => {
+  const progress = (note: any) => note.bikes.map((b: any) => [b.chassis_number, b.scan_method, b.missing, !!b.received_at]);
+
+  it("needs a photo of the paper and nothing else", async () => {
+    const staff = await staffCaller();
+    const manager = await managerCaller();
+    const id = await openNote(staff, [], { expected_count: 2 }, false);
+    for (const [n, color] of [[1, "RED"], [2, "BLACK"]] as const) {
+      await staff("POST", `/bike-receivings/${id}/bikes`, {
+        chassis_number: frame(n), engine_number: `E00AA-00000${n}`, model: "TESTER 125", model_version: "XY1200", model_code: "010A", color,
+      });
+    }
+    const submit = () => staff("POST", `/bike-receivings/${id}/submit`, {});
+    const refused = await submit();
+    expect([refused.status, refused.body.error]).toEqual([409, "ถ่ายรูปใบส่งของก่อน แล้วค่อยส่งให้ผู้จัดการ"]);
+    expect((await staff("GET", `/bike-receivings/${id}`)).body.data.needs_photo).toBe(true);
+    await factories.photographNote(id);
+
+    const sent = (await submit()).body.data;
+    expect(sent).toMatchObject({ stage: "submitted", needs_photo: false, counts: { received: 2, compared: 0, on_paper: 2, missing: 0, extra: 0 } });
+    expect(progress(sent)).toEqual([[frame(1), "document", false, true], [frame(2), "document", false, true]]);
+
+    const approved = await manager("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: sent.updated_at });
+    expect(approved.status).toBe(200);
+    const stock = await testPrisma.motorcycle.findMany({ orderBy: { chassisNumber: "asc" } });
+    expect(stock.map((m) => [m.chassisNumber, m.engineNumber, m.model, m.modelVersion, m.modelCode, m.color, m.status])).toEqual([
+      [frame(1), "E00AA-000001", "TESTER 125", "XY1200", "010A", "RED", "in_stock"],
+      [frame(2), "E00AA-000002", "TESTER 125", "XY1200", "010A", "BLACK", "in_stock"],
+    ]);
+    // The bike's page tells that nobody compared it
+    expect((await manager("GET", `/motorcycles/${stock[0]!.id}`)).body.data.receiving.compared).toBe(false);
+  });
+
+  it("lets a note go on without a photo that was begun before one was required", async () => {
+    const call = await callerFor();
+    const id = await openNote(call, [frame(1), frame(2)], {}, false);
+    await testPrisma.deliveryNote.update({ where: { id }, data: { photoOptional: true } });
+    const note = (await scan(call, id, frame(1))).body.data.note;
+    expect(note).toMatchObject({ needs_photo: false, counts: { received: 2, compared: 1 } });
+    const sent = (await call("POST", `/bike-receivings/${id}/submit`, {})).body.data;
+    expect(progress(sent)).toEqual([[frame(1), "camera", false, true], [frame(2), "document", false, true]]);
+  });
+
+  it("leaves out a bike that was not on the truck, until someone says that it was", async () => {
+    const staff = await staffCaller();
+    const manager = await managerCaller();
+    const id = await openNote(staff, [frame(1), frame(2), frame(3)]);
+    const [one, two, three] = (await staff("GET", `/bike-receivings/${id}`)).body.data.bikes;
+    const missing = (call: Call, bike: any, value: boolean) => call("PUT", `/bike-receivings/${id}/bikes/${bike.id}/missing`, { missing: value });
+    const submit = (body: object = {}) => staff("POST", `/bike-receivings/${id}/submit`, body);
+
+    expect((await missing(staff, one, true)).body.data.counts).toMatchObject({ received: 2, missing: 1 });
+    expect((await submit()).body.error).toContain("ขาดรถอีก 1 คัน");
+    // Its label was scanned: it is here after all, and a scan isn't talked away
+    expect((await scan(staff, id, frame(1))).body.data.note.bikes[0].missing).toBe(false);
+    expect((await missing(staff, one, true)).status).toBe(409);
+    await missing(staff, two, true);
+    const sent = (await submit({ accept_missing: true })).body.data;
+    expect(progress(sent)).toEqual([[frame(1), "camera", false, true], [frame(2), null, true, false], [frame(3), "document", false, true]]);
+
+    // From here on it is the manager's to say
+    expect((await missing(staff, two, false)).status).toBe(409);
+    expect((await missing(manager, one, true)).status).toBe(409);
+    await missing(manager, two, false);
+    const last = (await missing(manager, three, true)).body.data;
+    expect(last.counts).toEqual({ received: 2, compared: 1, on_paper: 3, missing: 1, extra: 0 });
+    expect((await manager("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: last.updated_at })).status).toBe(200);
+    expect((await testPrisma.motorcycle.findMany({ orderBy: { chassisNumber: "asc" } })).map((m) => m.chassisNumber)).toEqual([frame(1), frame(2)]);
+  });
+
+  it("opens what was taken from the paper again when the manager sends the note back", async () => {
+    const call = await callerFor();
+    const id = await openNote(call, [frame(1), frame(2), frame(3)]);
+    await scan(call, id, frame(1));
+    await call("POST", `/bike-receivings/${id}/submit`, {});
+    // As a note that was submitted when each bike had to be scanned: this one was not found
+    await testPrisma.deliveryNoteBike.updateMany({ where: { chassisNumber: frame(3) }, data: { receivedAt: null, scanMethod: null } });
+    const back = (await call("POST", `/bike-receivings/${id}/return`, { reason: "ดูสีอีกครั้ง" })).body.data;
+    expect(progress(back)).toEqual([[frame(1), "camera", false, true], [frame(2), null, false, false], [frame(3), null, true, false]]);
+    expect(back.counts).toEqual({ received: 2, compared: 1, on_paper: 3, missing: 1, extra: 0 });
+  });
+
+  it("refuses to approve a note without any bike left", async () => {
+    const call = await callerFor();
+    const id = await openNote(call, [frame(1)]);
+    const empty = await openNote(call);
+    expect((await call("POST", `/bike-receivings/${empty}/submit`, {})).body.error).toContain("ยังไม่มีรถให้รับ");
+    const sent = (await call("POST", `/bike-receivings/${id}/submit`, {})).body.data;
+    const left = (await call("PUT", `/bike-receivings/${id}/bikes/${sent.bikes[0].id}/missing`, { missing: true })).body.data;
+    expect((await call("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: left.updated_at })).status).toBe(409);
+  });
+
+  it("lets the manager correct a frame number that came from the paper, though staff had said that it is right", async () => {
+    const staff = await staffCaller();
+    const manager = await managerCaller();
+    const id = await openNote(staff, [frame(1), frame(2)]);
+    await scan(staff, id, frame(2));
+    const { bikes } = (await staff("POST", `/bike-receivings/${id}/submit`, {})).body.data;
+    const change = (bike: any, chassis_number: string) => manager("PATCH", `/bike-receivings/${id}/bikes`, { bikes: [{ id: bike.id, chassis_number }] });
+    expect((await change(bikes[0], frame(7))).body.data.bikes[0].chassis_number).toBe(frame(7));
+    expect((await change(bikes[1], frame(8))).status).toBe(409);
+  });
+});
+
+describe("Scanning the bikes of a delivery note", () => {
   it("goes from an open note through scanning and approval into stock, without a cost", async () => {
     const staff = await staffCaller();
     const manager = await managerCaller();
@@ -96,7 +202,7 @@ describe("Receiving motorcycles by scanning", () => {
   const E3 = "35E3X4E0200003"; // E3X4E-0200003; its check is a space, which scanners drop
   const stateOf = (note: any) => note.bikes.map((b: any) => [b.chassis_number, b.engine_number, !!b.received_at, b.unsure]);
 
-  it("finds a bike by its engine number, and keeps it out of stock until its frame number is compared", async () => {
+  it("finds a bike by its engine number, and tells that its frame number is only from the photo", async () => {
     const call = await callerFor();
     const { id, bikes } = await photoNote(call, [[frame(1), "E3X4E-0200001"], [frame(2), "E3X4E-0200003"]]);
     expect((await scan(call, id, E1)).body.data.scan).toEqual({ result: "received", bike_id: bikes[0] });
@@ -111,16 +217,13 @@ describe("Receiving motorcycles by scanning", () => {
     ]);
 
     const sent = (await call("POST", `/bike-receivings/${id}/submit`, {})).body.data;
-    const approve = (body: object) => call("POST", `/bike-receivings/${id}/approve`, body);
-    const refused = await approve({ expected_updated_at: sent.updated_at });
-    expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain("เลขตัวถังของรถ 1 คัน");
+    expect(sent.bikes.map((b: any) => b.unsure)).toEqual([["chassis_number"], []]);
     // The manager sees on the paper that the photo was read wrongly. A confirmed number stays as it is.
     const change = (chassis_number: string, bike: string) =>
       call("PATCH", `/bike-receivings/${id}/bikes`, { bikes: [{ id: bike, chassis_number }] });
     expect((await change(frame(8), bikes[1]!)).status).toBe(409);
     const fixed = (await change(frame(7), bikes[0]!)).body.data;
-    expect((await approve({ expected_updated_at: fixed.updated_at })).status).toBe(200);
+    expect((await call("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: fixed.updated_at })).status).toBe(200);
     const stock = await testPrisma.motorcycle.findMany({ orderBy: { chassisNumber: "asc" } });
     expect(stock.map((m) => [m.chassisNumber, m.engineNumber])).toEqual([
       [frame(2), "E3X4E-0200003"],
@@ -247,12 +350,12 @@ describe("Receiving motorcycles by scanning", () => {
     const one = odd.body.data.note.bikes[3];
     expect(one).toMatchObject({ chassis_number: frame(1), on_document: false, looks_like: three.id });
     // It counts as one of the three, not as a fourth
-    expect(odd.body.data.note.counts).toEqual({ received: 1, on_paper: 3, missing: 2, extra: 0 });
+    expect(odd.body.data.note.counts).toEqual({ received: 3, compared: 1, on_paper: 3, missing: 0, extra: 0 });
 
     await scan(call, id, frame(500));
     await scan(call, id, frame(800));
     const last = (await scan(call, id, frame(123456))).body.data.note;
-    expect(last.counts).toEqual({ received: 4, on_paper: 3, missing: 0, extra: 1 });
+    expect(last.counts).toEqual({ received: 4, compared: 4, on_paper: 3, missing: 0, extra: 1 });
     // The upper barcode alone can't add a bike
     expect((await scan(call, id, "26TS1230234567C")).body.data.scan).toEqual({
       result: "choose",
@@ -263,18 +366,19 @@ describe("Receiving motorcycles by scanning", () => {
       chassis_number: null,
     });
 
-    // Nothing is taken for granted: staff say so when they submit
-    expect((await call("POST", `/bike-receivings/${id}/submit`, {})).body.error).toContain("2 คัน");
+    // Nothing is taken for granted: staff say so when they submit, or one bike would enter stock under two numbers
+    expect((await call("POST", `/bike-receivings/${id}/submit`, {})).body.error).toContain("รถที่สแกน 3 คัน");
     const eight = last.bikes.find((b: any) => b.chassis_number === frame(800));
     const on_paper = [
       { id: one.id, paper_id: three.id },
       { id: eight.id, paper_id: seven.id },
     ];
-    const twice = await call("POST", `/bike-receivings/${id}/submit`, { on_paper: [on_paper[0], { id: eight.id, paper_id: three.id }] });
+    const not_on_paper = [last.bikes.find((b: any) => b.chassis_number === frame(123456)).id];
+    const twice = await call("POST", `/bike-receivings/${id}/submit`, { on_paper: [on_paper[0], { id: eight.id, paper_id: three.id }], not_on_paper });
     expect(twice.status).toBe(409);
-    const sent = await call("POST", `/bike-receivings/${id}/submit`, { on_paper });
+    const sent = await call("POST", `/bike-receivings/${id}/submit`, { on_paper, not_on_paper });
     expect(sent.status).toBe(200);
-    expect(sent.body.data.counts).toEqual({ received: 4, on_paper: 3, missing: 0, extra: 1 });
+    expect(sent.body.data.counts).toEqual({ received: 4, compared: 4, on_paper: 3, missing: 0, extra: 1 });
     expect(
       sent.body.data.bikes.map((b: any) => [b.chassis_number, b.on_document, b.model, b.model_version, b.color, b.looks_like])
     ).toEqual([
@@ -286,14 +390,23 @@ describe("Receiving motorcycles by scanning", () => {
     ]);
   });
 
+  it("receives both a scanned bike and the one on the paper whose number is nearly the same, when staff say that they are two", async () => {
+    const call = await callerFor();
+    const id = await openNote(call, [frame(3)]);
+    const { scan: added, note } = (await scan(call, id, frame(1))).body.data;
+    expect(note.counts).toEqual({ received: 1, compared: 1, on_paper: 1, missing: 0, extra: 0 });
+    const sent = await call("POST", `/bike-receivings/${id}/submit`, { not_on_paper: [added.bike_id] });
+    expect(sent.body.data.counts).toEqual({ received: 2, compared: 1, on_paper: 1, missing: 0, extra: 1 });
+  });
+
   it("takes a bike the photo left out as on the paper when staff say so", async () => {
     const call = await callerFor();
     const id = await openNote(call, [frame(1)], { expected_count: 2 });
     await scan(call, id, frame(1));
     const note = (await scan(call, id, frame(900))).body.data.note;
-    expect(note.counts).toEqual({ received: 2, on_paper: 2, missing: 1, extra: 1 });
+    expect(note.counts).toEqual({ received: 2, compared: 2, on_paper: 2, missing: 1, extra: 1 });
     const sent = await call("POST", `/bike-receivings/${id}/submit`, { on_paper: [{ id: note.bikes[1].id, paper_id: null }] });
-    expect(sent.body.data.counts).toEqual({ received: 2, on_paper: 2, missing: 0, extra: 0 });
+    expect(sent.body.data.counts).toEqual({ received: 2, compared: 2, on_paper: 2, missing: 0, extra: 0 });
   });
 
   it("joins a corrected or typed number with the bike that was scanned already", async () => {
@@ -303,10 +416,10 @@ describe("Receiving motorcycles by scanning", () => {
     const note = (await scan(call, id, frame(654321))).body.data.note;
     // Corrected on the list of the paper
     const fixed = await call("PATCH", `/bike-receivings/${id}/bikes`, { bikes: [{ id: note.bikes[0].id, chassis_number: frame(123456) }] });
-    expect(fixed.body.data.counts).toEqual({ received: 2, on_paper: 2, missing: 1, extra: 1 });
+    expect(fixed.body.data.counts).toEqual({ received: 3, compared: 2, on_paper: 2, missing: 0, extra: 1 });
     // Typed as one the photo left out
     const typed = await call("POST", `/bike-receivings/${id}/bikes`, { chassis_number: frame(654321) });
-    expect(typed.body.data.counts).toEqual({ received: 2, on_paper: 3, missing: 1, extra: 0 });
+    expect(typed.body.data.counts).toEqual({ received: 3, compared: 2, on_paper: 3, missing: 0, extra: 0 });
     expect(typed.body.data.bikes).toHaveLength(3);
     expect((await call("POST", `/bike-receivings/${id}/bikes`, { chassis_number: frame(654321) })).status).toBe(409);
   });
@@ -354,12 +467,8 @@ describe("Receiving motorcycles by scanning", () => {
     const path = `/bike-receivings/${id}/bikes/${bike.id}/received`;
     expect(received((await call("PUT", path, { received: true })).body.data)).toEqual([frame(1)]);
     expect(received((await call("PUT", path, { received: false })).body.data)).toEqual([]);
-    expect((await call("POST", `/bike-receivings/${id}/submit`, {})).status).toBe(409); // nothing scanned
-
     await call("PUT", path, { received: true });
-    const short = await call("POST", `/bike-receivings/${id}/submit`, {});
-    expect(short.body.error).toContain("ขาดรถอีก 1 คัน");
-    expect((await call("POST", `/bike-receivings/${id}/submit`, { accept_missing: true })).status).toBe(200);
+    expect((await call("POST", `/bike-receivings/${id}/submit`, {})).status).toBe(200);
     expect((await call("PUT", path, { received: false })).status).toBe(409);
     expect((await scan(call, id, frame(2))).status).toBe(409);
   });
@@ -374,7 +483,8 @@ describe("Receiving motorcycles by scanning", () => {
   it("brings only the bikes that came into stock, and a missing one can come with the next truck", async () => {
     const call = await callerFor();
     const id = await openNote(call, [frame(1), frame(2)]);
-    await scan(call, id, frame(1));
+    const [, two] = (await call("GET", `/bike-receivings/${id}`)).body.data.bikes;
+    await call("PUT", `/bike-receivings/${id}/bikes/${two.id}/missing`, { missing: true });
     const sent = (await call("POST", `/bike-receivings/${id}/submit`, { accept_missing: true })).body.data;
     expect((await call("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: sent.updated_at })).status).toBe(200);
     expect((await testPrisma.motorcycle.findMany()).map((m) => m.chassisNumber)).toEqual([frame(1)]);
@@ -460,8 +570,8 @@ describe("Receiving motorcycles by scanning", () => {
     const back = await manager("POST", `/bike-receivings/${id}/return`, { reason: "ดูรอยที่ฝาข้าง" });
     expect(back.body.data).toMatchObject({ stage: "receiving", return_reason: "ดูรอยที่ฝาข้าง" });
 
-    await scan(staff, id, frame(2), { add: true });
-    await staff("POST", `/bike-receivings/${id}/submit`, {});
+    const extra = (await scan(staff, id, frame(2))).body.data.scan.bike_id;
+    expect((await staff("POST", `/bike-receivings/${id}/submit`, { not_on_paper: [extra] })).status).toBe(200);
     const bikes = [{ id: sent.bikes[0].id, model: "TESTER" }];
     const late = await manager("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: sent.updated_at, bikes });
     expect(late.status).toBe(409);
@@ -471,7 +581,7 @@ describe("Receiving motorcycles by scanning", () => {
 
   it("keeps a photo that can't be read, and shows it only to those who may see receiving", async () => {
     const call = await callerFor();
-    const id = await openNote(call);
+    const id = await openNote(call, [], {}, false);
     const form = new FormData();
     form.append("file", new Blob([PNG], { type: "image/png" }), "note.png");
     const res = await fetch(`${TEST_API_URL}/api/v1/bike-receivings/${id}/files`, {

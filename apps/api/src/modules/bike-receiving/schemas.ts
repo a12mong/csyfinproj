@@ -73,6 +73,7 @@ export const scanSchema = z.object({
 });
 
 export const receiveSchema = z.object({ received: z.boolean() });
+export const missingSchema = z.object({ missing: z.boolean() });
 
 export const submitSchema = z.object({
   /** Needed when bikes on the paper were not found */
@@ -85,6 +86,8 @@ export const submitSchema = z.object({
     .array(z.object({ id: z.string().max(36), paper_id: z.string().max(36).nullable() }))
     .max(500)
     .optional(),
+  /** Scanned bikes that are not on the paper. Each one whose number is not found there is in this list or the one above */
+  not_on_paper: z.array(z.string().max(36)).max(500).optional(),
   expected_updated_at: stamp.optional(),
 });
 

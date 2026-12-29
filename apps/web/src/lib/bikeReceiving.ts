@@ -52,11 +52,15 @@ export interface BikeApi {
   doubtful: string[];
   printed: PrintedApi | null;
   condition_note: string | null;
-  /** Pictures of the label its numbers were read from, sent by /bike-receivings/:id/files/:file */
+  /** Pictures of the bike or its label, sent by /bike-receivings/:id/files/:file */
   label_photos: FileApi[];
+  /** On the paper, but staff said that it was not on the truck */
+  missing: boolean;
+  /** Before the note is submitted: when it was compared with the bike. After: that it came in, compared or not */
   received_at: string | null;
   received_by: Person;
-  scan_method: "camera" | "scanner" | "manual" | null;
+  /** How it was compared with the bike itself. `document`: not at all, it was taken over from the delivery note */
+  scan_method: "camera" | "scanner" | "manual" | "document" | null;
   motorcycle_id: string | null;
   motorcycle_status: "in_stock" | "reserved" | "sold" | null;
   invoice: { id: string; invoice_number: string; status: "draft" | "confirmed" } | null;
@@ -75,8 +79,11 @@ export interface BikeNoteApi {
   /** Number of bikes the paper says are on the truck */
   expected_count: number | null;
   return_reason: string | null;
-  /** Against the paper. A bike and the row it looks like count as one. */
-  counts: { received: number; on_paper: number; missing: number; extra: number };
+  /**
+   * Against the paper. A bike and the row it looks like count as one. Before the note is submitted,
+   * `received` are the bikes that will be: all on the paper but the missing ones. `compared`: with the bike itself.
+   */
+  counts: { received: number; compared: number; on_paper: number; missing: number; extra: number };
   received_by: Person;
   submitted_at: string | null;
   submitted_by: Person;
@@ -84,6 +91,8 @@ export interface BikeNoteApi {
   approved_by: Person;
   updated_at: string;
   files: FileApi[];
+  /** The delivery note has to be photographed before this can be submitted */
+  needs_photo: boolean;
   /** Lines of the paper that could not be read, while bikes are missing on the list */
   unread: PrintedApi[];
   bikes: BikeApi[];
@@ -115,7 +124,7 @@ export interface DocumentReadApi {
 }
 
 export const STAGE_LABELS: Record<BikeNoteStage, string> = {
-  receiving: "กำลังสแกน",
+  receiving: "กำลังรับ",
   submitted: "รออนุมัติ",
   approved: "เข้าสต็อกแล้ว",
   cancelled: "ยกเลิก",
@@ -141,6 +150,9 @@ export const DOCUMENT_TYPES = "image/jpeg,image/png,application/pdf";
 
 /** Its frame number was read from a photo, and neither a barcode nor a person has confirmed it */
 export const frameUnsure = (bike: BikeApi) => bike.unsure.includes("chassis_number");
+
+/** Whether someone held its numbers against the bike itself: by a scan, or by eye */
+export const compared = (bike: BikeApi) => !!bike.received_at && bike.scan_method !== "document";
 
 /** Something to look at on the paper: a cell, or for a product code the two fields that are in it */
 export interface Doubt {
