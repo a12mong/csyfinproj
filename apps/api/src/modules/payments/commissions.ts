@@ -5,12 +5,13 @@ import { httpError } from "../../lib/http-error.js";
 import { FRESH_READS, lockSales, retryOnDeadlock, type Tx } from "../../lib/locks.js";
 import { prisma } from "../../lib/prisma.js";
 import { satang, sumOf } from "../../lib/money.js";
-import { expectAmount, financeRefusal, financeRows, takeCommission, type Arrived } from "./finance-money.js";
+import { expectAmount, financeRefusal, financeRows, refuseCovered, takeCommission, type Arrived } from "./finance-money.js";
 
 // What a finance company pays for a sale is often known only weeks later, on its
 // statement or with the transfer itself. Until then the sale says that it waits
 // (commissionAwaited). A stated amount is a payment that is expected, like the rest
-// of the price. Neither counts as income before the money is here.
+// of the price. Neither counts as income before the money is here. Some companies pay
+// one sum for a month instead: see promotion-sales.ts.
 
 /** What is known of a commission that has not come in: see commissionStateSchema of the sales */
 export type CommissionStateInput = { state: "awaited" | "none" } | { state: "known"; amount: number };
@@ -28,7 +29,7 @@ export interface CommissionTransferInput {
 const EXPECTED = { verified: false, rejectedAt: null, batchId: null } satisfies Prisma.PaymentWhereInput;
 
 /** Sales whose commission is still to come, whether its amount is known or not */
-const WAITING = {
+export const WAITING = {
   paymentMethod: "finance_company",
   status: { not: "cancelled" },
   OR: [{ commissionAwaited: true }, { payments: { some: { ...EXPECTED, purpose: "commission" } } }],
@@ -86,6 +87,7 @@ export async function stateCommission(saleId: string, input: CommissionStateInpu
     const [sale] = await lockSales(tx, [saleId]);
     const refused = financeRefusal(sale!);
     if (refused) throw httpError(409, refused);
+    await refuseCovered(tx, sale!);
     const { waiting, received } = await financeRows(tx, sale!, "commission");
     if (received > 0) {
       throw httpError(409, "ค่าคอมของรถคันนี้เข้าบัญชีแล้ว ถ้าเข้าเพิ่มให้บันทึกเป็นเงินไฟแนนซ์เข้า ถ้ายอดผิดให้ปฏิเสธที่หน้ารับชำระ");
@@ -134,6 +136,7 @@ export async function receiveCommissions(input: CommissionTransferInput, userId:
   const receive = async (tx: Tx) => {
     const ids = [...commissionOf.keys()];
     const sales = await lockSales(tx, ids);
+    for (const sale of sales) await refuseCovered(tx, sale);
     const waiting = await tx.sale.findMany({ where: { AND: [{ id: { in: ids } }, WAITING] }, select: { id: true } });
     const settled = sales.find((s) => !waiting.some((w) => w.id === s.id));
     if (settled) {

@@ -40,6 +40,8 @@ export interface TaxInvoice {
   installment_number: number | null;
   addon: string | null;
   bill: { id: string; bill_number: string } | null;
+  /** What a finance company pays for promoting sales: `description` is the text on the paper */
+  promotion: { id: string; fee_number: string; description: string } | null;
   sale_price: number | null;
   received: { amount: number; withheld_tax: number; date: string; channel: string } | null;
   receipt: ReceiptRef | null;
@@ -117,9 +119,10 @@ const KINDS: Record<string, string> = {
 };
 
 /** What an invoice is for: "ค่างวดที่ 3 สัญญา CTR-1" */
-export function subjectOf({ type, addon, bill, contract, installment_number }: Omit<TaxInvoice, "bikes">): string {
+export function subjectOf({ type, addon, bill, promotion, contract, installment_number }: Omit<TaxInvoice, "bikes">): string {
   const kind = KINDS[type] ?? type;
   if (bill) return `${kind} บิล ${bill.bill_number}`;
+  if (promotion) return promotion.description;
   if (addon) return `${kind}: ${addon}`;
   return `${kind}${installment_number ? `ที่ ${installment_number}` : ""}${contract ? ` สัญญา ${contract.contract_number}` : ""}`;
 }

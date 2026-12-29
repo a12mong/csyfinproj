@@ -5,17 +5,15 @@ import Link from "next/link";
 import { BikeCells, BikeHeads, BikeText } from "@/components/Bike";
 import FormModal from "@/components/FormModal";
 import { MoneyForm } from "@/components/MoneyForm";
-import { ReceiptAction, type Receiptable } from "@/components/ReceiptAction";
-import StatusBadge from "@/components/StatusBadge";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
-import { formatDate, formatPrice, sumMoney, TH } from "@/lib/format";
-import { paymentNoteParts } from "@/lib/paymentNotes";
+import { formatDate, formatPrice, sumMoney } from "@/lib/format";
 import { receiveMoney } from "@/lib/receive";
 import { printUrl, type WholesaleBill } from "@/lib/sales";
 import { alertError, alertInfo, confirm, toastSuccess } from "@/lib/swal";
 import { Box, Line, Sum } from "./form/Totals";
 import { CreditDays } from "./form/Wholesale";
+import { ReceivedList } from "./ReceivedList";
 import { BillBadge } from "./WholesaleList";
 import { Button, buttonClass, Input, Notice, Textarea } from "@/components/ui";
 
@@ -174,7 +172,9 @@ export function WholesaleBillModal({ id, onClose, onChanged }: { id: string; onC
             <Notice tone="error">บิลนี้ยกเลิกแล้วแต่มีเงินรับไว้ {formatPrice(bill.approved)} ต้องคืนเงินนอกระบบ</Notice>
           )}
 
-          {bill.payments.length > 0 && <Payments bill={bill} canIssue={hasAction("payments", "edit") || canSell} onIssued={changed} />}
+          {bill.payments.length > 0 && (
+            <ReceivedList payments={bill.payments} canIssue={hasAction("payments", "edit") || canSell} onIssued={changed} />
+          )}
 
           <div className="grid gap-2 sm:grid-cols-2">
             {canReceive && (
@@ -200,37 +200,6 @@ export function WholesaleBillModal({ id, onClose, onChanged }: { id: string; onC
         </div>
       )}
     </FormModal>
-  );
-}
-
-function Payments({ bill, canIssue, onIssued }: { bill: WholesaleBill; canIssue: boolean; onIssued: () => void }) {
-  const receiptable: Receiptable[] = bill.payments.map((p) => ({ ...p, date: p.payment_date }));
-  return (
-    <section>
-      <h3 className="mb-2 text-sm font-semibold text-gray-900">การรับเงิน</h3>
-      <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
-        {bill.payments.map((p, i) => {
-          const { note, reason } = paymentNoteParts(p.notes);
-          return (
-            <li key={p.id} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-gray-900">
-                  {formatDate(p.payment_date)} · {p.deposit ? `หักมัดจำ ${p.deposit.deposit_number}` : (TH.paymentChannel[p.channel] ?? p.channel)}
-                </p>
-                {p.recorded_by && <p className="text-xs text-gray-500">บันทึกโดย {p.recorded_by.name}</p>}
-                {note && <p className="text-xs text-gray-500">{note}</p>}
-                {reason && <p className="text-xs text-red-700">เหตุผลที่ปฏิเสธ: {reason}</p>}
-                {(canIssue || p.receipt) && <ReceiptAction payment={receiptable[i]!} all={receiptable} onIssued={onIssued} />}
-              </div>
-              <div className="shrink-0 text-right">
-                <p className="mb-1 font-semibold tabular-nums text-gray-900">{formatPrice(p.amount)}</p>
-                <StatusBadge status={p.state} />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
 

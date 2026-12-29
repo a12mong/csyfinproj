@@ -55,6 +55,18 @@ const CONTRADICTIONS: Array<[what: string, sql: string]> = [
     "SELECT id FROM sales WHERE commission_awaited = 1 AND (commission_amount IS NOT NULL OR status = 'cancelled')",
   ],
   [
+    "a sale whose commission is in a monthly sum and also comes by itself, or not from that company",
+    `SELECT s.id FROM sales s JOIN promotion_fees f ON f.id = s.promotion_fee_id
+     WHERE s.commission_awaited = 1 OR s.commission_amount IS NOT NULL OR s.invoice_customer_id <> f.customer_id
+        OR EXISTS (SELECT 1 FROM payments p WHERE p.sale_id = s.id AND p.purpose = 'commission' AND p.rejected_at IS NULL)`,
+  ],
+  [
+    "a monthly sum that brought in money without a tax invoice, or more than the invoice says",
+    `SELECT p.promotion_fee_id FROM payments p LEFT JOIN tax_invoices t ON t.promotion_fee_id = p.promotion_fee_id
+     WHERE p.promotion_fee_id IS NOT NULL AND p.verified = 1
+     GROUP BY p.promotion_fee_id, t.total_amount HAVING t.total_amount IS NULL OR SUM(p.amount + COALESCE(p.withheld_tax, 0)) > t.total_amount`,
+  ],
+  [
     "an approved payment with more than one tax invoice",
     "SELECT payment_id FROM tax_invoices WHERE payment_id IS NOT NULL GROUP BY payment_id HAVING COUNT(*) > 1",
   ],
@@ -89,6 +101,7 @@ const TIMES = [
   ["receipts", "issued_at"],
   ["tax_invoices", "issued_at"],
   ["tax_invoice_adjustments", "created_at"],
+  ["promotion_fees", "created_at"],
   ["cash_counts", "counted_at"],
   ["cash_entries", "created_at"],
   ["motorcycles", "created_at"],
@@ -150,6 +163,8 @@ export async function verify(prisma: PrismaClient, api: Api, shop: Shop): Promis
   });
   waiting["adjusted tax invoices"] = await prisma.taxInvoiceAdjustment.count();
   waiting["commissions not known yet"] = await prisma.sale.count({ where: { commissionAwaited: true } });
+  waiting["monthly sums without an invoice"] = await prisma.promotionFee.count({ where: { cancelledAt: null, taxInvoice: null } });
+  waiting["monthly sums not paid"] = await prisma.promotionFee.count({ where: { cancelledAt: null, taxInvoice: { isNot: null }, payments: { none: {} } } });
   waiting["wholesale bills open"] = await prisma.wholesaleBill.count({ where: { status: "open" } });
   waiting["wholesale bills overdue"] = await prisma.wholesaleBill.count({ where: { status: "open", dueDate: { lt: new Date(span.end) } } });
   for (const [what, n] of Object.entries(waiting)) if (n === 0) problems.push(`nothing to show for: ${what}`);
@@ -225,6 +240,9 @@ async function checkPages(api: Api, { team, span }: Shop, problems: string[]): P
     "/sales?limit=20",
     "/sales/commissions-waiting",
     "/wholesale-bills?state=all",
+    "/promotion-fees?state=open",
+    "/promotion-fees?state=paid",
+    "/promotion-fees?state=uninvoiced",
     "/deposits?state=all",
     "/customers?limit=20",
     "/contracts",

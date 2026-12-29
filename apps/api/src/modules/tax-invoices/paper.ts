@@ -43,9 +43,11 @@ function describe(invoice: any, bike: string, isPaid: boolean): string {
       return `${paid}ค่างวด${number ? `ที่ ${number}` : ""}${contract ? ` สัญญาเลขที่ ${contract}` : ""}`;
     }
     case "commission":
-      return `ค่าแนะนำการขาย/ค่าคอมมิชชั่น (Commission) - ${company}`;
+      return `ค่าส่งเสริมการขาย - ${company}`;
     case "addon":
       return `สินค้า/บริการเสริม: ${payment?.addon?.name ?? "อุปกรณ์ตกแต่ง"}`;
+    case "promotion_fee":
+      return invoice.promotionFee.description;
     default:
       return `${paid}ค่าบริการ / สินค้า`;
   }
@@ -68,7 +70,7 @@ export function invoiceParts(
   }
 ): PaperParts {
   const { shop, dates, receiptNumber } = options;
-  const { customer, sale, payment, wholesaleBill: bill } = invoice;
+  const { customer, sale, payment, wholesaleBill: bill, promotionFee: fee } = invoice;
   const { amount, vat, total } = currentFigures(invoice);
   const [last] = invoice.adjustments;
   // An adjustment changes what the goods are invoiced at, not the money that came in
@@ -79,10 +81,12 @@ export function invoiceParts(
     !sameFigures(issuedFigures(invoice), currentFigures(invoice)) ||
     (bill?.sales ?? []).some((s: any) => prices.has(s.id) && prices.get(s.id) !== priceOf(s));
   const adjustedBy = isAdjusted ? [`ปรับยอดตามรายการเลขที่ ${last.adjustmentNumber}`] : [];
+  /** Made out for all of something whose money comes at another time, perhaps in parts */
+  const onAccount = bill || fee;
   // Money gets one receipt. Where the shop wrote one, where the money came in
-  // earlier as a deposit, the goods went out on credit, or another amount came in,
-  // this is a tax invoice only
-  const isReceipt = isPaid && !receiptNumber && invoice.type !== "wholesale" && payment?.paymentChannel !== "deposit";
+  // earlier as a deposit, is yet to come, or another amount came in, this is a tax
+  // invoice only
+  const isReceipt = isPaid && !receiptNumber && !onAccount && payment?.paymentChannel !== "deposit";
 
   // Finance companies added while selling carry a made-up number starting FI-
   const idCard = (value: string | null | undefined) =>
@@ -111,6 +115,7 @@ export function invoiceParts(
     ...(sale?.status === "cancelled" ? ["รายการขายนี้ถูกยกเลิกแล้ว"] : []),
     ...(contract?.status === "cancelled" ? ["สัญญาของใบกำกับนี้ถูกยกเลิกแล้ว"] : []),
     ...(bill?.status === "cancelled" ? ["บิลขายส่งนี้ถูกยกเลิกแล้ว"] : []),
+    ...(fee?.cancelledAt ? ["รายการนี้ถูกยกเลิกแล้ว"] : []),
   ];
   return {
     title: isReceipt ? "ใบกำกับภาษี / ใบเสร็จรับเงิน" : "ใบกำกับภาษี",
@@ -120,7 +125,11 @@ export function invoiceParts(
       role: "ลูกค้า",
       name: customer.name,
       address: customer.address || "—",
-      facts: [`เลขประจำตัวผู้เสียภาษี / บัตรประชาชน ${idCard(customer.idCardNumber)}`, `โทร. ${customer.phone}`],
+      facts: [
+        // Who is registered for VAT needs the branch on the paper to claim the tax
+        `เลขประจำตัวผู้เสียภาษี / บัตรประชาชน ${idCard(customer.idCardNumber)}${customer.taxBranch ? ` (${customer.taxBranch})` : ""}`,
+        `โทร. ${customer.phone}`,
+      ],
     },
     columns: bill
       ? BIKE_COLUMNS
@@ -143,8 +152,8 @@ export function invoiceParts(
       ["ยอดรวมทั้งสิ้น", total],
     ],
     signatures: [
-      [bill || !isPaid ? "ผู้รับสินค้า" : "ผู้จ่ายเงิน", customer.name],
-      [bill || !isPaid ? "ผู้ขาย" : "ผู้รับเงิน", `ผู้มีอำนาจลงนาม ${shop.short_name}`],
+      [fee ? "ผู้รับบริการ" : bill || !isPaid ? "ผู้รับสินค้า" : "ผู้จ่ายเงิน", customer.name],
+      [fee ? "ผู้ให้บริการ" : bill || !isPaid ? "ผู้ขาย" : "ผู้รับเงิน", `ผู้มีอำนาจลงนาม ${shop.short_name}`],
     ],
     stamp: cancelled.length > 0 ? { text: cancelled } : undefined,
     copies: bill ? (options.copies ?? "together") : undefined,

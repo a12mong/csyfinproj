@@ -3,6 +3,7 @@ import { BIKE_FIELDS, bikeAnswer } from "../../lib/bike.js";
 import { satang, sumOf } from "../../lib/money.js";
 import { settledBy } from "../../lib/sale-receivables.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
+import { currentFigures } from "./figures.js";
 
 // What an invoice is about: the motorcycles, the contract or the bill, and what the
 // shop really sold and received. An adjustment changes none of these.
@@ -37,6 +38,19 @@ export const SUBJECT = {
       ...RECEIPT_OF_PAYMENT,
     },
   },
+  promotionFee: {
+    select: {
+      id: true,
+      feeNumber: true,
+      description: true,
+      cancelledAt: true,
+      payments: {
+        where: { verified: true },
+        select: { amount: true, withheldTax: true, paymentDate: true, paymentChannel: true, ...RECEIPT_OF_PAYMENT },
+        orderBy: [{ paymentDate: "desc" }, { createdAt: "desc" }],
+      },
+    },
+  },
 } satisfies Prisma.TaxInvoiceInclude;
 type WithSubject = Prisma.TaxInvoiceGetPayload<{ include: typeof SUBJECT }>;
 type Subject = Pick<WithSubject, keyof typeof SUBJECT>;
@@ -59,20 +73,45 @@ function salesOf({ sale, wholesaleBill, payment }: Subject): SoldBike[] {
 
 /**
  * What really happened: the money that came in for this invoice, or, where the
- * goods went out on credit, what they were sold for. Null when nobody recorded it.
+ * goods went out on credit, what they were sold for. Null when nobody recorded it, and
+ * for a promotion fee while less has come in than the invoice says: the rest may follow.
  */
-export function realAmount({ wholesaleBill, payment }: Pick<Subject, "wholesaleBill" | "payment">): number | null {
+export function realAmount(invoice: Pick<Subject, "wholesaleBill" | "payment" | "promotionFee"> & Parameters<typeof currentFigures>[0]): number | null {
+  const { wholesaleBill, payment, promotionFee } = invoice;
   if (wholesaleBill) return sumOf(billedSales(wholesaleBill), priceOf);
+  if (promotionFee) {
+    const approved = sumOf(promotionFee.payments, (p) => settledBy(p) / 100);
+    return approved >= currentFigures(invoice).total ? approved : null;
+  }
   return payment ? settledBy(payment) / 100 : null;
 }
 
-/** The sale or the contract was called off, and the invoice still counts */
-export const isCancelledSale = ({ sale, wholesaleBill, payment }: Subject): boolean =>
+/** What the invoice is for was called off, and the invoice still counts */
+export const isCancelledSale = ({ sale, wholesaleBill, payment, promotionFee }: Subject): boolean =>
+  !!promotionFee?.cancelledAt ||
   [sale, wholesaleBill, payment?.contract, payment?.installment?.contract].some((x) => x?.status === "cancelled");
 
+/** The money behind one invoice, the last first. None on a wholesale bill: its money hangs on the bill */
+const paymentsOf = ({ payment, promotionFee }: Subject) => (payment ? [payment] : (promotionFee?.payments ?? []));
+
+/** What came in all together */
+function received(invoice: Subject) {
+  const payments = paymentsOf(invoice);
+  const [last] = payments;
+  return (
+    last && {
+      amount: sumOf(payments, (p) => settledBy(p) / 100),
+      /** Kept back by the payer, and part of the amount */
+      withheld_tax: sumOf(payments, (p) => p.withheldTax),
+      date: last.paymentDate.toISOString().slice(0, 10),
+      channel: last.paymentChannel,
+    }
+  );
+}
+
 /** As an answer of the API */
-export function describeSubject(invoice: Subject) {
-  const { payment, wholesaleBill: bill, sale } = invoice;
+export function describeSubject(invoice: WithSubject & Parameters<typeof currentFigures>[0]) {
+  const { payment, wholesaleBill: bill, sale, promotionFee: fee } = invoice;
   const contract = payment?.contract ?? payment?.installment?.contract ?? null;
   const sales = salesOf(invoice);
   return {
@@ -83,16 +122,11 @@ export function describeSubject(invoice: Subject) {
     installment_number: payment?.installment?.installmentNumber ?? null,
     addon: payment?.addon?.name ?? null,
     bill: bill && { id: bill.id, bill_number: bill.billNumber },
+    promotion: fee && { id: fee.id, fee_number: fee.feeNumber, description: fee.description },
     /** What the motorcycles were sold for, discounts taken off */
     sale_price: sales.length > 0 ? sumOf(sales, priceOf) : null,
-    /** Money that came in for this invoice, with tax that the payer kept back. Not on a wholesale bill: its money hangs on the bill */
-    received: payment && {
-      amount: settledBy(payment) / 100,
-      withheld_tax: Number(payment.withheldTax ?? 0),
-      date: payment.paymentDate.toISOString().slice(0, 10),
-      channel: payment.paymentChannel,
-    },
-    receipt: payment && receiptOf(payment),
+    received: received(invoice) ?? null,
+    receipt: paymentsOf(invoice).map(receiptOf).find(Boolean) ?? null,
     real_amount: realAmount(invoice),
     sale_cancelled: isCancelledSale(invoice),
   };

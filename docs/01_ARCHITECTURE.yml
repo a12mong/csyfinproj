@@ -97,6 +97,8 @@ packages:
         description: "Money received: recording, approving and rejecting it"
       - name: permissions
         description: "Rights of one user, from before there were roles"
+      - name: promotion-fees
+        description: "Commissions that a finance company pays in one sum for a month: the sales in it, its tax invoice and its money"
       - name: purchase-invoices
         description: "Tax invoices of suppliers, and the cost they give each motorcycle"
       - name: receipts

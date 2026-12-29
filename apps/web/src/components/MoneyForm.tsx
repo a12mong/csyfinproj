@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import DateInput from "@/components/DateInput";
-import { CASH, MoneyChannel, slipMissing, slipOf, type Channel, type MoneyHow } from "@/components/MoneyChannel";
-import { formatPrice, toNum, todayLocalISO } from "@/lib/format";
+import { CASH, MoneyChannel, SlipInput, slipMissing, slipOf, type Channel, type MoneyHow } from "@/components/MoneyChannel";
+import { WithheldTax } from "@/components/WithheldTax";
+import { formatPrice, round2, toNum, todayLocalISO } from "@/lib/format";
 import { Button, Field, Input, Notice } from "@/components/ui";
 
 export interface Money {
@@ -10,6 +11,8 @@ export interface Money {
   date: string;
   /** Undefined when nothing changes hands */
   channel?: Channel;
+  /** Tax a finance company kept back, on top of `amount` */
+  withheld: number;
   notes: string;
   slip: File | null;
 }
@@ -20,6 +23,7 @@ export function MoneyForm({
   suggested,
   max,
   channelLabel,
+  fromFinance = false,
   notesRequired = false,
   notesPlaceholder = "ไม่บังคับ",
   buttons,
@@ -27,9 +31,12 @@ export function MoneyForm({
 }: {
   amountLabel: string;
   suggested: number | null;
+  /** What may come in at most, tax that was kept back included */
   max?: number;
   /** Left out when nothing changes hands */
   channelLabel?: string;
+  /** Transferred by a finance company: it may have kept back tax, and there is not always a slip */
+  fromFinance?: boolean;
   /** What is missing when the reason is left out */
   notesRequired?: boolean;
   notesPlaceholder?: string;
@@ -40,14 +47,21 @@ export function MoneyForm({
   const [amount, setAmount] = useState(suggested === null ? "" : String(suggested));
   const [date, setDate] = useState(todayLocalISO());
   const [how, setHow] = useState<MoneyHow>(CASH);
+  const [withheldText, setWithheld] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const value = toNum(amount);
+  const withheld = fromFinance ? toNum(withheldText) : 0;
+  /** Less than what is owed. Not more than what came in: that is a part of the money, and no tax */
+  const missing = max !== undefined && value > 0 && withheld === 0 ? round2(max - value) : 0;
   function problem(): string | null {
     if (value <= 0) return "กรุณาใส่จำนวนเงิน";
-    if (max !== undefined && value > max) return `ใส่ได้ไม่เกิน ${formatPrice(max)}`;
+    if (withheld < 0 || withheld >= value) return "ภาษีหัก ณ ที่จ่ายต้องน้อยกว่ายอดที่เข้าบัญชี";
+    if (max !== undefined && round2(value + withheld) > max) {
+      return `ใส่ได้ไม่เกิน ${formatPrice(max)}${withheld > 0 ? " รวมภาษีที่ถูกหัก" : ""}`;
+    }
     if (!date) return "กรุณาเลือกวันที่";
     if (channelLabel && slipMissing(how)) return "เงินโอนต้องแนบสลิป";
     if (notesRequired && notes.trim().length < 3) return "กรุณาใส่เหตุผล";
@@ -65,8 +79,9 @@ export function MoneyForm({
         amount: value,
         date,
         ...(channelLabel && { channel: how.channel }),
+        withheld,
         notes: notes.trim(),
-        slip: channelLabel ? slipOf(how) : null,
+        slip: fromFinance ? how.slip : channelLabel ? slipOf(how) : null,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
@@ -96,6 +111,18 @@ export function MoneyForm({
         </Field>
       </div>
       {channelLabel && <MoneyChannel label={channelLabel} value={how} onChange={setHow} />}
+      {fromFinance && (
+        <>
+          <WithheldTax
+            label="ภาษีหัก ณ ที่จ่าย (ถ้ามี)"
+            value={withheldText}
+            onChange={setWithheld}
+            missing={missing < value ? missing : 0}
+            than="ยอดที่ค้าง"
+          />
+          <SlipInput file={how.slip} onChange={(slip) => setHow({ ...how, slip })} label="แนบหลักฐานการโอน (ถ้ามี)" />
+        </>
+      )}
       <Field label={notesRequired ? "เหตุผล" : "หมายเหตุ"}>
         <Input maxLength={500} value={notes} placeholder={notesPlaceholder} onChange={(e) => setNotes(e.target.value)} />
       </Field>

@@ -38,6 +38,7 @@ export const CLEARED_TABLES = [
   "sale_addons",
   "sales",
   "wholesale_bills",
+  "promotion_fees",
   "receiving_files",
   "purchase_invoice_items",
   "purchase_invoices",

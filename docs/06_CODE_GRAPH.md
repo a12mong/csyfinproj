@@ -43,6 +43,7 @@ Below, a module needs only modules above it. All of them stand on `lib/` and `mi
 | 6 | reports | balances, cash-drawer, receipts, settings, tax-invoices |
 | 7 | dashboard | installments, payments |
 | 7 | finance | installments, late-fees, notifications, payments |
+| 7 | promotion-fees | payments, receipts, settings |
 | 7 | webhooks | audit, customers, payments |
 | 7 | wholesale | balances, deposits, inventory, payments, receipts, settings, tax-invoices |
 | 8 | sales | balances, deposits, inventory, payments, receipts, tax-invoices, wholesale |

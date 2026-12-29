@@ -379,6 +379,87 @@ endpoints:
       description: "One tax invoice for the whole bill"
       auth: "payments.approve_payment"
 
+  # --- Commissions that a finance company pays in one sum for a month: docs/sales.md ---
+  promotion_fees:
+    - method: GET
+      path: /api/v1/promotion-fees
+      description: "The newest month first"
+      auth: "sales.view or payments.view"
+      query:
+        state?: "open (money to come or to approve) | uninvoiced | paid | all (default, cancelled ones too)"
+        customer_id?: string
+        month?: "YYYY-MM"
+        q?: "string — number, company, text, tax invoice number"
+        page?: number
+        limit?: number
+      response:
+        200:
+          data: "PromotionFee[] — { id, fee_number, company { id, name, missing }, month, description, notes, created_by, created_at, status (open | paid | cancelled), cancel_reason, amount, vat, total, approved, pending, outstanding, invoice { id, invoice_number, date, adjusted } | null, sales [{ id, saleDate, customer, motorcycle, cancelled }], payments }"
+          total: number
+          summary: "{ open: { count, amount, pending }, uninvoiced: { count, amount } }"
+
+    - method: GET
+      path: /api/v1/promotion-fees/options
+      description: "For the form: the finance companies, what their tax invoice would lack (`missing`) and their sales that wait for a commission (`waiting`); years_added = what papers add to a year (543 or 0)"
+      auth: "sales.edit or payments.edit"
+
+    - method: POST
+      path: /api/v1/promotion-fees
+      auth: "sales.edit or payments.edit; with issue_invoice also payments.approve_payment"
+      request:
+        body:
+          customer_id: "string — a finance company"
+          month: "YYYY-MM — not in the future"
+          description: "string — printed on the tax invoice"
+          amount: "number — before VAT"
+          vat_amount: number
+          sale_ids?: "string[] — sales whose commission is in it: they stop waiting"
+          notes?: string
+          issue_invoice?: "boolean — its tax invoice at once"
+          same_month_ok?: "boolean — another sum for a month that has one is meant"
+      response:
+        201: { data: PromotionFee }
+      errors:
+        409: "The company has one for this month already, or one of the sales does not wait for a commission any more"
+
+    - method: GET
+      path: /api/v1/promotion-fees/:id
+      auth: "sales.view or payments.view"
+
+    - method: PUT
+      path: /api/v1/promotion-fees/:id
+      description: "Correct it, until it has a tax invoice. The body of POST without sale_ids and issue_invoice"
+      auth: "sales.edit or payments.edit"
+
+    - method: PUT
+      path: /api/v1/promotion-fees/:id/sales
+      description: "Whose commission is in it, also after the tax invoice. Sales taken out wait for a commission again"
+      auth: "sales.edit or payments.edit"
+      request:
+        body: { sale_ids: "string[]" }
+
+    - method: POST
+      path: /api/v1/promotion-fees/:id/tax-invoice
+      description: "One tax invoice for all of it. Made by itself when the first money is approved"
+      auth: "payments.approve_payment"
+
+    - method: POST
+      path: /api/v1/promotion-fees/:id/money
+      description: "The transfer is in the bank, all of it or a part. Waits for approval like any payment"
+      auth: "sales.edit or payments.edit"
+      request:
+        content_type: "application/json, or multipart/form-data with the same JSON in the part `data` and the slip in `slip_image`"
+        body: { received_on: "YYYY-MM-DD", amount: "number — what came in", withheld_tax?: number, notes?: string }
+      response:
+        201: { data: PromotionFee, warnings?: "string[]" }
+
+    - method: POST
+      path: /api/v1/promotion-fees/:id/cancel
+      description: "Its sales wait for a commission again, money not approved yet is rejected; a tax invoice stays on the VAT report, marked"
+      auth: "sales.edit or payments.edit; with a tax invoice or approved money: admin only"
+      request:
+        body: { reason: string }
+
   # --- Deposits: money of the customer that the shop holds ---
   deposits:
     - method: GET
@@ -843,17 +924,17 @@ endpoints:
       path: /api/v1/payments/bills
       description: |
         The same payments, put together by what they belong to: the contract for installments
-        and late fees, the wholesale bill, the deposit, the sale for everything else. The bill
+        and late fees, the wholesale bill, the deposit, the promotion fee, the sale for everything else. The bill
         with the newest payment comes first and a bill is never split over two pages.
       auth: "payments.view"
       query:
-        kind?: "sale | contract | wholesale | deposit"
+        kind?: "sale | contract | wholesale | deposit | promotion"
         "...": "everything GET /payments takes; page and limit count bills"
       response:
         200:
-          data: "Bill[] — { kind: sale | contract | wholesale | deposit | other, id, sale, contract, wholesale, deposit, payments, others }. payments = what the filter asked for; others = count and amount per state of the rest of a sale's bill"
+          data: "Bill[] — { kind: sale | contract | wholesale | deposit | promotion | other, id, sale, contract, wholesale, deposit, promotion, payments, others }. payments = what the filter asked for; others = count and amount per state of the rest of a sale's bill"
           total: number
-          counts: "{ all, sale, contract, wholesale, deposit } — bills, whatever kind was asked for"
+          counts: "{ all, sale, contract, wholesale, deposit, promotion } — bills, whatever kind was asked for"
 
     - method: POST
       path: /api/v1/payments
@@ -888,7 +969,7 @@ endpoints:
 
     - method: PATCH
       path: /api/v1/payments/:id/verify
-      description: "Approve (true) or reject (false, reason in notes). Approving issues the tax invoice, except for late fees, wholesale bills, deposits and money left for the registration book. Rejecting voids the receipt; rejected money of a finance company is expected again"
+      description: "Approve (true) or reject (false, reason in notes). Approving issues the tax invoice (of a promotion fee the one for all of it, if it has none yet), except for late fees, wholesale bills, deposits and money left for the registration book. Rejecting voids the receipt; rejected money of a finance company is expected again"
       auth: "payments.approve_payment"
       request:
         body: { verified: boolean, notes?: string, amount?: "number — LINE slips: the amount on the slip", payment_date?: "string — money expected from a finance company: the day it came in, today when left out" }

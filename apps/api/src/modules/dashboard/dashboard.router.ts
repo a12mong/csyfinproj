@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { BILL_AND_DEPOSIT, documentOf, payerNameOf } from "../../lib/payment-owner.js";
+import { documentOf, OTHER_OWNERS, payerNameOf } from "../../lib/payment-owner.js";
 import { prisma } from "../../lib/prisma.js";
 import { bangkokDayRange, bangkokMonthRange, todayInBangkok } from "../../lib/dates.js";
 import { sendError } from "../../lib/http-error.js";
@@ -70,7 +70,7 @@ async function buildSummary(day: Date) {
             contract: { select: { contractNumber: true, customer: { select: { name: true } } } },
           },
         },
-        ...BILL_AND_DEPOSIT,
+        ...OTHER_OWNERS,
       },
     }),
     prisma.installment.findMany({

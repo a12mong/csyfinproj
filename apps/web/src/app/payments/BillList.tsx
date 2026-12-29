@@ -8,8 +8,8 @@ import { formatPrice, todayLocalISO } from "@/lib/format";
 import { alertError, confirm, promptAmount, toastSuccess } from "@/lib/swal";
 import { BillCard, type Saving } from "./BillCard";
 import { RejectDialog } from "./RejectDialog";
-import { customerOf, listItems, totalOf } from "./bills";
-import { isExpected, isWithoutAmount, itemLabel, makesInvoice, useLatest } from "./helpers";
+import { customerOf, listItems, newInvoices, totalOf } from "./bills";
+import { isExpected, isWithoutAmount, itemLabel, useLatest } from "./helpers";
 import type { BillPayment, BillsResponse, PaymentBill } from "./types";
 import { Button, Empty, Input, Notice, Pager } from "@/components/ui";
 
@@ -34,6 +34,7 @@ const KINDS: Record<Kind, string> = {
   contract: "ค่างวด",
   wholesale: "ขายส่ง",
   deposit: "มัดจำ/ฝาก",
+  promotion: "ส่งเสริมการขาย",
 };
 
 /** Bills on one page */
@@ -92,7 +93,7 @@ export function BillList({
       setResult(res);
     } catch (err) {
       if (!isCurrent()) return;
-      setResult({ data: [], total: 0, counts: { all: 0, sale: 0, contract: 0, wholesale: 0, deposit: 0 } });
+      setResult({ data: [], total: 0, counts: { all: 0, sale: 0, contract: 0, wholesale: 0, deposit: 0, promotion: 0 } });
       setError(err instanceof Error ? err.message : "โหลดรายการรับชำระไม่สำเร็จ");
     }
   }, [begin, tab, kind, date, search, page]);
@@ -164,13 +165,17 @@ export function BillList({
       amount = entered;
     }
     const total = formatPrice(amount ?? totalOf(payments));
-    const invoices = payments.filter(makesInvoice).length;
+    const invoices = newInvoices(bill, payments);
     const items = amount === undefined ? listItems(payments) : itemLabel(first!);
     const ok = await confirm({
       title: payments.length === 1 ? `อนุมัติ ${total}?` : `อนุมัติ ${payments.length} รายการ รวม ${total}?`,
       text: [
         `${customerOf(bill)}: ${items}`,
-        invoices > 0 ? `ระบบจะออกใบกำกับภาษีให้ ${invoices} ใบ` : "รายการนี้ไม่ออกใบกำกับภาษี",
+        invoices > 0
+          ? `ระบบจะออกใบกำกับภาษีให้ ${invoices} ใบ`
+          : bill.promotion
+            ? `ออกใบกำกับภาษีไว้แล้ว ${bill.promotion.invoiceNumber}`
+            : "รายการนี้ไม่ออกใบกำกับภาษี",
         payments.some(isExpected) && "เงินไฟแนนซ์จะลงวันที่เงินเข้าเป็นวันนี้",
       ]
         .filter(Boolean)

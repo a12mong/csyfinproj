@@ -458,6 +458,8 @@ export async function getSaleDetail(id: string) {
       motorcycle: true,
       soldBy: { select: { id: true, name: true } },
       wholesaleBill: { select: BILL_SELECT },
+      // Its commission is in this sum for a month
+      promotionFee: { select: { id: true, feeNumber: true, month: true, taxInvoice: { select: { invoiceNumber: true } } } },
       // Without a contract: made before contracts carried the schedule
       installments: { where: { contractId: null }, orderBy: { installmentNumber: "asc" }, include: WITH_PAYMENTS },
       saleAddons: { include: { addon: true } },

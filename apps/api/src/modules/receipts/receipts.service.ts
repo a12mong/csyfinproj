@@ -47,6 +47,7 @@ const paymentInclude = {
       sales: { where: { status: { not: "cancelled" } }, select: { motorcycle: bikeFields } },
     },
   },
+  promotionFee: { select: { customerId: true, feeNumber: true, description: true, taxInvoice: { select: { invoiceNumber: true } } } },
   deposit: {
     select: {
       id: true,
@@ -80,6 +81,7 @@ function payerOf(p: ReceiptPayment): string | null {
   return (
     contractOf(p)?.customerId ??
     p.wholesaleBill?.customerId ??
+    p.promotionFee?.customerId ??
     p.deposit?.customerId ??
     (sale ? sale.buyerCustomerId ?? sale.customerId : null) ??
     p.installment?.sale?.customerId ??
@@ -224,7 +226,7 @@ export type FullReceipt = Prisma.ReceiptGetPayload<{ include: typeof receiptIncl
 export interface ReceiptLine {
   text: string;
   details: string[];
-  /** Below zero for money already taken as a deposit, and for tax withheld from a commission */
+  /** Below zero for money already taken as a deposit, and for tax that a finance company withheld */
   amount: number;
 }
 
@@ -232,7 +234,7 @@ const WITHHELD_TAX = "หัก ภาษี ณ ที่จ่าย";
 
 /** `bikes`: what an installment is for, said once on the receipt however many installments it has */
 function lineOf(payment: ReceiptPayment): Omit<ReceiptLine, "amount"> & { bikes?: string[] } {
-  const { sale, deposit, wholesaleBill: bill, installment } = payment;
+  const { sale, deposit, wholesaleBill: bill, promotionFee: fee, installment } = payment;
   const purpose: PaymentPurpose = effectivePurpose(payment, sale);
   const contract = contractOf(payment);
   const bike = sale?.motorcycle;
@@ -249,6 +251,15 @@ function lineOf(payment: ReceiptPayment): Omit<ReceiptLine, "amount"> & { bikes?
       return ofBike("ยอดจัดไฟแนนซ์ ค่ารถจักรยานยนต์", `ผู้ซื้อ ${sale?.customer.name ?? "-"}`);
     case "commission":
       return ofBike("ค่าคอมมิชชันการขายรถจักรยานยนต์", `ผู้ซื้อ ${sale?.customer.name ?? "-"}`);
+    case "promotion_fee":
+      return {
+        text: fee?.description ?? PURPOSE_LABELS.promotion_fee,
+        details: [
+          [`เลขที่รายการ ${fee?.feeNumber ?? "-"}`, fee?.taxInvoice && `ใบกำกับภาษี ${fee.taxInvoice.invoiceNumber}`]
+            .filter(Boolean)
+            .join(" · "),
+        ],
+      };
     case "addon":
       return { text: payment.addon?.name ?? PURPOSE_LABELS.addon, details: [] };
     case "wholesale":

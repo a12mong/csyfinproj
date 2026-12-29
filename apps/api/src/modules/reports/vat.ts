@@ -62,7 +62,8 @@ const SOLD: Record<string, string> = {
   motorcycle: "ค่ารถ",
   down_payment: "เงินดาวน์",
   installment: "ค่างวด",
-  commission: "ค่าคอมมิชชัน",
+  commission: "ค่าส่งเสริมการขาย",
+  promotion_fee: "ค่าส่งเสริมการขาย",
   addon: "อุปกรณ์/บริการ",
   wholesale: "ขายส่ง",
 };
@@ -86,11 +87,13 @@ function buyerCells(buyer: Buyer): [taxId: string, branch: string] {
   return [/^\d{13}$/.test(buyer.idCardNumber) ? buyer.idCardNumber : UNKNOWN, buyer.taxBranch ?? UNKNOWN];
 }
 
+const buyer = { name: true, type: true, idCardNumber: true, taxBranch: true } as const;
 const invoiceInclude = {
   ...ADJUSTMENTS,
-  customer: { select: { name: true, type: true, idCardNumber: true, taxBranch: true } },
+  customer: { select: buyer },
   sale: { select: { status: true } },
   wholesaleBill: { select: { status: true } },
+  promotionFee: { select: { cancelledAt: true } },
   payment: {
     select: {
       contract: { select: { status: true } },
@@ -141,7 +144,8 @@ export async function salesVat(context: ReportContext): Promise<Report> {
     withheldSheet(context, month),
   ]);
 
-  const isCancelled = ({ sale, wholesaleBill, payment }: (typeof invoices)[number]) =>
+  const isCancelled = ({ sale, wholesaleBill, payment, promotionFee }: (typeof invoices)[number]) =>
+    !!promotionFee?.cancelledAt ||
     [sale, wholesaleBill, payment?.contract, payment?.installment?.contract].some((x) => x?.status === "cancelled");
 
   const rows = invoices.map((invoice, i): Row => {
@@ -161,7 +165,7 @@ export async function salesVat(context: ReportContext): Promise<Report> {
         money(total),
         [
           SOLD[invoice.type] ?? invoice.type,
-          isCancelled(invoice) && "ยกเลิกการขาย",
+          isCancelled(invoice) && (invoice.promotionFee ? "ยกเลิกแล้ว" : "ยกเลิกการขาย"),
           invoice.adjustments.length > 0 && `ปรับยอด ${signed(adjusted)}`,
         ]
           .filter(Boolean)
@@ -324,7 +328,8 @@ function adjustmentSheet(
 }
 
 /**
- * Tax that finance companies kept back from commissions and paid in for the shop.
+ * Tax that finance companies kept back from commissions and promotion fees, and paid
+ * in for the shop.
  * It comes off the shop's own income tax, so the accountant matches it with the
  * certificates the companies send.
  */
@@ -332,15 +337,22 @@ async function withheldSheet({ shop, dates }: ReportContext, month: ReturnType<t
   const payments = await prisma.payment.findMany({
     where: { withheldTax: { gt: 0 }, verified: true, paymentDate: { gte: month.start, lt: month.end } },
     include: {
-      sale: { select: { financeCompanyName: true, customer: { select: { name: true } }, invoiceCustomer: { select: { name: true, type: true, idCardNumber: true, taxBranch: true } } } },
+      sale: { select: { financeCompanyName: true, customer: { select: { name: true } }, invoiceCustomer: { select: buyer } } },
+      promotionFee: {
+        select: { description: true, customer: { select: buyer }, taxInvoice: { select: { invoiceNumber: true, amount: true, vatAmount: true, ...ADJUSTMENTS } } },
+      },
       taxInvoices: { select: { invoiceNumber: true } },
     },
     orderBy: [{ paymentDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
   if (payments.length === 0) return null;
   const figures = payments.map((p) => {
-    const { amountBeforeTax, vatAmount } = calculateVat(settledBy(p) / 100, "included");
-    return { p, net: amountBeforeTax, vat: vatAmount, withheld: Number(p.withheldTax), received: Number(p.amount) };
+    const earned = settledBy(p);
+    const invoice = p.promotionFee?.taxInvoice;
+    // Of a promotion fee the VAT is as typed from the company's document, and this may be a part of the fee
+    const of = invoice && currentFigures(invoice);
+    const vat = of ? Math.round((earned * satang(of.vat)) / satang(of.total)) / 100 : calculateVat(earned / 100, "included").vatAmount;
+    return { p, net: (earned - satang(vat)) / 100, vat, withheld: Number(p.withheldTax), received: Number(p.amount) };
   });
   const total = (pick: (f: (typeof figures)[number]) => number) => money(sumOf(figures, pick));
   return {
@@ -353,7 +365,7 @@ async function withheldSheet({ shop, dates }: ReportContext, month: ReturnType<t
       { label: "วันที่รับเงิน", width: 21 },
       { label: "ผู้หักภาษี", width: 50 },
       { label: "เลขประจำตัวผู้เสียภาษี", width: 30 },
-      { label: "ค่าคอมมิชชันจากการขายให้", width: 46 },
+      { label: "ค่าคอมจากการขายให้ / รายการ", width: 46 },
       { label: "เลขที่ใบกำกับภาษี", width: 33 },
       { label: "ก่อน VAT", width: 24, align: "right" },
       { label: "VAT", width: 21, align: "right" },
@@ -362,15 +374,16 @@ async function withheldSheet({ shop, dates }: ReportContext, month: ReturnType<t
     ],
     rows: [
       ...figures.map(({ p, net, vat, withheld, received }): Row => {
-        const company = p.sale?.invoiceCustomer;
+        const fee = p.promotionFee;
+        const company = fee?.customer ?? p.sale?.invoiceCustomer;
         return {
           kind: "line",
           cells: [
             dates.date(p.paymentDate),
             company?.name ?? p.sale?.financeCompanyName ?? UNKNOWN,
             company ? buyerCells(company)[0] : UNKNOWN,
-            p.sale?.customer.name ?? UNKNOWN,
-            p.taxInvoices.map((t) => t.invoiceNumber).join(", ") || UNKNOWN,
+            fee?.description ?? p.sale?.customer.name ?? UNKNOWN,
+            (fee?.taxInvoice ? [fee.taxInvoice] : p.taxInvoices).map((t) => t.invoiceNumber).join(", ") || UNKNOWN,
             money(net),
             money(vat),
             money(withheld),

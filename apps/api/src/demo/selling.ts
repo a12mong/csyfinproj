@@ -50,6 +50,8 @@ export interface Deal {
 }
 
 const finance = new Map<string, string>();
+/** Pays its commissions once a month, in one sum for all motorcycles */
+const PAYS_MONTHLY = FINANCE_COMPANIES[FINANCE_COMPANIES.length - 1]!.name;
 
 /** The finance companies the shop works with are customers too: they get the tax invoices. */
 export async function addFinanceCompanies(shop: Shop): Promise<void> {
@@ -106,8 +108,8 @@ export async function sell(shop: Shop, deal: Deal): Promise<void> {
   const separately = addons.filter((a) => a.billing_option === "pay_separately").reduce((sum, a) => sum + a.price, 0);
   const now = round2(down - (deal.depositTotal ?? 0) + separately + (transferFee ?? 0));
   const byTransfer = now > 0 && random.chance(kind === "cash" ? 0.62 : 0.4);
-  const company = random.pick(FINANCE_COMPANIES);
-  const terms = kind === "finance_company" ? (deal.terms ?? random.weighted(TERMS, (t) => t.weight).terms) : "none";
+  const company = random.weighted([...FINANCE_COMPANIES], (c) => (c.name === PAYS_MONTHLY ? 2 : 1));
+  const terms = kind === "finance_company" ? (deal.terms ?? (company.name === PAYS_MONTHLY ? "awaited" : null) ?? random.weighted(TERMS, (t) => t.weight).terms) : "none";
   const commission = terms === "known" ? commissionFor(shop) : 0;
 
   const sale = await api.post(
@@ -191,6 +193,7 @@ function planCommissions(shop: Shop): void {
   for (let month = start; month <= end; month = addMonths(month, 1)) {
     for (const day of [addDays(month, 7), addDays(month, 21)]) {
       for (const [i, company] of FINANCE_COMPANIES.entries()) {
+        if (company.name === PAYS_MONTHLY) continue;
         shop.plan(day, 13 * 60 + i * 20, () => receiveCommissions(shop, company.name));
       }
     }
@@ -217,6 +220,62 @@ async function receiveCommissions(shop: Shop, company: string): Promise<void> {
     await shop.slipOf(received)
   );
   await api.post(who, "/receipts", { batch_id: transfer.batch_id });
+}
+
+/**
+ * One company pays for all motorcycles of a month together. It wants the tax invoice
+ * first and pays later; for the last whole month it has not paid yet, and for the month
+ * under way the sum is only noted down.
+ */
+function planMonthlySums(shop: Shop): void {
+  const { start, end } = shop.span;
+  for (let month = start; month <= end; month = addMonths(month, 1)) {
+    const next = addMonths(month, 1);
+    const isOver = addDays(next, 2) <= end;
+    const isPaid = addDays(addMonths(next, 1), 2) <= end;
+    shop.plan(isOver ? addDays(next, 2) : end, 10 * 60 + 30, async () => {
+      const id = await sumOfMonth(shop, month, isOver);
+      if (id && isPaid) shop.plan(addDays(shop.today, 12), 11 * 60, () => receiveSum(shop, id));
+    });
+  }
+}
+
+const THAI_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+
+async function sumOfMonth(shop: Shop, month: string, withInvoice: boolean): Promise<string | null> {
+  const { api } = shop;
+  const who = shop.who("payments.approve_payment", shop.team.manager);
+  const { companies, years_added } = await api.get(who, "/promotion-fees/options");
+  const company = (companies as Json[]).find((c) => c.name === PAYS_MONTHLY)!;
+  const sales = (company.waiting as Json[]).filter((s) => (s.saleDate as string).slice(0, 7) <= month.slice(0, 7));
+  if (sales.length === 0) return null;
+  const total = sales.reduce((sum) => sum + commissionFor(shop), 0);
+  const vat = round2((total * 7) / 107);
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  const fee = await api.post(who, "/promotion-fees", {
+    customer_id: company.id,
+    month: month.slice(0, 7),
+    description: `ค่าส่งเสริมการขาย ประจำเดือน ${THAI_MONTHS[number - 1]!} ${year + (years_added as number)}`,
+    amount: round2(total - vat),
+    vat_amount: vat,
+    sale_ids: sales.map((s) => s.id),
+    issue_invoice: withInvoice,
+  });
+  return fee.id as string;
+}
+
+async function receiveSum(shop: Shop, id: string): Promise<void> {
+  const who = shop.counter("sales.edit");
+  const fee = await shop.api.get(who, `/promotion-fees/${id}`);
+  // 3 % of what is left without VAT
+  const tax = round2(Number(fee.amount) * 0.03);
+  const received = round2(Number(fee.total) - tax);
+  await shop.api.post(
+    who,
+    `/promotion-fees/${id}/money`,
+    { received_on: shop.today, amount: received, withheld_tax: tax },
+    await shop.slipOf(received)
+  );
 }
 
 // ─── Contract with the shop itself ────────────────────────────────────────────
@@ -290,6 +349,7 @@ export function planSales(shop: Shop): void {
     }
   }
   planCommissions(shop);
+  planMonthlySums(shop);
   // Demo day: something of each kind has just come in
   shop.plan(span.end, 10 * 60, () => sell(shop, { kind: "cash" }));
   shop.plan(span.end, 12 * 60, () => sell(shop, { kind: "finance_company", terms: "awaited" }));
