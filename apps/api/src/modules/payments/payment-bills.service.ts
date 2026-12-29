@@ -4,6 +4,7 @@ import { prisma } from "../../lib/prisma.js";
 import { effectivePurpose, type PaymentPurpose } from "../../lib/sale-receivables.js";
 import { billFiguresOf, billLedger, UNAPPROVED_RECEIPTS } from "../balances/index.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
+import { INVOICE_NUMBERS } from "../tax-invoices/index.js";
 import type { ListBillsQuery } from "./payments.schemas.js";
 import { bike, paymentsOrder, paymentsWhere, person, saleSummary, slipTotals } from "./payments.service.js";
 
@@ -156,7 +157,7 @@ export async function listPaymentBills({ kind, ...query }: ListBillsQuery) {
         recordedBy: person,
         verifiedBy: person,
         rejectedBy: person,
-        taxInvoices: { select: { id: true, invoiceNumber: true } },
+        taxInvoices: INVOICE_NUMBERS,
         deposit: {
           select: { id: true, depositNumber: true, payments: { where: UNAPPROVED_RECEIPTS, select: { id: true } } },
         },

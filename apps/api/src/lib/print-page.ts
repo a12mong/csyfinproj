@@ -38,7 +38,7 @@ const listHeight = (paper: number) => paper - LIST.top - LIST.head - FOOT.height
 
 const mm = (n: number) => `${Number(n.toFixed(2))}mm`;
 
-const STYLE = `
+export const PAPER_STYLE = `
   ${SARABUN_CSS}
   /* No margins: a browser would print its own date and address there */
   @page { size: A4 portrait; margin: 0; }
@@ -279,7 +279,8 @@ function paperHtml(shop: Shop, parts: PaperParts, copy: string, rows: string[], 
   </section>`;
 }
 
-export function printPage(shop: Shop, parts: PaperParts): string {
+/** The sheets of one paper: its pages, each as original and copy */
+export function paperSheets(shop: Shop, parts: PaperParts): string {
   const separate = parts.copies === "separate";
   const pages = splitIntoPages(parts.rows, parts.columns, listHeight(separate ? HEIGHT.full : HEIGHT.half));
   const [originals, copies] = ["ต้นฉบับ", "สำเนา"].map((copy) =>
@@ -288,7 +289,10 @@ export function printPage(shop: Shop, parts: PaperParts): string {
   const sheets = separate
     ? [...originals, ...copies].map((paper) => `<div class="sheet full">${paper}</div>`)
     : originals.map((paper, i) => `<div class="sheet">${paper}<div class="cut"></div>${copies[i]}</div>`);
+  return sheets.join("\n");
+}
 
+export function printPage(shop: Shop, parts: PaperParts): string {
   const choice = (key: PaperParts["copies"], label: string) =>
     `<a href="?copies=${key}"${key === parts.copies ? ' aria-current="page"' : ""}>${label}</a>`;
   return `<!DOCTYPE html>
@@ -297,7 +301,7 @@ export function printPage(shop: Shop, parts: PaperParts): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=800">
   <title>${esc(`${parts.title} ${parts.facts[0]}`)}</title>
-  <style>${STYLE}</style>
+  <style>${PAPER_STYLE}</style>
 </head>
 <body>
   <div class="bar">
@@ -307,7 +311,7 @@ export function printPage(shop: Shop, parts: PaperParts): string {
     </div>
     ${sampleFields(shop).length > 0 ? "<p>ข้อมูลร้านบนใบนี้ยังเป็นข้อมูลตัวอย่าง ให้ผู้ดูแลระบบแก้ที่หน้าตั้งค่าระบบก่อนใช้จริง</p>" : ""}
   </div>
-  ${sheets.join("\n")}
+  ${paperSheets(shop, parts)}
   <script src="/api/v1/static/print.js"></script>
 </body>
 </html>`;

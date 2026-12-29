@@ -25,6 +25,7 @@ import {
   lateFeeColumns,
   toTerms,
 } from "../late-fees/index.js";
+import { INVOICE_NUMBERS } from "../tax-invoices/index.js";
 
 type Db = typeof prisma | Tx;
 
@@ -337,7 +338,7 @@ export async function getContractDetail(id: string) {
         orderBy: { installmentNumber: "asc" },
         include: {
           payments: {
-            include: { taxInvoices: true },
+            include: { taxInvoices: INVOICE_NUMBERS },
           },
         },
       },
@@ -345,7 +346,7 @@ export async function getContractDetail(id: string) {
         orderBy: { paymentDate: "desc" },
         include: {
           verifiedBy: { select: { id: true, name: true } },
-          taxInvoices: true,
+          taxInvoices: INVOICE_NUMBERS,
         },
       },
       contractParties: { orderBy: { role: "asc" } },

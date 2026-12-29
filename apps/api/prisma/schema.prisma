@@ -231,6 +231,7 @@ model User {
   decidedPayouts            DepositPayout[]     @relation("PayoutDecidedBy")
   issuedReceipts            Receipt[]           @relation("ReceiptIssuedBy")
   voidedReceipts            Receipt[]           @relation("ReceiptVoidedBy")
+  invoiceAdjustments        TaxInvoiceAdjustment[]
   assignedRole      Role? @relation(fields: [roleId], references: [id])
 
   @@map("users")
@@ -384,6 +385,7 @@ model Sale {
   taxInvoices           TaxInvoice[]
   wholesaleBill        WholesaleBill?        @relation(fields: [wholesaleBillId], references: [id])
   deposits             CustomerDeposit[]
+  invoiceAdjustmentLines TaxInvoiceAdjustmentLine[]
 
   @@index([customerId])
   @@index([invoiceCustomerId])
@@ -638,6 +640,9 @@ model Payment {
   @@map("payments")
 }
 
+/// A sales tax invoice. The amounts are those it was made out for and never change:
+/// what the shop changed since stands in `adjustments`, a row for each time. What
+/// counts today is worked out by modules/tax-invoices/figures.ts
 model TaxInvoice {
   id            String     @id @default(uuid()) @db.VarChar(36)
   invoiceNumber String     @unique @map("invoice_number") @db.VarChar(50)
@@ -656,12 +661,79 @@ model TaxInvoice {
   payment  Payment? @relation(fields: [paymentId], references: [id])
   customer Customer @relation(fields: [customerId], references: [id])
   wholesaleBill WholesaleBill? @relation(fields: [wholesaleBillId], references: [id])
+  adjustments   TaxInvoiceAdjustment[]
 
   @@index([saleId])
   @@index([paymentId])
   @@index([customerId])
   @@index([wholesaleBillId])
+  // The invoices of a day or a month
+  @@index([issuedAt])
   @@map("tax_invoices")
+}
+
+/// What adjustments of sales tax invoices are reported under. The shop names them.
+/// One that was used can be renamed or closed, never deleted.
+model InvoiceAdjustmentCategory {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  name      String   @unique @db.VarChar(100)
+  // The one an adjustment gets unless another is picked: always one, and it is open
+  isDefault Boolean  @default(false) @map("is_default")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  adjustments TaxInvoiceAdjustment[]
+
+  @@map("invoice_adjustment_categories")
+}
+
+/// One change of the amounts on a sales tax invoice. Never edited and never deleted:
+/// taking one back is another row, with the opposite difference in the same category.
+model TaxInvoiceAdjustment {
+  id               String   @id @default(uuid()) @db.VarChar(36)
+  adjustmentNumber String   @unique @map("adjustment_number") @db.VarChar(20)
+  taxInvoiceId     String   @map("tax_invoice_id") @db.VarChar(36)
+  categoryId       String   @map("category_id") @db.VarChar(36)
+  // Before VAT, and the VAT. The two together are the total
+  amountBefore     Decimal  @map("amount_before") @db.Decimal(12, 2)
+  vatBefore        Decimal  @map("vat_before") @db.Decimal(12, 2)
+  amountAfter      Decimal  @map("amount_after") @db.Decimal(12, 2)
+  vatAfter         Decimal  @map("vat_after") @db.Decimal(12, 2)
+  reason           String   @db.VarChar(500)
+  // The adjustment that this one takes back
+  reversesId       String?  @unique @map("reverses_id") @db.VarChar(36)
+  createdByUserId  String   @map("created_by_user_id") @db.VarChar(36)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  taxInvoice TaxInvoice                @relation(fields: [taxInvoiceId], references: [id])
+  category   InvoiceAdjustmentCategory @relation(fields: [categoryId], references: [id])
+  reverses   TaxInvoiceAdjustment?     @relation("AdjustmentReversal", fields: [reversesId], references: [id])
+  reversedBy TaxInvoiceAdjustment?     @relation("AdjustmentReversal")
+  createdBy  User                      @relation(fields: [createdByUserId], references: [id])
+  lines      TaxInvoiceAdjustmentLine[]
+
+  @@index([taxInvoiceId, createdAt])
+  @@index([categoryId])
+  @@index([createdAt])
+  @@map("tax_invoice_adjustments")
+}
+
+/// Wholesale only: the price including VAT of every motorcycle on the invoice, so that
+/// what the paper lists adds up to its total
+model TaxInvoiceAdjustmentLine {
+  id           String  @id @default(uuid()) @db.VarChar(36)
+  adjustmentId String  @map("adjustment_id") @db.VarChar(36)
+  saleId       String  @map("sale_id") @db.VarChar(36)
+  totalBefore  Decimal @map("total_before") @db.Decimal(12, 2)
+  totalAfter   Decimal @map("total_after") @db.Decimal(12, 2)
+
+  adjustment TaxInvoiceAdjustment @relation(fields: [adjustmentId], references: [id], onDelete: Cascade)
+  sale       Sale                 @relation(fields: [saleId], references: [id])
+
+  @@unique([adjustmentId, saleId])
+  @@index([saleId])
+  @@map("tax_invoice_adjustment_lines")
 }
 
 model NotificationLog {

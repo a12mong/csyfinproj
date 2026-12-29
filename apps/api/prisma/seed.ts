@@ -121,6 +121,7 @@ async function main() {
   await prisma.notificationBatchItem.deleteMany({});
   await prisma.notificationBatch.deleteMany({});
   await prisma.notificationLog.deleteMany({});
+  await prisma.taxInvoiceAdjustment.deleteMany({});
   await prisma.taxInvoice.deleteMany({});
   await prisma.receipt.deleteMany({});
   await prisma.depositPayout.deleteMany({});

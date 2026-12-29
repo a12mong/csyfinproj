@@ -44,6 +44,13 @@ const CONTRADICTIONS: Array<[what: string, sql: string]> = [
      WHERE t.total_amount <> p.amount + COALESCE(p.withheld_tax, 0) OR t.total_amount <> t.amount + t.vat_amount`,
   ],
   [
+    "an adjustment that does not start from the amounts before it",
+    `SELECT a.id FROM tax_invoice_adjustments a JOIN tax_invoices t ON t.id = a.tax_invoice_id
+     LEFT JOIN tax_invoice_adjustments b ON b.id = (SELECT x.id FROM tax_invoice_adjustments x
+       WHERE x.tax_invoice_id = a.tax_invoice_id AND x.adjustment_number < a.adjustment_number ORDER BY x.adjustment_number DESC LIMIT 1)
+     WHERE a.amount_before <> COALESCE(b.amount_after, t.amount) OR a.vat_before <> COALESCE(b.vat_after, t.vat_amount)`,
+  ],
+  [
     "a sale that waits to learn a commission it already has",
     "SELECT id FROM sales WHERE commission_awaited = 1 AND (commission_amount IS NOT NULL OR status = 'cancelled')",
   ],
@@ -81,6 +88,7 @@ const TIMES = [
   ["contracts", "created_at"],
   ["receipts", "issued_at"],
   ["tax_invoices", "issued_at"],
+  ["tax_invoice_adjustments", "created_at"],
   ["cash_counts", "counted_at"],
   ["cash_entries", "created_at"],
   ["motorcycles", "created_at"],
@@ -140,6 +148,7 @@ export async function verify(prisma: PrismaClient, api: Api, shop: Shop): Promis
   waiting["finance money expected"] = await prisma.payment.count({
     where: { purpose: { in: ["finance_payout", "commission"] }, batchId: null, verified: false, rejectedAt: null },
   });
+  waiting["adjusted tax invoices"] = await prisma.taxInvoiceAdjustment.count();
   waiting["commissions not known yet"] = await prisma.sale.count({ where: { commissionAwaited: true } });
   waiting["wholesale bills open"] = await prisma.wholesaleBill.count({ where: { status: "open" } });
   waiting["wholesale bills overdue"] = await prisma.wholesaleBill.count({ where: { status: "open", dueDate: { lt: new Date(span.end) } } });
@@ -168,9 +177,17 @@ async function checkReports(api: Api, { span, team }: Shop, prisma: PrismaClient
     const start = new Date(`${month}T00:00:00+07:00`);
     const end = new Date(`${addMonths(month, 1)}T00:00:00+07:00`);
 
-    const sold = await prisma.taxInvoice.aggregate({ where: { issuedAt: { gte: start, lt: end } }, _sum: { amount: true, vatAmount: true } });
+    const issuedAt = { gte: start, lt: end };
+    const sold = await prisma.taxInvoice.aggregate({ where: { issuedAt }, _sum: { amount: true, vatAmount: true } });
+    const adjusted = await prisma.taxInvoiceAdjustment.aggregate({
+      where: { taxInvoice: { issuedAt } },
+      _sum: { amountBefore: true, vatBefore: true, amountAfter: true, vatAfter: true },
+    });
     const [net, vat] = totalOf(await read("sales_vat", month, to));
-    if (net !== satang(sold._sum.amount) || vat !== satang(sold._sum.vatAmount)) {
+    if (
+      net !== satang(sold._sum.amount) + satang(adjusted._sum.amountAfter) - satang(adjusted._sum.amountBefore) ||
+      vat !== satang(sold._sum.vatAmount) + satang(adjusted._sum.vatAfter) - satang(adjusted._sum.vatBefore)
+    ) {
       problems.push(`the sales VAT report of ${month.slice(0, 7)} differs from the tax invoices`);
     }
 

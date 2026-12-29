@@ -3,7 +3,7 @@
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import PermissionGuard from "@/components/PermissionGuard";
-import { useAuth } from "@/contexts/AuthContext";
+import { useAuth, type PermissionPage } from "@/contexts/AuthContext";
 import { PageHeader } from "@/components/ui";
 
 interface Setting {
@@ -17,6 +17,8 @@ interface Setting {
   look: string;
   /** Answers only to an admin */
   adminOnly?: boolean;
+  /** Opens only to who may view this page too */
+  needs?: PermissionPage;
 }
 
 const SETTINGS: Setting[] = [
@@ -53,6 +55,15 @@ const SETTINGS: Setting[] = [
     action: "ตั้งค่า",
     look: "bg-rose-50 text-rose-600 group-hover:bg-rose-100",
     icon: ["M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"],
+  },
+  {
+    href: "/settings/invoice-categories",
+    title: "หมวดการปรับยอดใบกำกับ",
+    note: "ชื่อหมวดที่รายงานใช้แยกยอดใบกำกับภาษีขายที่ปรับภายหลัง",
+    action: "ตั้งค่าหมวด",
+    look: "bg-teal-50 text-teal-600 group-hover:bg-teal-100",
+    icon: ["M17.707 9.293a1 1 0 010 1.414l-7 7a1 1 0 01-1.414 0l-7-7A.997.997 0 012 10V5a3 3 0 013-3h5c.256 0 .512.098.707.293l7 7zM5 6a1 1 0 100-2 1 1 0 000 2z"],
+    needs: "finance",
   },
   {
     href: "/settings/audit-logs",
@@ -99,7 +110,7 @@ function Icon({ paths, className }: { paths: string[]; className: string }) {
 }
 
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const isAdmin = user?.role === "admin";
 
   return (
@@ -109,7 +120,7 @@ export default function SettingsPage() {
           <PageHeader title="ตั้งค่า" note="ตั้งค่าระบบ ผู้ใช้ และบัญชีของคุณ" />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {SETTINGS.filter((setting) => isAdmin || !setting.adminOnly).map((setting) => (
+            {SETTINGS.filter((s) => (isAdmin || !s.adminOnly) && (!s.needs || hasPermission(s.needs, "canView"))).map((setting) => (
               <Link
                 key={setting.href}
                 href={setting.href}

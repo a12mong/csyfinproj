@@ -19,8 +19,9 @@ import {
 import { claimBike, restockBike } from "../inventory/index.js";
 import { openDeposit } from "../deposits/index.js";
 import { depositApproved, planUse, settleDeposits, takeFromDeposits } from "../balances/index.js";
-import { createTaxInvoice, isExpected, rejectUndecided } from "../payments/index.js";
+import { isExpected, rejectUndecided } from "../payments/index.js";
 import { RECEIPT_OF_PAYMENT, receiptAfterwards, receiptOf } from "../receipts/index.js";
+import { ADJUSTMENTS, createTaxInvoice, INVOICE_NUMBERS, withCurrentAmounts } from "../tax-invoices/index.js";
 import { cancelBikes } from "../wholesale/index.js";
 import type { CreateSaleInput, ListSalesInput, UpdateSaleInput } from "./sales.schemas.js";
 
@@ -402,7 +403,7 @@ export async function listSales(filter: ListSalesInput, { page, limit, skip }: P
   };
 }
 
-const WITH_PAYMENTS = { payments: { include: { taxInvoices: true } } } as const;
+const WITH_PAYMENTS = { payments: { include: { taxInvoices: INVOICE_NUMBERS } } } as const;
 
 /**
  * The contracts made for a sale and the installments of the sale and of those.
@@ -441,10 +442,12 @@ async function invoicesOf(saleId: string, { installmentIds }: SaleSchedule) {
     where: { installmentId: { in: installmentIds } },
     select: { id: true },
   });
-  return prisma.taxInvoice.findMany({
+  const invoices = await prisma.taxInvoice.findMany({
     where: { OR: [{ saleId }, { paymentId: { in: payments.map((p) => p.id) } }] },
+    include: ADJUSTMENTS,
     orderBy: [{ issuedAt: "asc" }, { id: "asc" }],
   });
+  return invoices.map(withCurrentAmounts);
 }
 
 export async function getSaleDetail(id: string) {
@@ -481,7 +484,7 @@ export async function getSaleDetail(id: string) {
           recordedBy: { select: { id: true, name: true } },
           verifiedBy: { select: { id: true, name: true } },
           rejectedBy: { select: { id: true, name: true } },
-          taxInvoices: { select: { id: true, invoiceNumber: true } },
+          taxInvoices: INVOICE_NUMBERS,
           deposit: { select: { id: true, depositNumber: true } },
           ...RECEIPT_OF_PAYMENT,
         },

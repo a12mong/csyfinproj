@@ -39,6 +39,8 @@ const ENTITY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "delivery-notes", label: "ใบรับสินค้า" },
   { value: "bike-receivings", label: "ใบรับรถ" },
   { value: "purchase-invoices", label: "ใบกำกับภาษีซื้อ" },
+  { value: "tax-invoices", label: "ใบกำกับภาษีขาย" },
+  { value: "invoice-categories", label: "หมวดการปรับยอดใบกำกับ" },
   { value: "contract-imports", label: "นำเข้าสัญญาจาก Excel" },
   { value: "late-fees", label: "ค่าปรับ" },
   { value: "notifications", label: "การแจ้งเตือน" },
@@ -58,6 +60,7 @@ const RECORD_PAGES: Record<string, string> = {
   "delivery-notes": "/receiving/",
   "bike-receivings": "/receiving?open=",
   "purchase-invoices": "/purchase-invoices?open=",
+  "tax-invoices": "/tax-invoices?open=",
 };
 
 /** The record keeps days as YYYY-MM-DD and times in UTC; people read them as everywhere else. */

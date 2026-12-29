@@ -1,8 +1,10 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import type { ZodTypeAny, output } from "zod";
 import { httpError, sendError } from "../../lib/http-error.js";
-import { sampleFields } from "../../lib/shop.js";
+import { sampleFields, type Shop } from "../../lib/shop.js";
 import { requireAnyPermission, requireAuth, requirePermission, resolveUserPermissions } from "../../middleware/auth.js";
+import { invoicePapers, seesFullId } from "../tax-invoices/index.js";
+import { monthOf } from "./format.js";
 import { reportsHtml } from "./print.js";
 import { periodSchema, reportListSchema, reportSetSchema } from "./reports.schemas.js";
 import {
@@ -36,6 +38,25 @@ const answer = (handler: Handler) => (req: Request, res: Response) => {
   handler(req, res).catch((err: unknown) => sendError(res, err));
 };
 
+/** A page to print; what is wrong is said in plain text. */
+const printed = (page: (req: Request) => Promise<string>) => async (req: Request, res: Response) => {
+  try {
+    const html = await page(req);
+    res.type("html").setHeader("Cache-Control", "no-store");
+    res.send(html);
+  } catch (err: unknown) {
+    const { statusCode, message } = err as { statusCode?: number; message?: string };
+    if (!statusCode) console.error("[reports] print:", err);
+    res.status(statusCode ?? 500).type("text/plain; charset=utf-8");
+    res.send(statusCode ? message : "เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่");
+  }
+};
+
+const sampleNotice = (shop: Shop): string[] =>
+  sampleFields(shop).length > 0
+    ? ["ข้อมูลร้านบนหัวรายงานยังเป็นข้อมูลตัวอย่าง ให้ผู้ดูแลระบบแก้ที่หน้าตั้งค่าระบบก่อนใช้จริง"]
+    : [];
+
 const keysOf = (value: unknown) => parse(reportListSchema, String(value ?? "").split(",").filter(Boolean));
 
 // GET /api/v1/reports — what this user can read, and the sets
@@ -49,27 +70,28 @@ reportsRouter.get(
 
 // GET /api/v1/reports/print?reports=a,b&from=&to=&now=1
 // One page with every report. now=1 opens the print dialog at once.
-reportsRouter.get("/print", async (req, res) => {
-  try {
+reportsRouter.get("/print", printed(async (req) => {
     const keys = keysOf(req.query["reports"]);
     const { shop, dates, reports, refused } = await buildReports(keys, parse(periodSchema, req.query), await rightsOf(req));
     const notices = [
       ...(refused.length > 0
         ? [`บัญชีนี้ไม่มีสิทธิ์ดู ${refused.map(reportName).join(", ")} จึงไม่ได้พิมพ์รวมมาด้วย`]
         : []),
-      ...(sampleFields(shop).length > 0
-        ? ["ข้อมูลร้านบนหัวรายงานยังเป็นข้อมูลตัวอย่าง ให้ผู้ดูแลระบบแก้ที่หน้าตั้งค่าระบบก่อนใช้จริง"]
-        : []),
+      ...sampleNotice(shop),
     ];
-    res.type("html").setHeader("Cache-Control", "no-store");
-    res.send(reportsHtml(reports, { shop, dates, notices, printNow: req.query["now"] === "1" }));
-  } catch (err: unknown) {
-    const { statusCode, message } = err as { statusCode?: number; message?: string };
-    if (!statusCode) console.error("[reports] print:", err);
-    res.status(statusCode ?? 500).type("text/plain; charset=utf-8");
-    res.send(statusCode ? message : "เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่");
-  }
-});
+    return reportsHtml(reports, { shop, dates, notices, printNow: req.query["now"] === "1" });
+}));
+
+// GET /api/v1/reports/sales-invoices/print?from=&to=&now=1
+// For the accounting office, once a month: the sales VAT report with its list of
+// adjusted amounts, and behind it every tax invoice of the month. The invoices are
+// never printed together without that report.
+reportsRouter.get("/sales-invoices/print", printed(async (req) => {
+  const period = parse(periodSchema, req.query);
+  const { shop, dates, reports } = await buildReports(["sales_vat"], period, await rightsOf(req));
+  const papers = await invoicePapers(monthOf(period.to), { shop, dates, maskId: !(await seesFullId(req)) });
+  return reportsHtml(reports, { shop, dates, notices: sampleNotice(shop), papers, printNow: req.query["now"] === "1" });
+}));
 
 // POST /api/v1/reports/sets
 reportsRouter.post(

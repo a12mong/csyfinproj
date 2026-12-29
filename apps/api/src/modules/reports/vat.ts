@@ -4,6 +4,7 @@ import { calculateVat } from "../../lib/vat.js";
 import { LIVE_CONTRACT_STATUSES, settledBy } from "../../lib/sale-receivables.js";
 import { satang, sumOf } from "../../lib/money.js";
 import { billFiguresOf as billTotals, billLedger } from "../balances/index.js";
+import { ADJUSTMENTS, adjustmentsOf, currentFigures, difference, issuedFigures, type AdjustmentOfMonth } from "../tax-invoices/index.js";
 import { asMoments, count, dayOf, money, monthOf } from "./format.js";
 import type { Column, Report, ReportContext, Row, Sheet } from "./report.js";
 
@@ -86,6 +87,7 @@ function buyerCells(buyer: Buyer): [taxId: string, branch: string] {
 }
 
 const invoiceInclude = {
+  ...ADJUSTMENTS,
   customer: { select: { name: true, type: true, idCardNumber: true, taxBranch: true } },
   sale: { select: { status: true } },
   wholesaleBill: { select: { status: true } },
@@ -100,7 +102,8 @@ const invoiceInclude = {
 /**
  * VAT on hire purchase falls due with each installment, paid or not (Revenue
  * Code section 78(2)). The system makes the invoice when the money is approved,
- * so installments that fell due without one are not on the report.
+ * so installments that fell due without one are not on the report. An invoice
+ * counts with what it was made out for: adjusting it leaves no installment without one.
  */
 async function dueWithoutInvoice(month: ReturnType<typeof monthOf>) {
   const installments = await prisma.installment.findMany({
@@ -126,7 +129,7 @@ const billsWithoutInvoice = (month: ReturnType<typeof monthOf>) =>
 export async function salesVat(context: ReportContext): Promise<Report> {
   const { period, dates } = context;
   const month = monthOf(period.to);
-  const [invoices, uninvoiced, bills, withheld] = await Promise.all([
+  const [invoices, uninvoiced, bills, adjustments, withheld] = await Promise.all([
     prisma.taxInvoice.findMany({
       where: { issuedAt: asMoments(month) },
       include: invoiceInclude,
@@ -134,6 +137,7 @@ export async function salesVat(context: ReportContext): Promise<Report> {
     }),
     dueWithoutInvoice(month),
     billsWithoutInvoice(month),
+    adjustmentsOf(month),
     withheldSheet(context, month),
   ]);
 
@@ -142,6 +146,8 @@ export async function salesVat(context: ReportContext): Promise<Report> {
 
   const rows = invoices.map((invoice, i): Row => {
     const { customer } = invoice;
+    const { amount, vat, total } = currentFigures(invoice);
+    const adjusted = difference(issuedFigures(invoice), currentFigures(invoice)).total;
     return {
       kind: "line",
       cells: [
@@ -150,15 +156,21 @@ export async function salesVat(context: ReportContext): Promise<Report> {
         invoice.invoiceNumber,
         customer.name,
         ...buyerCells(customer),
-        money(invoice.amount),
-        money(invoice.vatAmount),
-        money(invoice.totalAmount),
-        [SOLD[invoice.type] ?? invoice.type, isCancelled(invoice) && "ยกเลิกการขาย"].filter(Boolean).join(", "),
+        money(amount),
+        money(vat),
+        money(total),
+        [
+          SOLD[invoice.type] ?? invoice.type,
+          isCancelled(invoice) && "ยกเลิกการขาย",
+          invoice.adjustments.length > 0 && `ปรับยอด ${signed(adjusted)}`,
+        ]
+          .filter(Boolean)
+          .join(", "),
       ],
     };
   });
   if (invoices.length > 0) {
-    const figures = invoices.map((i) => ({ net: Number(i.amount), vat: Number(i.vatAmount) }));
+    const figures = invoices.map(currentFigures).map(({ amount, vat }) => ({ net: amount, vat }));
     rows.push({ kind: "total", label: `รวม ${count(invoices.length)} ใบ`, cells: [...totalCells(figures), ""] });
   }
 
@@ -188,6 +200,8 @@ export async function salesVat(context: ReportContext): Promise<Report> {
     );
   }
 
+  checks.push(...adjustmentChecks(adjustments, month, context));
+
   const title = "รายงานภาษีขาย";
   const sheet = vatSheet(context, month.start, {
     title,
@@ -195,7 +209,118 @@ export async function salesVat(context: ReportContext): Promise<Report> {
     rows,
     empty: "ไม่มีใบกำกับภาษีขายในเดือนนี้",
   });
-  return { key: "sales_vat", title, sheets: withheld ? [{ ...sheet, tab: "ใบกำกับภาษีขาย" }, withheld] : [sheet], checks };
+  // Right behind the invoices: whoever gets the report sees what was adjusted
+  const adjusted = adjustments.length > 0 && adjustmentSheet(context, month, adjustments, invoices.map((i) => Number(i.totalAmount)));
+  const others = [adjusted, withheld].filter((s): s is Sheet => Boolean(s));
+  return { key: "sales_vat", title, sheets: others.length > 0 ? [{ ...sheet, tab: "ใบกำกับภาษีขาย" }, ...others] : [sheet], checks };
+}
+
+// ─── Adjusted amounts ─────────────────────────────────────────────────────────
+
+/** +1,234.50 or -1,234.50: a change always says its direction */
+const signed = (n: number) => `${n > 0 ? "+" : ""}${money(n)}`;
+
+const REAL = "ขายหรือรับเงินจริง";
+
+/** Numbers of the invoices, each once, with the amounts that no longer agree */
+const differing = (adjustments: AdjustmentOfMonth[]) => new Map(adjustments.filter((a) => a.differs).map((a) => [a.invoiceNumber, a.real]));
+
+function adjustmentChecks(adjustments: AdjustmentOfMonth[], month: ReturnType<typeof monthOf>, { dates }: ReportContext): string[] {
+  const checks: string[] = [];
+  const differ = [...differing(adjustments)];
+  if (differ.length > 0) {
+    checks.push(
+      `ใบกำกับภาษีที่ปรับแล้วยอดไม่ตรงกับที่${REAL} ${count(differ.length)} ใบ: ${differ.map(([number, real]) => `${number} (จริง ${money(real)})`).join(", ")} ใบเสร็จของลูกค้ายังเป็นยอดที่รับจริง`
+    );
+  }
+  const late = adjustments.filter((a) => dayOf(a.madeAt) >= month.end);
+  if (late.length > 0) {
+    const last = late.map((a) => a.madeAt).sort((a, b) => b.getTime() - a.getTime())[0]!;
+    checks.push(
+      `มีการปรับยอดหลังจบเดือนนี้ ${count(late.length)} รายการ ล่าสุดวันที่ ${dates.date(dayOf(last))} ถ้าส่งชุดของเดือนนี้ให้สำนักงานบัญชีไปก่อนหน้านั้นต้องส่งใหม่`
+    );
+  }
+  return checks;
+}
+
+/**
+ * Every change of the month's invoices, one line each, under the category it was
+ * booked to. With it the amounts first made out can always be worked back.
+ */
+function adjustmentSheet(
+  { shop, dates }: ReportContext,
+  month: ReturnType<typeof monthOf>,
+  adjustments: AdjustmentOfMonth[],
+  issued: number[]
+): Sheet {
+  const changeCells = (rows: AdjustmentOfMonth[]) => [
+    signed(sumOf(rows, (a) => a.difference.amount)),
+    signed(sumOf(rows, (a) => a.difference.vat)),
+    signed(sumOf(rows, (a) => a.difference.total)),
+    "",
+    "",
+  ];
+  const categories = [...new Map(adjustments.map((a) => [a.category.id, a.category.name]))];
+  const rows = categories.flatMap(([id, name]): Row[] => {
+    const own = adjustments.filter((a) => a.category.id === id);
+    return [
+      { kind: "group", text: `หมวด ${name}` },
+      ...own.map((a): Row => ({
+        kind: "line",
+        cells: [
+          `${a.number}\n${dates.date(dayOf(a.madeAt))}`,
+          dates.date(dayOf(a.issuedAt)),
+          a.invoiceNumber,
+          a.customer,
+          money(a.before.total),
+          money(a.after.total),
+          signed(a.difference.amount),
+          signed(a.difference.vat),
+          signed(a.difference.total),
+          money(a.real),
+          `${a.reason}\nโดย ${a.by}`,
+        ],
+      })),
+      { kind: "total", label: `รวมหมวด ${name} ${count(own.length)} รายการ`, cells: changeCells(own) },
+    ];
+  });
+  if (categories.length > 1) {
+    rows.push({ kind: "total", label: `รวมทุกหมวด ${count(adjustments.length)} รายการ`, cells: changeCells(adjustments) });
+  }
+  const before = sumOf(issued, (n) => n);
+  const change = sumOf(adjustments, (a) => a.difference.total);
+  const differ = differing(adjustments).size;
+  return {
+    title: "รายการปรับยอดใบกำกับภาษีขาย",
+    tab: "การปรับยอด",
+    period: `เดือนภาษี ${dates.month(month.start)}`,
+    heading: [`ชื่อผู้ประกอบการ ${shop.name}`, `เลขประจำตัวผู้เสียภาษี ${shop.tax_id}`],
+    orientation: "landscape",
+    columns: [
+      { label: "เลขที่รายการ / วันที่ปรับ", width: 22 },
+      { label: "วันที่", width: 18, group: "ใบกำกับภาษี" },
+      { label: "เลขที่", width: 32, group: "ใบกำกับภาษี" },
+      { label: "ชื่อผู้ซื้อ", width: 36 },
+      { label: "เดิม", width: 22, align: "right", group: "ยอดรวม VAT" },
+      { label: "หลังปรับ", width: 22, align: "right", group: "ยอดรวม VAT" },
+      { label: "ก่อน VAT", width: 22, align: "right", group: "ส่วนที่ปรับ" },
+      { label: "VAT", width: 19, align: "right", group: "ส่วนที่ปรับ" },
+      { label: "รวม", width: 22, align: "right", group: "ส่วนที่ปรับ" },
+      { label: REAL, width: 22, align: "right" },
+      { label: "เหตุผล / ผู้ปรับ", width: 40 },
+    ],
+    rows,
+    empty: "ไม่มีการปรับยอดในเดือนนี้",
+    summary: [
+      { label: "ยอดรวม VAT ตอนออกใบกำกับ", value: `${money(before)} บาท` },
+      { label: "ปรับยอดรวม", value: `${signed(change)} บาท` },
+      { label: "ยอดรวม VAT ในรายงานภาษีขาย", value: `${money((satang(before) + satang(change)) / 100)} บาท` },
+    ],
+    footnotes: [
+      "การปรับยอดเปลี่ยนเฉพาะใบกำกับภาษี รายการขาย เงินที่รับ และใบเสร็จรับเงินของลูกค้ายังเป็นยอดเดิม",
+      ...(differ > 0 ? [`ใบกำกับภาษี ${count(differ)} ใบในรายการนี้มียอดหลังปรับไม่ตรงกับช่อง ${REAL}`] : []),
+    ],
+  };
 }
 
 /**

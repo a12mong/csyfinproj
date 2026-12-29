@@ -14,6 +14,7 @@ export type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 //   2. lockContract  (payments, contract status, schedule edit, late fees)
 //      lockDeposits  (money customers left; after the drawer's lock, where that one is needed)
 //   3. lockCustomer  (LINE slips only, as the only lock)
+//      lockInvoice   (adjusting a tax invoice only, as the only lock before its running number)
 //   4. row updates   (payments, installments, sales of the contract, add-ons by id, motorcycles)
 //   5. running numbers (lib/doc-number.ts), and as the very last the tax invoice
 //      number (createTaxInvoice), after which nothing new is locked
@@ -58,6 +59,12 @@ export async function lockBill(tx: Tx, id: string): Promise<WholesaleBill> {
   const bill = await tx.wholesaleBill.findUnique({ where: { id } });
   if (!bill) throw httpError(404, "ไม่พบบิลขายส่ง");
   return bill;
+}
+
+/** Lock one tax invoice. 404 when it does not exist. */
+export async function lockInvoice(tx: Tx, id: string): Promise<void> {
+  const found: unknown[] = await tx.$queryRaw`SELECT id FROM tax_invoices WHERE id = ${id} FOR UPDATE`;
+  if (found.length === 0) throw httpError(404, "ไม่พบใบกำกับภาษี");
 }
 
 /** Lock deposits and return them fresh, sorted by id. 404 when one does not exist. */
