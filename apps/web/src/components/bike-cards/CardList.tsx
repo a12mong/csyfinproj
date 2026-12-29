@@ -22,7 +22,7 @@ export default function CardList({ adding, onAddingDone }: { adding: boolean; on
         setList(data);
         setError(null);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "โหลด item card ไม่สำเร็จ"));
+      .catch((err) => setError(err instanceof Error ? err.message : "โหลดรหัสรุ่นรถไม่สำเร็จ"));
   }, []);
   useEffect(load, [load]);
 
@@ -41,7 +41,7 @@ export default function CardList({ adding, onAddingDone }: { adding: boolean; on
       {error && <Notice tone="error">{error}</Notice>}
       {list && list.missing.length > 0 && (
         <section className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
-          <h2 className="text-sm font-semibold text-amber-900">รถในสต็อก {list.missing.length} แบบยังไม่มี item card</h2>
+          <h2 className="text-sm font-semibold text-amber-900">รถในสต็อก {list.missing.length} แบบยังไม่อยู่ในรายการรหัสรุ่นรถ</h2>
           <ul className="mt-1 divide-y divide-amber-200">
             {list.missing.map((m) => (
               <li key={m.motorcycle_id} className="flex items-center justify-between gap-3 py-2 text-sm">
@@ -60,7 +60,7 @@ export default function CardList({ adding, onAddingDone }: { adding: boolean; on
                       variant="link"
                       className="shrink-0"
                     >
-                      ทำการ์ด
+                      เพิ่มรหัสรุ่นรถ
                     </Button>
                   )
                 ) : (
@@ -85,7 +85,7 @@ export default function CardList({ adding, onAddingDone }: { adding: boolean; on
           {!list && !error && <li className="m-4 h-10 animate-pulse rounded-lg bg-gray-100" />}
           {list && cards.length === 0 && (
             <li className="px-4 py-10 text-center text-sm text-gray-500">
-              {list.cards.length === 0 ? "ยังไม่มี item card" : "ไม่พบ item card ที่ตรงกับคำค้น"}
+              {list.cards.length === 0 ? "ยังไม่มีรหัสรุ่นรถ" : "ไม่พบรหัสรุ่นรถที่ตรงกับคำค้น"}
             </li>
           )}
           {cards.map((c) => {

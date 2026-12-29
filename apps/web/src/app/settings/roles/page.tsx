@@ -44,7 +44,7 @@ const ACTION_LABELS: Record<string, string> = {
   edit_cost_price: "แก้ราคาทุน",
   view_selling_price: "เห็นราคาขาย",
   set_selling_price: "ตั้งราคาขายรถ",
-  edit_card: "แก้ item card รถ",
+  edit_card: "จัดการรหัสรุ่นรถ",
   view_pii: "เห็นข้อมูลส่วนบุคคลเต็ม",
   edit_schedule: "แก้ตารางค่างวด",
   send_reminder: "ส่งแจ้งเตือน",

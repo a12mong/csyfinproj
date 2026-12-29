@@ -27,7 +27,7 @@ export async function claimBike(tx: Tx, id: string, customerIds: string[]): Prom
   });
   // Its name is on every paper of the sale
   if (model === UNKNOWN_MODEL) {
-    throw httpError(409, `รถ ${chassisNumber} ยังไม่ทราบรุ่น กรุณาทำ item card ในคลังสินค้าก่อนขาย`);
+    throw httpError(409, `รถ ${chassisNumber} ยังไม่ทราบรุ่น กรุณาเพิ่มรหัสรุ่นรถในคลังสินค้าก่อนขาย`);
   }
   if (sellingPrice === null) {
     throw httpError(409, `รถ ${chassisNumber} ยังไม่ตั้งราคาขาย กรุณาตั้งในคลังสินค้าก่อนขาย`);

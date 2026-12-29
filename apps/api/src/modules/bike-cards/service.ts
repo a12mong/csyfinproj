@@ -63,7 +63,7 @@ export async function fillFromCards(tx: Tx, versions: Array<string | null | unde
 /** Refuse a second card for an SKU. */
 async function assertFree(tx: Tx, version: string, exceptId?: string) {
   const other = await tx.bikeCard.findUnique({ where: { modelVersion: version } });
-  if (other && other.id !== exceptId) throw httpError(409, `มี item card ${other.modelVersion} ${other.model} อยู่แล้ว`);
+  if (other && other.id !== exceptId) throw httpError(409, `มีรหัสรุ่นรถ ${other.modelVersion} ${other.model} อยู่แล้ว`);
 }
 
 const cardData = (input: CardInput) => ({ modelVersion: input.model_version, brand: input.brand, model: input.model });
@@ -85,7 +85,7 @@ export const createCard = async (input: CardInput) => formatCard(await change((t
 export async function updateCard(id: string, input: CardInput) {
   const card = await change(async (tx) => {
     const stored = await tx.bikeCard.findUnique({ where: { id } });
-    if (!stored) throw httpError(404, "ไม่พบ item card นี้");
+    if (!stored) throw httpError(404, "ไม่พบรหัสรุ่นรถนี้");
     await assertFree(tx, input.model_version, id);
     const next = await tx.bikeCard.update({ where: { id }, data: cardData(input) });
     if (next.modelVersion !== stored.modelVersion) {
@@ -103,9 +103,9 @@ export async function updateCard(id: string, input: CardInput) {
 export async function deleteCard(id: string) {
   await change(async (tx) => {
     const card = await tx.bikeCard.findUnique({ where: { id } });
-    if (!card) throw httpError(404, "ไม่พบ item card นี้");
+    if (!card) throw httpError(404, "ไม่พบรหัสรุ่นรถนี้");
     const using = await tx.motorcycle.count({ where: { modelVersion: card.modelVersion, status: { not: "sold" } } });
-    if (using > 0) throw httpError(409, `มีรถในสต็อก ${using} คันใช้ item card นี้อยู่ ลบไม่ได้`);
+    if (using > 0) throw httpError(409, `มีรถในสต็อก ${using} คันใช้รหัสรุ่นรถนี้อยู่ ลบไม่ได้`);
     await tx.bikeCard.delete({ where: { id } });
   });
   return { id };

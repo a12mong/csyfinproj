@@ -112,7 +112,7 @@ describe("Item cards", () => {
     // What a card says is changed at the card; the colour is the bike's own
     const path = `/motorcycles/${bikes[0]!.id}`;
     const refused = await who.call("PATCH", path, { model: "OTHER" });
-    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringContaining("item card XY1300") } });
+    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringContaining("รหัสรุ่นรถ XY1300") } });
     expect((await who.done("PATCH", path, { color: "แดงเข้ม", model_code: null })).data).toMatchObject({ color: "แดงเข้ม", modelCode: null });
     expect((await who.call("DELETE", `/bike-cards/${made.id}`)).status).toBe(409);
     await testPrisma.motorcycle.update({ where: { id: bikes[0]!.id }, data: { status: "sold" } });
