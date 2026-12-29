@@ -71,15 +71,15 @@ reportsRouter.get(
 // GET /api/v1/reports/print?reports=a,b&from=&to=&now=1
 // One page with every report. now=1 opens the print dialog at once.
 reportsRouter.get("/print", printed(async (req) => {
-    const keys = keysOf(req.query["reports"]);
-    const { shop, dates, reports, refused } = await buildReports(keys, parse(periodSchema, req.query), await rightsOf(req));
-    const notices = [
-      ...(refused.length > 0
-        ? [`บัญชีนี้ไม่มีสิทธิ์ดู ${refused.map(reportName).join(", ")} จึงไม่ได้พิมพ์รวมมาด้วย`]
-        : []),
-      ...sampleNotice(shop),
-    ];
-    return reportsHtml(reports, { shop, dates, notices, printNow: req.query["now"] === "1" });
+  const keys = keysOf(req.query["reports"]);
+  const { shop, dates, reports, refused } = await buildReports(keys, parse(periodSchema, req.query), await rightsOf(req));
+  const notices = [
+    ...(refused.length > 0
+      ? [`บัญชีนี้ไม่มีสิทธิ์ดู ${refused.map(reportName).join(", ")} จึงไม่ได้พิมพ์รวมมาด้วย`]
+      : []),
+    ...sampleNotice(shop),
+  ];
+  return reportsHtml(reports, { shop, dates, notices, printNow: req.query["now"] === "1" });
 }));
 
 // GET /api/v1/reports/sales-invoices/print?from=&to=&now=1

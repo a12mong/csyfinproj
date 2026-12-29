@@ -2116,7 +2116,7 @@ function Approval({
                     <p className="font-semibold tabular-nums text-gray-900">{group.rows.length} คัน</p>
                     {editable && (
                       <p className={`text-xs font-medium ${group.known ? "text-green-700" : "text-amber-700"}`}>
-                        {group.known ? "✓ ตรงกับ item card" : "ยังไม่มี item card"}
+                        {group.known ? "✓ ตรงกับรหัสรุ่นรถในระบบ" : "ยังไม่อยู่ในรายการรหัสรุ่นรถ"}
                       </p>
                     )}
                   </div>
@@ -2130,7 +2130,7 @@ function Approval({
                       disabled={busy}
                       onClick={() => saveBikes(group.rows.map((b) => ({ id: b.id, model_version: near.model_version })))}
                     >
-                      ใช้การ์ดนี้
+                      ใช้รหัส {near.model_version}
                     </Button>
                   </Notice>
                 )}
@@ -2163,8 +2163,8 @@ function Approval({
                     </div>
                     <p className="mt-1.5 text-xs text-gray-600">
                       {canEditCards
-                        ? "ใส่รุ่นครั้งเดียว ระบบเก็บเป็น item card ให้ คันต่อไปเติมเอง"
-                        : "อนุมัติได้เลย ผู้ที่ทำ item card ได้จะเติมให้ทีหลัง"}
+                        ? "ใส่รุ่นครั้งเดียว ระบบเพิ่มรหัสรุ่นรถให้ คันต่อไปเติมเอง"
+                        : "อนุมัติได้เลย ผู้มีสิทธิ์จัดการรหัสรุ่นรถจะเติมให้ทีหลัง"}
                     </p>
                   </div>
                 )}

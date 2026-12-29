@@ -48,21 +48,21 @@ export default function CardForm({ card, onClose, onSaved }: Props) {
 
   function save(e: FormEvent) {
     e.preventDefault();
-    void run(card.id ? "PUT" : "POST", card.id ? `/${card.id}` : "", form, "บันทึก item card แล้ว");
+    void run(card.id ? "PUT" : "POST", card.id ? `/${card.id}` : "", form, "บันทึกรหัสรุ่นรถแล้ว");
   }
 
   async function remove() {
     const ok = await confirm({
-      title: "ลบ item card นี้?",
+      title: "ลบรหัสรุ่นรถนี้?",
       text: `${form.model_version} ${form.model}`,
       confirmText: "ลบ",
       icon: "warning",
     });
-    if (ok) await run("DELETE", `/${card.id}`, undefined, "ลบ item card แล้ว");
+    if (ok) await run("DELETE", `/${card.id}`, undefined, "ลบรหัสรุ่นรถแล้ว");
   }
 
   return (
-    <FormModal open onClose={onClose} title={card.id ? `Item card ${form.model_version}` : "เพิ่ม item card"} fullOnPhone>
+    <FormModal open onClose={onClose} title={card.id ? `รหัสรุ่นรถ ${form.model_version}` : "เพิ่มรหัสรุ่นรถ"} fullOnPhone>
       <form onSubmit={save} className="space-y-4">
         <div>
           {field("model_version", "แบบ (SKU)", true)}
@@ -75,10 +75,10 @@ export default function CardForm({ card, onClose, onSaved }: Props) {
             แก้ที่นี่ครั้งเดียว รถในสต็อก {card.in_stock} คันเปลี่ยนตาม คันที่ขายแล้วคงเดิม
           </p>
         )}
-        <p className="text-xs text-gray-500">สี รหัสสี และราคาไม่อยู่ในการ์ด เพราะเป็นของรถแต่ละคัน</p>
+        <p className="text-xs text-gray-500">สี รหัสสี และราคาไม่ได้ใส่ที่นี่ เพราะเป็นของรถแต่ละคัน</p>
         <div className="flex items-center justify-between gap-3 border-t border-gray-100 pt-4">
           {card.id && !card.in_stock ? (
-            <Button onClick={remove} disabled={saving} variant="dangerLink" size="md">ลบการ์ด</Button>
+            <Button onClick={remove} disabled={saving} variant="dangerLink" size="md">ลบรหัสรุ่นรถ</Button>
           ) : (
             <Button onClick={onClose} variant="quietLink" size="md">ยกเลิก</Button>
           )}

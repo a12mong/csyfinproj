@@ -218,7 +218,7 @@ export async function updateMotorcycle(id: string, input: UpdateMotorcycleInput,
       stored.status !== "sold" && version ? await tx.bikeCard.findUnique({ where: { modelVersion: version } }) : null;
     if (card && version === stored.modelVersion) {
       const differs = (["brand", "model"] as const).some((f) => input[f] !== undefined && input[f] !== card[f]);
-      if (differs) throw httpError(409, `ยี่ห้อและรุ่นของรถคันนี้มาจาก item card ${card.modelVersion} กรุณาแก้ที่การ์ด`);
+      if (differs) throw httpError(409, `ยี่ห้อและรุ่นของรถคันนี้มาจากรหัสรุ่นรถ ${card.modelVersion} กรุณาแก้ที่หน้ารหัสรุ่นรถ`);
     }
 
     return tx.motorcycle.update({
