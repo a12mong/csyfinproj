@@ -39,6 +39,7 @@ async function noteWith(call: Caller, count: number, received = count) {
   const opened = await call("POST", "/bike-receivings", { supplier_name: "Test Supplier", received_date: "2026-12-25" });
   const id = opened.body.data.id as string;
   let note = opened.body.data;
+  await factories.photographNote(id);
   for (let n = 1; n <= count; n++) {
     note = (await call("POST", `/bike-receivings/${id}/bikes`, { chassis_number: frame(n), model: "TESTER 125" })).body.data;
   }
@@ -59,14 +60,15 @@ async function sendPhoto(call: Caller, id: string, bikeId: string, picture: Buff
   return { status: res.status, body: (await res.json()) as any };
 }
 const open = (call: Caller, url: string) => fetch(`${TEST_API_URL}/api/v1${url}`, { headers: createAuthHeader(call.token) });
-const stored = async () => (await testPrisma.receivingFile.findMany()).map((f) => f.fileName);
+const stored = async () =>
+  (await testPrisma.receivingFile.findMany({ where: { deliveryNoteBikeId: { not: null } } })).map((f) => f.fileName);
 /** How many of them are on the disk, where the tests can look at the API's */
 const folder = process.env["SECURE_UPLOAD_DIR"];
 const onDisk = (names: string[], count: number) => {
   if (folder && fs.existsSync(folder)) expect(names.filter((name) => fs.existsSync(path.join(folder, name)))).toHaveLength(count);
 };
 
-describe("Pictures of a bike's label", () => {
+describe("Pictures of a bike and its label", () => {
   it("keeps one with its bike, small, upright and without where it was taken", async () => {
     const call = await callerFor("receiving.view", "receiving.edit");
     const { id, bikes } = await noteWith(call, 2);
@@ -78,7 +80,7 @@ describe("Pictures of a bike's label", () => {
     const note = (await call("GET", `/bike-receivings/${id}`)).body.data;
     expect(note.bikes.map((b: any) => b.label_photos.map((p: any) => p.id))).toEqual([[sent.body.data.id], []]);
     // It is not a picture of the paper, and doesn't make the note a changed one
-    expect(note.files).toEqual([]);
+    expect(note.files).toHaveLength(1);
     expect(note.updated_at).toBe(before.updated_at);
 
     const answer = await open(call, `/bike-receivings/${id}/files/${sent.body.data.id}`);
@@ -113,14 +115,26 @@ describe("Pictures of a bike's label", () => {
     expect((await open(stock, `/motorcycles/${other.id}/label-photos/${photo}`)).status).toBe(404);
   });
 
-  it("refuses what is no picture, a bike that isn't received or isn't there, and more than four", async () => {
+  it("keeps one of a bike that nobody scanned, and brings it along when its row turns out to be a scanned bike", async () => {
     const call = await callerFor();
-    const { id, bikes } = await noteWith(call, 2, 1);
-    const [bike, waiting] = bikes;
+    const { id, bikes } = await noteWith(call, 1, 0);
+    const photo = (await sendPhoto(call, id, bikes[0].id)).body.data.id;
+    // The paper said 1, the label says 7
+    const scanned = (await call("POST", `/bike-receivings/${id}/scan`, { code: frame(7), method: "camera" })).body.data;
+    expect(scanned.note.bikes[1].looks_like).toBe(bikes[0].id);
+    const sent = await call("POST", `/bike-receivings/${id}/submit`, { on_paper: [{ id: scanned.scan.bike_id, paper_id: bikes[0].id }] });
+    expect(sent.body.data.bikes.map((b: any) => [b.chassis_number, b.scan_method, b.label_photos.map((p: any) => p.id)])).toEqual([
+      [frame(7), "camera", [photo]],
+    ]);
+  });
+
+  it("refuses what is no picture, a bike that isn't there, and more than four", async () => {
+    const call = await callerFor();
+    const { id, bikes } = await noteWith(call, 1);
+    const [bike] = bikes;
     expect((await sendPhoto(call, id, bike.id, Buffer.from("%PDF-1.4 x"), "application/pdf")).status).toBe(400);
     // Begins like a picture, and can't be opened
     expect((await sendPhoto(call, id, bike.id, phonePhoto.subarray(0, 400), "image/jpeg")).status).toBe(400);
-    expect((await sendPhoto(call, id, waiting.id)).status).toBe(409);
     expect((await sendPhoto(call, id, "nothing")).status).toBe(404);
     const other = await call("POST", "/bike-receivings", { supplier_name: "Test Supplier", received_date: "2026-12-25" });
     expect((await sendPhoto(call, other.body.data.id, bike.id)).status).toBe(404);
@@ -128,7 +142,7 @@ describe("Pictures of a bike's label", () => {
 
     for (let i = 0; i < 4; i++) expect((await sendPhoto(call, id, bike.id)).status).toBe(201);
     const refused = await sendPhoto(call, id, bike.id);
-    expect([refused.status, refused.body.error]).toEqual([409, "เก็บรูปป้ายได้คันละ 4 รูป ลบรูปเก่าก่อน"]);
+    expect([refused.status, refused.body.error]).toEqual([409, "เก็บรูปได้คันละ 4 รูป ลบรูปเก่าก่อน"]);
     expect(await stored()).toHaveLength(4);
   });
 

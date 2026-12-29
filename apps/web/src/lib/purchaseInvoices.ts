@@ -19,6 +19,8 @@ export interface StockBikeApi {
   color: string | null;
   status: "in_stock" | "reserved" | "sold";
   note: { id: string; note_number: string; supplier_doc_number: string | null } | null;
+  /** False: nobody compared its numbers with the bike, they were taken over from the delivery note */
+  compared: boolean;
 }
 
 export interface PurchaseInvoiceHeaderApi {

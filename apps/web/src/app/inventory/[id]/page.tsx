@@ -32,7 +32,7 @@ interface MotorcycleDetail extends Motorcycle {
   /** Says its brand, model and colour, which are corrected there */
   card?: BikeCardApi | null;
   /** Where the bike and its cost came from; null when it was not received by scanning */
-  receiving?: { note_id: string; note_number: string; condition_note: string | null; label_photos: FileApi[] } | null;
+  receiving?: { note_id: string; note_number: string; condition_note: string | null; compared: boolean; label_photos: FileApi[] } | null;
   purchaseInvoice?: { id: string; number: string; status: "draft" | "confirmed" } | null;
 }
 
@@ -384,9 +384,12 @@ export default function MotorcycleDetailPage() {
                       {
                         label: "ใบรับรถ",
                         value: (
-                          <Link href={`/receiving?open=${moto.receiving.note_id}`} className="text-primary-600 hover:underline">
-                            {moto.receiving.note_number}
-                          </Link>
+                          <>
+                            <Link href={`/receiving?open=${moto.receiving.note_id}`} className="text-primary-600 hover:underline">
+                              {moto.receiving.note_number}
+                            </Link>
+                            {!moto.receiving.compared && <span className="block text-xs text-gray-600">เลขมาจากใบส่งของ ไม่ได้เทียบกับตัวรถตอนรับ</span>}
+                          </>
                         ),
                       },
                       ...(moto.receiving.condition_note
@@ -395,7 +398,7 @@ export default function MotorcycleDetailPage() {
                       ...(moto.receiving.label_photos.length > 0
                         ? [
                             {
-                              label: "รูปป้ายตอนรับ",
+                              label: "รูปตอนรับรถ",
                               value: (
                                 <LabelPhotos
                                   bike={moto}

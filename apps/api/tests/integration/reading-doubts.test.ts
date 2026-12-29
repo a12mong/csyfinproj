@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { factories } from "../factories";
 import { createAuthHeader, generateToken, makeRequest, TEST_API_URL } from "../helpers";
+import { kindsInStock } from "../../src/modules/grn/index";
 import { drawDeliveryNote, type PrintedBike } from "../paper";
 import { testPrisma } from "../setup";
 
@@ -199,6 +200,25 @@ describe("What was read from a photo", () => {
     expect(approve.status).toBe(200);
     const stock = await testPrisma.motorcycle.findMany({ orderBy: { chassisNumber: "asc" } });
     expect(stock.map((m) => [m.engineNumber, m.modelVersion])).toEqual([["E99NE-012341", "TS5500"], [null, "TS5500"]]);
+  });
+
+  it("learns nothing from a new model that entered stock with the question about it left open", async () => {
+    const call = await callerFor();
+    const enter = async (id: string) => {
+      const sent = (await call("POST", `/bike-receivings/${id}/submit`, {})).body.data;
+      expect((await call("POST", `/bike-receivings/${id}/approve`, { expected_updated_at: sent.updated_at })).status).toBe(200);
+      return kindsInStock(testPrisma);
+    };
+    expect(await enter(await readNote(call, [[1], [2]].map(([n]) => Array.from({ length: 5 }, () => seen(n!)))))).toEqual([]);
+    expect(await testPrisma.motorcycle.count()).toBe(2);
+
+    // The next truck has the same model, and this time someone answers
+    const id = await readNote(call, [3, 4].map((n) => Array.from({ length: 5 }, () => seen(n))));
+    const [first] = (await show(call, id)).bikes;
+    await call("PATCH", `/bike-receivings/${id}/bikes`, {
+      bikes: [{ id: first.id, chassis_number: first.chassis_number, engine_number: "E35NE-012343", model_version: "TS5500", model_code: "010A" }],
+    });
+    expect((await enter(id)).map((k) => [k.start, k.version, k.engine?.prefix])).toEqual([["MLETS567111", "TS5500", "E35NE"]]);
   });
 
   it("shows a line that could not be read until the list is complete", async () => {

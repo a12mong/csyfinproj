@@ -32,19 +32,22 @@ export function pickModels(shop: Shop, count: number): Model[] {
 
 const yearOf = (day: string) => Number(day.slice(0, 4));
 
-// ─── Bikes: delivery note, scan, approval ─────────────────────────────────────
+// ─── Bikes: delivery note, a scan here and there, approval ────────────────────
 
 interface Truck {
   bikes: Bike[];
   /** Whether the delivery note lists engine numbers; otherwise only the invoice does */
   hasEngines: boolean;
-  withPhoto?: boolean;
   /** Something the clerk noticed on one of the bikes */
   damage?: string;
 }
 
-/** The clerk opens a note, types the list from the paper and ticks the bikes off by scanning. */
-export async function unload(shop: Shop, truck: Truck, scanned = truck.bikes.length): Promise<Json> {
+/**
+ * The clerk opens a note, photographs the delivery note and completes the list.
+ * `scanned`: how many bikes are compared with the paper too, which nobody has to.
+ * `missing`: how many of the last ones were not on the truck.
+ */
+export async function unload(shop: Shop, truck: Truck, scanned = truck.bikes.length, missing = 0): Promise<Json> {
   const { api } = shop;
   const who = shop.who("receiving.edit", shop.team.clerk);
   let note = await api.post(who, "/bike-receivings", {
@@ -54,10 +57,8 @@ export async function unload(shop: Shop, truck: Truck, scanned = truck.bikes.len
     expected_count: truck.bikes.length,
   });
   const path = `/bike-receivings/${note.id as string}`;
-  if (truck.withPhoto) {
-    shop.wait(2);
-    await api.sendForm(who, `${path}/files`, {}, { field: "file", image: await paper() });
-  }
+  shop.wait(2);
+  await api.sendForm(who, `${path}/files`, {}, { field: "file", image: await paper() });
   shop.wait(4);
   for (const [i, bike] of truck.bikes.entries()) {
     note = await api.post(who, `${path}/bikes`, {
@@ -74,6 +75,9 @@ export async function unload(shop: Shop, truck: Truck, scanned = truck.bikes.len
     shop.wait(1);
     const method = i % 5 === 4 ? "scanner" : "camera";
     note = (await api.post(who, `${path}/scan`, { code: bike.chassis, method })).note;
+  }
+  for (const row of missing > 0 ? (note.bikes as Json[]).slice(-missing) : []) {
+    note = await api.send(who, "PUT", `${path}/bikes/${row.id as string}/missing`, { missing: true });
   }
   return note;
 }
@@ -252,7 +256,6 @@ export function planReceiving(shop: Shop): void {
     return {
       bikes: pickModels(shop, count).map((model) => shop.factory.make(model, year)),
       hasEngines: trucks % 3 !== 0,
-      withPhoto: trucks === 2,
       ...(trucks % 4 === 1 && { damage: "บังลมหน้ามีรอยขีดข่วน แจ้งคนส่งแล้ว" }),
     };
   };
@@ -261,7 +264,9 @@ export function planReceiving(shop: Shop): void {
     const load = truck(Math.min(12, Math.max(6, FULL_FLOOR - shop.bikes.length)));
     // Once, a bike on the paper was not on the truck
     const missing = trucks === 4 ? 1 : 0;
-    let note = await submit(shop, await unload(shop, load, load.bikes.length - missing), missing);
+    // Some days there is time to scan all of them, some days for a few or none
+    const scanned = [load.bikes.length - missing, 3, 0][trucks % 3]!;
+    let note = await submit(shop, await unload(shop, load, scanned, missing), missing);
     const settle = async () => {
       const ids = await approve(shop, note, load);
       waiting.push(...ids.map((id) => ({ id, bike: shop.bikes.find((b) => b.id === id)! })));
@@ -349,11 +354,11 @@ export function planOpenReceiving(shop: Shop): void {
       invoice(shop, ids.map((id, i) => ({ id, bike: truck.bikes[i]! })), { draft: true })
     );
   });
-  // Scanned yesterday, waits for the manager to let the bikes into stock
+  // Came yesterday, two of them scanned, waits for the manager to let the bikes into stock
   shop.plan(before, 15 * 60, async () => {
-    await submit(shop, await unload(shop, load(5)));
+    await submit(shop, await unload(shop, load(5), 2));
   });
-  // On the floor right now: some bikes still to be scanned
+  // On the floor right now: not sent to the manager yet
   shop.plan(span.end, 10 * 60, async () => {
     await unload(shop, load(4), 2);
   });

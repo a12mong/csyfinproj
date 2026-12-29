@@ -14,6 +14,7 @@ import { productCode, splitCode } from "@/lib/bikeCards";
 import {
   BikeApi,
   BikeNoteApi,
+  compared,
   countColors,
   DOCUMENT_TYPES,
   DocumentReadApi,
@@ -43,23 +44,27 @@ import ReceivedBike, { type Mark } from "./ReceivedBike";
 /** A box for a code: capitals, but not its hint */
 const CODE = "font-mono uppercase placeholder:font-sans placeholder:normal-case";
 
-const STEPS = ["ใบส่งของ", "สแกนรับรถ", "อนุมัติเข้าสต็อก"];
+const STEPS = ["ใบส่งของ", "สแกนหรือถ่ายรูปรถ", "อนุมัติเข้าสต็อก"];
+/** The step that can be left out */
+const OPTIONAL = 1;
 
-function Steps({ current, onChoose }: { current: number; onChoose?: (step: number) => void }) {
+function Steps({ current, skipped, onChoose }: { current: number; skipped: boolean; onChoose?: (step: number) => void }) {
   return (
     <ol className="mb-5 flex gap-2">
       {STEPS.map((label, i) => {
-        const done = i < current;
+        const past = i < current;
+        const done = past && !(i === OPTIONAL && skipped);
         const active = i === current;
         const style = active
           ? "border-primary-600 text-primary-700"
           : done
             ? "border-green-500 text-green-700"
-            : "border-gray-200 text-gray-400";
+            : "border-gray-200 text-gray-500";
         const content = (
           <>
             <span className="mr-1.5 font-bold">{done ? "✓" : i + 1}</span>
             {label}
+            {i === OPTIONAL && !done && <span className="whitespace-nowrap font-normal"> ({past ? "ข้าม" : "ข้ามได้"})</span>}
           </>
         );
         return (
@@ -105,7 +110,7 @@ function Files({ note }: { note: BikeNoteApi }) {
   );
 }
 
-/** The pictures of a bike's label, and a button for the first one or another */
+/** The pictures of a bike or its label, and a button for the first one or another. Nothing where there are none and none can be added. */
 function BikePhotos({
   note,
   bike,
@@ -121,6 +126,8 @@ function BikePhotos({
 }) {
   const unsent = photos.unsent.filter((p) => p.bikeId === bike.id);
   const count = bike.label_photos.length + unsent.length;
+  const mayAdd = canAdd && count < MAX_LABEL_PHOTOS;
+  if (count === 0 && !mayAdd) return null;
   return (
     <div className="flex w-16 shrink-0 flex-col items-center gap-1">
       <LabelPhotos
@@ -130,24 +137,18 @@ function BikePhotos({
         unsent={unsent}
         onDelete={onDelete}
       />
-      {canAdd && count < MAX_LABEL_PHOTOS ? (
+      {mayAdd && (
         <TakePhoto
           onPhoto={(picture) => photos.add(bike.id, picture, true)}
-          aria-label={`ถ่ายรูปป้าย คัน ${bike.chassis_number.slice(-6)}`}
+          aria-label={`ถ่ายรูปรถ คัน ${bike.chassis_number.slice(-6)}`}
           className={
             count > 0
               ? "rounded py-1 text-xs font-medium text-primary-600"
               : "flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-gray-400 px-1 text-center text-xs font-medium text-primary-600 hover:border-primary-500"
           }
         >
-          {count > 0 ? "ถ่ายเพิ่ม" : "ถ่ายรูปป้าย"}
+          {count > 0 ? "ถ่ายเพิ่ม" : "ถ่ายรูปรถ"}
         </TakePhoto>
-      ) : (
-        count === 0 && (
-          <span className="flex h-16 w-16 items-center justify-center rounded-lg bg-gray-50 px-1 text-center text-xs text-gray-500">
-            ไม่มีรูปป้าย
-          </span>
-        )
       )}
     </div>
   );
@@ -178,13 +179,37 @@ const REFRESH_MS = 5000;
 const oddBikes = (note: BikeNoteApi) =>
   note.bikes.some((b) => b.on_document) ? note.bikes.filter((b) => b.received_at && !b.on_document) : [];
 
-/** Received bikes whose frame number is still only what was read from the photo */
-const uncheckedFrames = (note: BikeNoteApi) => note.bikes.filter((b) => b.received_at && frameUnsure(b));
+/** Cells and lines of the paper that nobody has looked at though they were not read clearly */
+const openDoubts = (note: BikeNoteApi) =>
+  note.bikes.filter((b) => !b.missing).reduce((sum, b) => sum + doubtsOf(b).length, 0) + note.unread.length;
 
-/** Received bikes with other cells of the paper that were not read clearly */
-const unclear = (note: BikeNoteApi) => note.bikes.filter((b) => b.received_at && !frameUnsure(b) && doubtsOf(b).length > 0);
+/** What to know before a note goes to the manager. None of it holds it up. */
+function beforeSending(note: BikeNoteApi) {
+  const { received, missing } = note.counts;
+  const byPaper = received > note.counts.compared;
+  const unlisted = Math.max(0, (note.expected_count ?? 0) - note.bikes.filter((b) => b.on_document).length);
+  const doubts = openDoubts(note);
+  return {
+    title:
+      missing > 0
+        ? `ขาดรถ ${missing} คันจากใบส่งของ ส่งเลยไหม?`
+        : byPaper
+          ? `รถมาครบ ${received} คันตามใบส่งของ?`
+          : `ส่งรถ ${received} คันให้ผู้จัดการ?`,
+    text: [
+      unlisted > 0 && `อีก ${unlisted} คันบนใบยังไม่มีในรายการ ถ้ารถมาแล้ว กลับไปพิมพ์เลขตัวถังเพิ่มก่อน`,
+      missing > unlisted && "คันที่ไม่ได้มาจะไม่เข้าสต็อก ถ้ามาส่งทีหลังให้เปิดใบรับใหม่",
+      missing === 0 && (byPaper ? "คันไหนไม่ได้มา กลับไปกด ไม่ได้มา ในรายการรถก่อน" : "ผู้จัดการจะตรวจ แล้วอนุมัติเข้าสต็อก"),
+      doubts > 0 && `ยังมี ${doubts} ช่องที่อ่านไม่ชัด ผู้จัดการจะเห็นตอนอนุมัติ`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    confirmText: missing > 0 ? `ส่งเฉพาะ ${received} คัน` : byPaper ? "มาครบ ส่งให้ผู้จัดการ" : "ส่งให้ผู้จัดการ",
+    icon: missing > 0 ? ("warning" as const) : ("question" as const),
+  };
+}
 
-/** Receiving a truckload of motorcycles on one page: delivery note, scanning, approval. */
+/** Receiving a truckload of motorcycles on one page: the delivery note, scans or pictures of the bikes for who wants them, approval. */
 export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props) {
   const { hasPermission, hasAction } = useAuth();
   const canEdit = hasPermission("receiving", "canEdit");
@@ -193,7 +218,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
   const [note, setNote] = useState<BikeNoteApi | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
-  /** The last look at the numbers that differ from the photo, before submitting */
+  /** The question which bikes on the paper the scanned ones are that are not on it, before submitting */
   const [comparing, setComparing] = useState(false);
   const [answers, setAnswers] = useState<Answers>({});
   const [busy, setBusy] = useState(false);
@@ -222,7 +247,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
   useEffect(() => {
     if (!noteId) return;
     load(noteId)
-      .then((opened) => setStep(opened.bikes.length > 0 ? 1 : 0))
+      .then((opened) => setStep(opened.counts.compared > 0 ? 1 : 0))
       .catch((err) => setLoadError(messageOf(err, "โหลดใบรับรถไม่สำเร็จ")));
   }, [noteId, load]);
 
@@ -293,47 +318,35 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
     await queue.current;
     const asked = newest.current;
     if (!asked) return;
-    const { received: got, missing } = asked.counts;
-    if (comparing || oddBikes(asked).length > 0 || uncheckedFrames(asked).length > 0 || unclear(asked).length > 0) {
+    if (asked.needs_photo) {
+      setStep(0);
+      alertError("ถ่ายรูปใบส่งของก่อน แล้วค่อยส่งให้ผู้จัดการ");
+      return;
+    }
+    let body: Record<string, unknown>;
+    if (oddBikes(asked).length > 0) {
       if (!comparing) {
         setComparing(true);
         return;
       }
-      const { on_paper, missing: left } = compare(asked, answers);
-      // Refused when the note changed since, e.g. by a scan on the other phone
-      const sent = await change("POST", `/${asked.id}/submit`, {
-        on_paper,
-        accept_missing: left > 0,
-        expected_updated_at: asked.updated_at,
-      });
-      if (sent) {
-        setComparing(false);
-        toastSuccess("ส่งให้ผู้จัดการแล้ว");
+      const { on_paper, not_on_paper, missing } = compare(asked, answers);
+      body = { on_paper, not_on_paper, accept_missing: missing > 0 };
+    } else {
+      const ok = await confirm({ ...beforeSending(asked), cancelText: "กลับ" });
+      if (!ok) return;
+      // Someone may have changed the list on another phone while the question was open
+      const now = newest.current!.counts;
+      if (now.received !== asked.counts.received || now.missing !== asked.counts.missing) {
+        alertError("รายการรถเปลี่ยนระหว่างนี้ กรุณาดูจำนวนแล้วส่งอีกครั้ง");
+        return;
       }
-      return;
+      body = { accept_missing: now.missing > 0 };
     }
-    const ok = await confirm({
-      title: missing > 0 ? `ยังขาดรถ ${missing} คัน ส่งเลยไหม?` : `รับครบ ${got} คัน ส่งให้ผู้จัดการ?`,
-      text:
-        missing > 0
-          ? "คันที่ไม่ได้สแกนจะไม่เข้าสต็อก ถ้ามาส่งทีหลังให้เปิดใบรับใหม่"
-          : "ผู้จัดการจะตรวจ แล้วอนุมัติเข้าสต็อก",
-      confirmText: missing > 0 ? `ส่งเฉพาะ ${got} คัน` : "ส่งให้ผู้จัดการ",
-      cancelText: "กลับไปสแกน",
-      icon: missing > 0 ? "warning" : "question",
-    });
-    if (!ok) return;
-    // The other phone may have scanned on while the question was open
-    const now = newest.current!.counts;
-    if (now.received !== got || now.missing !== missing) {
-      alertError("มีการสแกนเพิ่มระหว่างนี้ กรุณาดูจำนวนแล้วส่งอีกครั้ง");
-      return;
-    }
-    const sent = await change("POST", `/${asked.id}/submit`, {
-      accept_missing: missing > 0,
-      expected_updated_at: newest.current!.updated_at,
-    });
-    if (sent) toastSuccess("ส่งให้ผู้จัดการแล้ว");
+    // Refused when the note changed since, e.g. by a scan on the other phone
+    const sent = await change("POST", `/${asked.id}/submit`, { ...body, expected_updated_at: newest.current!.updated_at });
+    if (!sent) return;
+    setComparing(false);
+    toastSuccess("ส่งให้ผู้จัดการแล้ว");
   }
 
   const title = note ? `รับรถเข้า ${note.note_number}` : "รับรถเข้า";
@@ -342,37 +355,35 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
   const stage = note?.stage ?? "receiving";
   const editable = canEdit && stage === "receiving";
 
+  const send = (count: number) => (
+    <Button onClick={submit} disabled={busy || count === 0} variant="primary" size="lg">
+      {comparison && comparison.missing > 0 ? `ขาด ${comparison.missing} คัน ส่งเฉพาะ ${count} คัน` : `ส่งให้ผู้จัดการ ${count} คัน`}
+    </Button>
+  );
   const footer =
     note && editable ? (
       <div className="flex flex-wrap items-center justify-between gap-2">
         {comparison ? (
           <Button onClick={() => setComparing(false)} size="lg">
-            กลับไปสแกน
+            ← กลับ
           </Button>
         ) : step === 1 ? (
           <Button onClick={() => setStep(0)} size="lg">
-            ← แก้ใบส่งของ
+            ← ใบส่งของ
           </Button>
         ) : (
           <Button onClick={cancel} disabled={busy} variant="dangerLink" size="md">
             ยกเลิกใบรับ
           </Button>
         )}
-        {comparison ? (
-          <Button onClick={submit} disabled={busy || received === 0} variant="primary" size="lg">
-            {comparison.missing > 0 ? `ขาด ${comparison.missing} คัน ส่งเฉพาะ ${received} คัน` : `ส่งให้ผู้จัดการ ${received} คัน`}
-          </Button>
-        ) : step === 0 ? (
-          <Button onClick={() => setStep(1)} variant="primary" size="lg">
-            {received > 0
-              ? `สแกนต่อ (รับแล้ว ${received} คัน)`
-              : `ไปสแกนรถ${note.bikes.length > 0 ? ` (${note.bikes.length} คัน)` : ""}`}
-          </Button>
-        ) : (
-          <Button onClick={submit} disabled={busy || received === 0} variant="primary" size="lg">
-            สแกนเสร็จแล้ว ส่งให้ผู้จัดการ
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {step === 0 && !comparison && note.bikes.length > 0 && (
+            <Button onClick={() => setStep(1)} size="lg">
+              สแกน / ถ่ายรูปรถ
+            </Button>
+          )}
+          {send(comparison?.received ?? received)}
+        </div>
       </div>
     ) : undefined;
 
@@ -390,6 +401,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
         <>
           <Steps
             current={stage === "receiving" ? step : stage === "approved" ? 3 : 2}
+            skipped={note?.counts.compared === 0}
             onChoose={
               note && editable
                 ? (chosen) => {
@@ -410,7 +422,6 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
                 showNote(opened);
                 onChanged();
               }}
-              onStep={setStep}
             />
           ) : stage !== "receiving" ? (
             <Approval
@@ -424,7 +435,7 @@ export default function BikeReceivingModal({ noteId, onClose, onChanged }: Props
               onCancel={canEdit && stage === "submitted" ? cancel : undefined}
             />
           ) : comparison ? (
-            <Compare note={note} comparison={comparison} busy={busy} change={change} photos={photos} onAnswer={setAnswers} />
+            <Compare note={note} comparison={comparison} busy={busy} change={change} onAnswer={setAnswers} />
           ) : step === 0 ? (
             <Paper note={note} editable={editable} busy={busy} change={change} onRead={showNote} onChanged={onChanged} />
           ) : (
@@ -526,20 +537,20 @@ function SupplierNames({ names }: { names: string[] }) {
   );
 }
 
-function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void; onStep: (step: number) => void }) {
+function OpenNote({ onOpened }: { onOpened: (note: BikeNoteApi) => void }) {
   /** null until staff type one: the last supplier is a guess, which the paper may correct */
   const [typed, setTyped] = useState<string | null>(null);
   const [date, setDate] = useState(todayLocalISO());
-  const [working, setWorking] = useState<"photo" | "blank" | null>(null);
+  const [working, setWorking] = useState(false);
   const { names, latest } = useSuppliers();
   const supplier = typed ?? latest ?? "";
 
-  async function openNote(photo?: File) {
+  async function openNote(photo: File) {
     if (!supplier.trim()) {
       alertError("กรุณากรอกผู้จำหน่าย");
       return;
     }
-    setWorking(photo ? "photo" : "blank");
+    setWorking(true);
     let opened: BikeNoteApi | null = null;
     try {
       opened = (
@@ -548,32 +559,24 @@ function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void;
           body: JSON.stringify({ supplier_name: supplier.trim(), received_date: date }),
         })
       ).data;
-      if (photo) {
-        const result = await uploadFile<{ note: BikeNoteApi; read: DocumentReadApi }>(
-          `/bike-receivings/${opened.id}/files`,
-          photo
-        );
-        opened = result.note;
-        tellReading(result.read);
-        const printed = result.read.supplier_name;
-        if (typed === null && printed && printed !== opened.supplier_name) {
-          opened = (
-            await apiFetch<{ data: BikeNoteApi }>(`/bike-receivings/${opened.id}`, {
-              method: "PATCH",
-              body: JSON.stringify({ supplier_name: printed }),
-            })
-          ).data;
-        }
+      const result = await uploadFile<{ note: BikeNoteApi; read: DocumentReadApi }>(`/bike-receivings/${opened.id}/files`, photo);
+      opened = result.note;
+      tellReading(result.read);
+      const printed = result.read.supplier_name;
+      if (typed === null && printed && printed !== opened.supplier_name) {
+        opened = (
+          await apiFetch<{ data: BikeNoteApi }>(`/bike-receivings/${opened.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ supplier_name: printed }),
+          })
+        ).data;
       }
     } catch (err) {
       alertError(messageOf(err, "เปิดใบรับรถไม่สำเร็จ"));
     }
-    setWorking(null);
+    setWorking(false);
     // A photo that failed to upload can be added again on the note that is open now
-    if (opened) {
-      onStep(photo ? 0 : 1);
-      onOpened(opened);
-    }
+    if (opened) onOpened(opened);
   }
 
   return (
@@ -594,13 +597,10 @@ function OpenNote({ onOpened, onStep }: { onOpened: (note: BikeNoteApi) => void;
       </div>
       <PhotoButton
         label="ถ่ายรูปใบส่งของที่มากับรถ"
-        hint="ระบบอ่านรายการรถจากรูปให้ แล้วเริ่มสแกนได้เลย"
-        reading={working === "photo"}
+        hint="ระบบเก็บรุ่น สี เลขตัวถัง และเลขเครื่องจากใบให้ ไม่ต้องสแกนรถทีละคัน"
+        reading={working}
         onFile={openNote}
       />
-      <Button size="lg" disabled={working !== null} onClick={() => openNote()} className="w-full">
-        {working === "blank" ? "กำลังเปิดใบรับ…" : "ไม่มีรูปใบส่งของ เริ่มสแกนเลย"}
-      </Button>
     </div>
   );
 }
@@ -707,9 +707,11 @@ function Paper({
     if (await addBike(chassis)) setNewFrame("");
   }
 
+  const setMissing = (bike: BikeApi, missing: boolean) => change("PUT", `/${note.id}/bikes/${bike.id}/missing`, { missing });
+
   const [showAll, setShowAll] = useState(false);
   const listed = note.bikes.filter((b) => b.on_document);
-  const asked = listed.filter((b) => doubtsOf(b).length > 0);
+  const asked = listed.filter((b) => !b.missing && doubtsOf(b).length > 0);
   const questions = asked.reduce((sum, b) => sum + doubtsOf(b).length, 0) + note.unread.length;
   const wanted = Math.trunc(toNum(expected));
   const addBike = (chassis: string) =>
@@ -802,7 +804,7 @@ function Paper({
           <div>
             <h3 className="text-base font-semibold text-gray-900">ช่วยดู {questions} ช่อง</h3>
             <p className="text-sm text-gray-600">
-              ข้ามไปสแกนก่อนได้ ป้ายรถจะยืนยันเลขให้
+              เทียบกับภาพจากใบ ข้ามได้ ผู้จัดการจะเห็นช่องที่ยังไม่ได้ดู
               {asked.some((b) => b.doubtful.includes("chassis_number") && b.doubtful.includes("model_version")) &&
                 " รุ่นที่ร้านเพิ่งรับครั้งแรก ดูคันเดียว ระบบใช้กับคันอื่นในรุ่นให้"}
             </p>
@@ -832,19 +834,24 @@ function Paper({
                     </p>
                     <p className="text-gray-600">{countColors(group.rows.map((b) => b.color))}</p>
                   </div>
-                  <p className="shrink-0 font-semibold tabular-nums text-gray-900">{group.rows.length} คัน</p>
+                  <div className="shrink-0 text-right">
+                    <p className="font-semibold tabular-nums text-gray-900">{group.rows.length} คัน</p>
+                    {group.rows.some((b) => b.missing) && (
+                      <p className="text-xs font-medium text-red-700">ไม่ได้มา {group.rows.filter((b) => b.missing).length}</p>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
             <Button variant="link" size="md" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll} className="mt-2">
-              {showAll ? "ซ่อนรายการทุกคัน" : editable ? "ดูหรือแก้ทุกคัน" : "ดูทุกคัน"}
+              {showAll ? "ซ่อนรายการทุกคัน" : editable ? "ดูทุกคัน แก้ หรือบอกคันที่ไม่ได้มา" : "ดูทุกคัน"}
             </Button>
           </>
         )}
         {(showAll || listed.length === 0) &&
           (note.bikes.length === 0 ? (
             <p className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
-              ยังไม่มีรายการ ถ่ายรูปใบส่งของ หรือไปสแกนรถได้เลย ระบบจะเพิ่มคันที่สแกนให้เอง
+              ยังไม่มีรายการ ถ่ายรูปใบส่งของให้ระบบอ่าน หรือพิมพ์เลขตัวถังตามใบด้านล่าง
             </p>
           ) : (
             <ul className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-200">
@@ -856,6 +863,7 @@ function Paper({
                   editable={editable}
                   save={saveBike}
                   onRemove={() => change("DELETE", `/${note.id}/bikes/${bike.id}`, undefined, "ลบไม่สำเร็จ")}
+                  onMissing={(missing) => setMissing(bike, missing)}
                 />
               ))}
             </ul>
@@ -888,12 +896,12 @@ function PaperCount({ listed, expected, questions, fromPhoto }: { listed: number
   const [title, hint] = full
     ? [
         `✓ ${read}ครบ ${listed} คัน ตรงกับจำนวนบนใบ`,
-        !fromPhoto ? "" : questions > 0 ? "ช่องอื่นอ่านชัดแล้ว ไม่ต้องตรวจ" : "อ่านชัดทุกช่อง ไปสแกนรถได้เลย",
+        !fromPhoto ? "" : questions > 0 ? "ช่องอื่นอ่านชัดแล้ว ไม่ต้องตรวจ" : "อ่านชัดทุกช่อง ส่งให้ผู้จัดการได้เลย",
       ]
     : expected === null
       ? [`${read} ${listed} คัน`, "ดูว่าครบตามใบไหม หรือใส่จำนวนคันบนใบไว้ด้านล่าง ระบบเช็คให้"]
       : expected > listed
-        ? [`${read} ${listed} จาก ${expected} คัน ขาดอีก ${expected - listed} คัน`, "เพิ่มคันที่ขาดได้ด้านล่าง หรือไปสแกนเลย ระบบเพิ่มคันที่สแกนให้เอง"]
+        ? [`${read} ${listed} จาก ${expected} คัน ขาดอีก ${expected - listed} คัน`, "พิมพ์เลขตัวถังของคันที่ขาดด้านล่าง หรือถ่ายใบใหม่ให้ชัด"]
         : [`ในรายการมี ${listed} คัน แต่บนใบมี ${expected} คัน`, "ดูว่ามีคันที่เกินมาไหม หรือแก้จำนวนคันบนใบด้านล่าง"];
   return (
     <Notice role="status" tone={expected === null ? "plain" : full ? "success" : "warning"}>
@@ -910,17 +918,21 @@ function PaperRow({
   editable,
   save,
   onRemove,
+  onMissing,
 }: {
   bike: BikeApi;
   number: number;
   editable: boolean;
   save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null>;
   onRemove: () => void;
+  /** It was not on the truck, or it was after all */
+  onMissing: (missing: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const cell = { bike, disabled: !editable, save };
   return (
-    <li className="px-3 py-2.5">
+    <li className={`px-3 py-2.5 ${bike.missing ? "bg-red-50" : ""}`}>
+      {bike.missing && <p className="mb-1 text-xs font-medium text-red-700">ไม่ได้มากับรถส่งของ จะไม่เข้าสต็อก</p>}
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -964,22 +976,23 @@ function PaperRow({
           <Cell {...cell} field="engine_number" label="เลขเครื่อง" className="font-mono uppercase" />
         </div>
         {editable && !bike.received_at && (
-          <Button
-            variant="dangerLink"
-            size="sm"
-            onClick={onRemove}
-            aria-label={`ลบคัน ${bike.chassis_number}`}
-            className="col-span-2 justify-self-end lg:col-span-1"
-          >
-            ลบ
-          </Button>
+          <div className="col-span-2 flex justify-end gap-5 lg:col-span-1 lg:flex-col lg:items-end lg:gap-1">
+            {bike.on_document && (
+              <Button variant="link" size="sm" onClick={() => onMissing(!bike.missing)} aria-label={`${bike.missing ? "มาแล้ว" : "ไม่ได้มา"} คัน ${bike.chassis_number}`}>
+                {bike.missing ? "มาแล้ว" : "ไม่ได้มา"}
+              </Button>
+            )}
+            <Button variant="dangerLink" size="sm" onClick={onRemove} aria-label={`ลบคัน ${bike.chassis_number}`}>
+              ลบ
+            </Button>
+          </div>
         )}
       </div>
     </li>
   );
 }
 
-// ─── Step 2: scan the bikes ───────────────────────────────────────────────────
+// ─── Step 2, which can be left out: scan the bikes or take pictures of them ───
 
 const FEEDBACK_TONES = { ok: "success", warn: "warning", error: "error" } as const;
 
@@ -1125,9 +1138,10 @@ function Scanning({
       return;
     }
     const ok = await confirm({
-      title: "รับคันนี้โดยไม่สแกน?",
-      text: `${describe(bike)} เทียบบนตัวรถแล้วว่าเลขตัวถังเป็น ${bike.chassis_number}${bike.engine_number ? ` เลขเครื่อง ${bike.engine_number}` : ""}`,
-      confirmText: "ตรงกัน รับคันนี้",
+      title: "ดูเลขบนตัวรถแล้ว ตรงกันไหม?",
+      text: `${describe(bike)} เลขตัวถัง ${bike.chassis_number}${bike.engine_number ? ` เลขเครื่อง ${bike.engine_number}` : ""}`,
+      confirmText: "ตรงกัน",
+      cancelText: "กลับ",
     });
     if (!ok) return;
     const after = await change("PUT", `/${note.id}/bikes/${bike.id}/received`, { received: true });
@@ -1147,9 +1161,9 @@ function Scanning({
   async function undo(bike: BikeApi) {
     if (bike.label_photos.length > 0) {
       const ok = await confirm({
-        title: "ยกเลิกการรับคันนี้?",
-        text: "รูปป้ายของคันนี้จะถูกลบด้วย",
-        confirmText: "ยกเลิกการรับ",
+        title: "ยกเลิกการสแกนคันนี้?",
+        text: "รูปของคันนี้จะถูกลบด้วย",
+        confirmText: "ยกเลิกการสแกน",
         cancelText: "กลับ",
         icon: "warning",
       });
@@ -1164,6 +1178,7 @@ function Scanning({
   // A row that is probably a scanned bike, read wrongly, is nothing to look for any more
   const found = new Set(note.bikes.map((b) => b.looks_like));
   const waiting = note.bikes.filter((b) => !b.received_at && !found.has(b.id));
+  const setMissing = (bike: BikeApi, missing: boolean) => change("PUT", `/${note.id}/bikes/${bike.id}/missing`, { missing });
   const target = note.counts.on_paper;
   const percent = target > 0 ? Math.min(100, Math.round((done.length / target) * 100)) : 0;
   const odd = oddBikes(note).length;
@@ -1177,8 +1192,11 @@ function Scanning({
     <div className="grid gap-5 lg:grid-cols-2">
       <div className="space-y-3">
         <div>
+          <p className="mb-3 text-sm text-gray-600">
+            ไม่บังคับ ทำเฉพาะคันที่ทำได้ สแกนไม่ผ่านให้ถ่ายรูปรถแทน หรือข้ามไปส่งได้เลย คันที่เหลือรับตามใบส่งของ
+          </p>
           <div className="flex items-end justify-between">
-            <p className="text-sm font-medium text-gray-600">รับแล้ว</p>
+            <p className="text-sm font-medium text-gray-600">เทียบกับตัวรถแล้ว</p>
             <p className="tabular-nums text-gray-500">
               <span className="text-3xl font-bold text-gray-900">{done.length}</span>
               {target > 0 ? ` / ${target} คัน` : " คัน"}
@@ -1240,7 +1258,7 @@ function Scanning({
         )}
         {photos.unsent.some((p) => p.failed) && (
           <Notice tone="warning" role="alert" className="flex items-center justify-between gap-3">
-            <span>รูปป้าย {photos.unsent.filter((p) => p.failed).length} รูปยังส่งไม่ได้ สแกนต่อได้เลย</span>
+            <span>รูปรถ {photos.unsent.filter((p) => p.failed).length} รูปยังส่งไม่ได้ ทำต่อได้เลย</span>
             <Button onClick={photos.retry} className="shrink-0">
               ส่งอีกครั้ง
             </Button>
@@ -1263,8 +1281,8 @@ function Scanning({
           <Segments
             label="รถที่แสดง"
             options={[
-              { value: "open", label: listed ? `ยังไม่สแกน ${waiting.length}` : "ยังไม่สแกน" },
-              { value: "done", label: `สแกนแล้ว ${done.length}` },
+              { value: "open", label: listed ? `ยังไม่ได้เทียบ ${waiting.length}` : "ยังไม่ได้เทียบ" },
+              { value: "done", label: `เทียบแล้ว ${done.length}` },
             ]}
             value={filter}
             onChange={setFilter}
@@ -1272,7 +1290,7 @@ function Scanning({
         </div>
         {rows.length === 0 ? (
           <p className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
-            {filter === "done" ? "ยังไม่ได้สแกนรถ" : listed ? "สแกนครบทุกคันในใบส่งของแล้ว" : "ไม่มีรายการจากใบส่งของ คันที่สแกนจะเพิ่มให้เอง"}
+            {filter === "done" ? "ยังไม่ได้เทียบรถสักคัน ข้ามได้" : listed ? "เทียบครบทุกคันในใบส่งของแล้ว" : "ไม่มีรายการจากใบส่งของ คันที่สแกนจะเพิ่มให้เอง"}
           </p>
         ) : (
           <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
@@ -1287,16 +1305,15 @@ function Scanning({
                 onToggle={() => setOpened(opened === bike.id ? null : bike.id)}
                 onReceive={() => receiveByHand(bike)}
                 onUndo={() => undo(bike)}
+                onMissing={(missing) => setMissing(bike, missing)}
                 photos={
-                  bike.received_at && (
-                    <BikePhotos
-                      note={note}
-                      bike={bike}
-                      photos={photos}
-                      canAdd={editable && (opened === bike.id || !photos.has(bike))}
-                      onDelete={onDelete(bike)}
-                    />
-                  )
+                  <BikePhotos
+                    note={note}
+                    bike={bike}
+                    photos={photos}
+                    canAdd={editable && !bike.missing && (opened === bike.id || !photos.has(bike))}
+                    onDelete={onDelete(bike)}
+                  />
                 }
                 onSave={(changes) => saveBike(bike, changes)}
               />
@@ -1441,70 +1458,58 @@ function FrameCheck({
   );
 }
 
-/** The same on a bike's card, which shows the number already: a field only for one that is wrong */
-function FrameQuestion({
+/**
+ * The same on a bike's card, which shows the number already: the piece of paper it was read from, to look at.
+ * One that was not read clearly is asked about. Neither has to be answered.
+ */
+function FrameFromPaper({
   noteId,
   bike,
   busy,
   save,
+  onMissing,
 }: {
   noteId: string;
   bike: BikeApi;
   busy: boolean;
   save: (bike: BikeApi, changes: Record<string, unknown>) => Promise<BikeNoteApi | null>;
+  /** Left out for a bike that someone has seen */
+  onMissing?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const unclear = bike.doubtful.includes("chassis_number");
+  async function saveAndClose(...args: Parameters<typeof save>) {
+    const saved = await save(...args);
+    if (saved) setEditing(false);
+    return saved;
+  }
+  const frame = { chassis_number: bike.chassis_number };
   return (
     <div className="space-y-2">
-      <p className="text-sm text-amber-900">เลขตัวถังอ่านจากรูปใบส่งของ ตรงกับใบจริงหรือบนป้ายไหม</p>
-      {!editing && <PaperCell noteId={noteId} printed={bike.printed} cell="chassis_number" />}
+      {unclear && <p className="text-sm text-amber-900">เลขตัวถังอ่านไม่ชัด ตรงกับบนใบไหม</p>}
       {editing ? (
-        <FrameCheck noteId={noteId} bike={bike} save={save} />
+        <FrameCheck noteId={noteId} bike={bike} save={saveAndClose} />
       ) : (
-        <div className="flex gap-2">
-          <Button disabled={busy} onClick={() => setEditing(true)} className="flex-1">
-            แก้เลข
+        <PaperCell noteId={noteId} printed={bike.printed} cell="chassis_number" />
+      )}
+      {!editing && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {unclear && (
+            <Button variant="successPlain" disabled={busy} onClick={() => save(bike, frame)}>
+              ตรงกัน
+            </Button>
+          )}
+          <Button variant="link" size="md" disabled={busy} onClick={() => setEditing(true)}>
+            แก้เลขตัวถัง
           </Button>
-          <Button
-            variant="successPlain"
-            disabled={busy}
-            onClick={() => save(bike, { chassis_number: bike.chassis_number })}
-            className="flex-1"
-          >
-            ตรงกัน
-          </Button>
+          {onMissing && (
+            <Button variant="dangerLink" size="md" disabled={busy} onClick={onMissing}>
+              คันนี้ไม่ได้มา
+            </Button>
+          )}
         </div>
       )}
     </div>
-  );
-}
-
-/** Says of several bikes at once that their frame numbers are right. One that was not read clearly is compared by itself. */
-function AllFramesRight({
-  note,
-  bikes,
-  busy,
-  change,
-}: {
-  note: BikeNoteApi;
-  bikes: BikeApi[];
-  busy: boolean;
-  change: Change;
-}) {
-  const clear = bikes.filter((b) => !b.doubtful.includes("chassis_number"));
-  if (clear.length < 2) return null;
-  return (
-    <Button
-     
-      disabled={busy}
-      onClick={() =>
-        change("PATCH", `/${note.id}/bikes`, { bikes: clear.map((b) => ({ id: b.id, chassis_number: b.chassis_number })) })
-      }
-      variant="link"
-      size="md"
-    >
-      ตรงกันทั้ง {clear.length} คัน{clear.length < bikes.length && "ที่อ่านชัด"}
-    </Button>
   );
 }
 
@@ -1518,6 +1523,7 @@ function ScanRow({
   onToggle,
   onReceive,
   onUndo,
+  onMissing,
   onSave,
 }: {
   noteId: string;
@@ -1526,11 +1532,12 @@ function ScanRow({
   differs: boolean;
   open: boolean;
   editable: boolean;
-  /** Of its label */
+  /** Of the bike or its label */
   photos: ReactNode;
   onToggle: () => void;
   onReceive: () => void;
   onUndo: () => void;
+  onMissing: (missing: boolean) => void;
   onSave: (changes: Record<string, unknown>) => Promise<BikeNoteApi | null>;
 }) {
   return (
@@ -1554,8 +1561,9 @@ function ScanRow({
             {bike.condition_note && <span className="block text-xs text-red-600">ตำหนิ: {bike.condition_note}</span>}
             {/* Under the numbers: beside them they would cover them on a phone */}
             <span className="flex flex-wrap gap-1">
+              {bike.missing && <Badge tone="red">ไม่ได้มา</Badge>}
               {differs && <Badge>ไม่ตรงกับรูป</Badge>}
-              {bike.scan_method === "manual" && <Badge>รับด้วยมือ</Badge>}
+              {bike.scan_method === "manual" && <Badge>เทียบด้วยตา</Badge>}
               {bike.received_at && bike.doubtful.includes("chassis_number") && <Badge tone="amber">เทียบเลขตัวถัง</Badge>}
             </span>
           </span>
@@ -1587,12 +1595,17 @@ function ScanRow({
           <ConditionNote bike={bike} onSave={onSave} />
           {bike.received_at ? (
             <Button onClick={onUndo} variant="dangerLink" size="md">
-              ยกเลิกการรับคันนี้
+              ยกเลิกการสแกนคันนี้
             </Button>
           ) : (
-            <Button onClick={onReceive} size="lg" className="w-full">
-              บาร์โค้ดอ่านไม่ได้ รับคันนี้ด้วยมือ
-            </Button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Button variant="successPlain" onClick={onReceive}>
+                ดูเลขบนตัวรถแล้ว ตรงกัน
+              </Button>
+              <Button onClick={() => onMissing(!bike.missing)} variant={bike.missing ? "link" : "dangerLink"} size="md">
+                {bike.missing ? "คันนี้มาแล้ว" : "คันนี้ไม่ได้มา"}
+              </Button>
+            </div>
           )}
         </div>
       )}
@@ -1625,7 +1638,7 @@ function ConditionNote({
   );
 }
 
-// ─── Before submitting: the numbers that differ from the photo, all at once ───
+// ─── Before submitting: scanned numbers that are not on the paper, all at once ───
 
 /** What staff said about a scanned bike: the row of the paper it is, or one of these */
 const UNREAD = "unread";
@@ -1634,12 +1647,14 @@ type Answers = Record<string, string>;
 
 interface Comparison {
   rows: Array<{ bike: BikeApi; answer: string; paper: BikeApi | null }>;
-  /** Rows of the paper that no scanned bike is */
+  /** Rows of the paper that no scanned bike is. They are received too, but for the missing ones */
   open: BikeApi[];
+  received: number;
   missing: number;
   extra: number;
   /** For the API */
   on_paper: Array<{ id: string; paper_id: string | null }>;
+  not_on_paper: string[];
 }
 
 /** Staff's answers, completed with what is most likely, so that usually nothing has to be chosen. */
@@ -1667,13 +1682,17 @@ function compare(note: BikeNoteApi, answers: Answers): Comparison {
   for (const row of rows) if (row.paper) open.delete(row.paper.id);
   const onPaper = rows.filter((row) => row.answer !== NOT_ON_PAPER);
   const added = rows.filter((row) => row.answer === UNREAD).length;
-  const found = paper.filter((b) => b.received_at).length + onPaper.length;
+  const left = [...open.values()];
+  const found = paper.filter((b) => b.received_at).length + left.filter((b) => !b.missing).length + onPaper.length;
+  const extra = rows.length - onPaper.length;
   return {
     rows,
-    open: [...open.values()],
+    open: left,
+    received: found + extra,
     missing: Math.max(paper.length + added, note.expected_count ?? 0) - found,
-    extra: rows.length - onPaper.length,
+    extra,
     on_paper: onPaper.map((row) => ({ id: row.bike.id, paper_id: row.paper?.id ?? null })),
+    not_on_paper: rows.filter((row) => row.answer === NOT_ON_PAPER).map((row) => row.bike.id),
   };
 }
 
@@ -1691,19 +1710,16 @@ function Compare({
   comparison,
   busy,
   change,
-  photos,
   onAnswer,
 }: {
   note: BikeNoteApi;
   comparison: Comparison;
   busy: boolean;
   change: Change;
-  photos: PhotoQueue;
   onAnswer: (update: (all: Answers) => Answers) => void;
 }) {
-  const { rows, open, missing, extra } = comparison;
+  const { rows, open, received, missing, extra } = comparison;
   const papers = [...rows.flatMap((row) => row.paper ?? []), ...open];
-  const agreeing = note.counts.received - rows.length;
   const answer = (id: string, value: string) =>
     onAnswer((all) => {
       // A row of the paper is one bike: choosing it here takes it from the bike that had it
@@ -1711,64 +1727,20 @@ function Compare({
       return { ...Object.fromEntries(others), [id]: value };
     });
   const left = rows.filter((row) => row.answer === NOT_ON_PAPER);
-  // Those that were not read clearly first
-  const unchecked = [...uncheckedFrames(note)].sort((a, b) => Number(b.doubtful.includes("chassis_number")) - Number(a.doubtful.includes("chassis_number")));
-  const doubted = unclear(note).filter((bike) => !rows.some((row) => row.bike.id === bike.id));
-  const toLook = rows.length + unchecked.length + doubted.length;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold text-gray-900">
-            {toLook > 0 ? `ดูใบส่งของอีกครั้ง ${toLook} คัน` : "✓ ตรงกับใบส่งของทุกคันแล้ว"}
+            {rows.length > 0 ? `สแกนแล้วเลขไม่ตรงกับใบส่งของ ${rows.length} คัน` : "✓ ตรงกับใบส่งของแล้ว"}
           </h3>
           <p className="mt-1 text-sm text-gray-600">
-            {agreeing - unchecked.length - doubted.length > 0 && `อีก ${agreeing - unchecked.length - doubted.length} คันตรงกับใบแล้ว `}
-            {rows.length > 0 && "ระบบใช้เลขที่สแกนจากป้ายรถ ถ้าจับคู่ให้ถูกแล้วกดส่งได้เลย"}
+            {rows.length > 0 && "ระบบใช้เลขที่สแกนจากป้ายรถ ดูว่าเป็นคันไหนในใบ ถ้าจับคู่ให้ถูกแล้วกดส่งได้เลย"}
           </p>
         </div>
         <Files note={note} />
       </div>
-
-      {unchecked.length > 0 && (
-        <Notice tone="warning">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h4 className="text-sm font-semibold text-gray-900">เลขตัวถังที่อ่านจากรูป {unchecked.length} คัน</h4>
-            <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} />
-          </div>
-          <p className="mb-2 text-xs text-gray-600">
-            บาร์โค้ดบนป้ายไม่มีเลขตัวถังเต็ม เทียบกับตัวรถ รูปป้าย หรือใบส่งของ คันที่ยังไม่ได้เทียบ ผู้จัดการจะเห็นตอนอนุมัติ
-          </p>
-          <ul className="space-y-3">
-            {unchecked.map((bike) => (
-              <li key={bike.id} className="flex items-start gap-3">
-                <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 sm:grid-cols-[1fr_2fr_1fr] sm:items-center">
-                  <ModelColor bike={bike} />
-                  <FrameCheck noteId={note.id} bike={bike} save={(b, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })} />
-                  <Engine number={bike.engine_number} />
-                </div>
-                <BikePhotos note={note} bike={bike} photos={photos} canAdd />
-              </li>
-            ))}
-          </ul>
-        </Notice>
-      )}
-
-      {doubted.length > 0 && (
-        <section className="space-y-2">
-          <div>
-            <h4 className="text-sm font-semibold text-gray-900">ช่องที่อ่านจากรูปไม่ชัด</h4>
-            <p className="text-xs text-gray-600">ข้ามได้ เลขเครื่องที่ยังไม่มีใครดู จะไม่เข้าสต็อก รอใบกำกับหรือคนใส่จากตัวรถ</p>
-          </div>
-          <PaperDoubts
-            note={note}
-            bikes={doubted}
-            busy={busy}
-            save={(b, changes) => change("PATCH", `/${note.id}/bikes`, { bikes: [{ id: b.id, ...changes }] })}
-          />
-        </section>
-      )}
 
       {rows.length > 0 && <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
         {rows.map(({ bike, answer: value, paper }) => (
@@ -1822,20 +1794,30 @@ function Compare({
       )}
 
       {open.length > 0 && (
-        <div className="rounded-xl border border-red-200 px-4 py-3 text-sm">
-          <p className="font-medium text-red-700">อยู่ในใบส่งของแต่ยังไม่ได้สแกน จะไม่เข้าสต็อก</p>
-          <ul className="mt-1 space-y-0.5">
+        <section>
+          <h4 className="text-sm font-semibold text-gray-900">อยู่ในใบแต่ยังไม่ได้สแกน {open.length} คัน</h4>
+          <p className="text-xs text-gray-600">รับตามใบส่งของ ถ้าคันไหนไม่ได้มา หรือเป็นคันเดียวกับด้านบน บอกก่อนส่ง</p>
+          <ul className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-200">
             {open.map((b) => (
-              <li key={b.id}>
+              <li key={b.id} className={`flex items-center justify-between gap-3 px-4 py-2.5 ${b.missing ? "bg-red-50" : ""}`}>
                 <BikeFacts bike={b} />
+                <Button
+                  variant="link"
+                  size="md"
+                  disabled={busy}
+                  onClick={() => change("PUT", `/${note.id}/bikes/${b.id}/missing`, { missing: !b.missing })}
+                  className="shrink-0"
+                >
+                  {b.missing ? "มาแล้ว" : "ไม่ได้มา"}
+                </Button>
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       )}
 
       <div className="grid grid-cols-3 gap-3">
-        <Stat dense label="รับแล้ว" value={`${note.counts.received} คัน`} tone="green" />
+        <Stat dense label="รับ" value={`${received} คัน`} tone="green" />
         <Stat dense label="ขาดจากใบ" value={`${missing} คัน`} tone={missing > 0 ? "red" : "gray"} />
         <Stat dense label="เกินจากใบ" value={`${extra} คัน`} tone={extra > 0 ? "amber" : "gray"} />
       </div>
@@ -1871,9 +1853,9 @@ function groupByCard(bikes: BikeApi[]) {
 /** What was not read clearly, but for the frame number, which is asked by itself */
 const otherDoubts = (bike: BikeApi) => (bike.received_at ? doubtsOf(bike).filter((d) => d.cell !== "chassis_number") : []);
 
-/** Why a bike is worth a look before it is approved, the most pressing first. Only the first one has to be settled. */
+/** Why a bike is worth a look before it is approved, the most pressing first. None of it has to be settled. */
 const REASONS: Array<Mark & { of: (bike: BikeApi, note: BikeNoteApi) => boolean }> = [
-  { text: "ยังไม่ได้เทียบเลขตัวถัง", tone: "look", of: frameUnsure },
+  { text: "เลขตัวถังอ่านไม่ชัด", tone: "look", of: (bike) => bike.doubtful.includes("chassis_number") },
   { text: "ไม่อยู่ในใบส่งของ", tone: "look", of: (bike, note) => oddBikes(note).includes(bike) },
   { text: "มีตำหนิ", tone: "bad", of: (bike) => !!bike.condition_note },
   { text: "มีช่องที่อ่านจากรูปไม่ชัด", tone: "look", of: (bike) => otherDoubts(bike).length > 0 },
@@ -1913,10 +1895,11 @@ function Approval({
   const canPrice = hasAction("inventory", "set_selling_price");
   const received = note.bikes.filter((b) => b.received_at);
   const missing = note.bikes.filter((b) => !b.received_at);
-  const damaged = received.filter((b) => b.condition_note);
+  const byPaper = received.filter((b) => !compared(b));
+  /** On the paper, without a number on the list */
+  const unlisted = Math.max(0, note.counts.missing - missing.length);
   const waiting = note.stage === "submitted";
   const editable = waiting && canApprove;
-  const unchecked = uncheckedFrames(note);
 
   const groups = groupByCard(received);
   const [forms, setForms] = useState<Record<string, Partial<CardForm>>>({});
@@ -1928,7 +1911,6 @@ function Approval({
     setForms((all) => ({ ...all, [key]: { ...all[key], ...patch } }));
 
   async function approve() {
-    if (unchecked.length > 0) return alertError(`เทียบเลขตัวถังอีก ${unchecked.length} คันกับใบส่งของก่อน (ปุ่ม ตรงกัน ในการ์ดของรถ)`);
     const bikes: Array<Record<string, unknown>> = [];
     const cards: Array<Record<string, unknown>> = [];
     for (const group of groups.filter((g) => !g.known)) {
@@ -1939,10 +1921,19 @@ function Approval({
       for (const bike of group.rows) bikes.push({ id: bike.id, model: model || null, model_version });
       if (canEditCards && model_version && model) cards.push({ model_version, brand: group.rows[0]!.brand, model });
     }
+    const unclear = (field: string) => received.filter((b) => b.doubtful.includes(field)).length;
+    const [frames, engines] = [unclear("chassis_number"), unclear("engine_number")];
     const ok = await confirm({
       title: `อนุมัติรถ ${received.length} คันเข้าสต็อก?`,
-      text: "ขายได้เมื่อเจ้าของร้านตั้งราคาขายแล้ว ส่วนต้นทุนมาจากใบกำกับภาษีซื้อ หลังอนุมัติจะแก้ใบรับไม่ได้",
+      text: [
+        frames > 0 && `เลขตัวถัง ${frames} คันอ่านไม่ชัดและยังไม่มีใครดู`,
+        engines > 0 && `เลขเครื่อง ${engines} คันอ่านไม่ชัด จะเว้นว่างไว้ รอใบกำกับหรือใส่จากตัวรถ`,
+        "ขายได้เมื่อเจ้าของร้านตั้งราคาขายแล้ว ส่วนต้นทุนมาจากใบกำกับภาษีซื้อ หลังอนุมัติจะแก้ใบรับไม่ได้",
+      ]
+        .filter(Boolean)
+        .join(" · "),
       confirmText: "อนุมัติเข้าสต็อก",
+      icon: frames > 0 ? "warning" : "question",
     });
     if (!ok) return;
     const body = { expected_updated_at: note.updated_at, ...(bikes.length > 0 && { bikes }), ...(cards.length > 0 && { cards }) };
@@ -1952,6 +1943,7 @@ function Approval({
   }
 
   const saveBikes = (changes: Array<Record<string, unknown>>) => change("PATCH", `/${note.id}/bikes`, { bikes: changes });
+  const setMissing = (bike: BikeApi, value: boolean) => change("PUT", `/${note.id}/bikes/${bike.id}/missing`, { missing: value });
 
   const [returning, setReturning] = useState(false);
   const [reason, setReason] = useState("");
@@ -1972,7 +1964,11 @@ function Approval({
 
   const card = (bike: BikeApi) => {
     const marks: Mark[] = REASONS.filter((r) => r.of(bike, note));
-    if (bike.scan_method === "manual") marks.push({ text: "รับด้วยมือ", tone: "plain" });
+    marks.push(
+      compared(bike)
+        ? { text: bike.scan_method === "manual" ? "เทียบด้วยตาแล้ว" : "สแกนแล้ว", tone: "good" }
+        : { text: "ไม่ได้เทียบกับตัวรถ", tone: "plain" }
+    );
     if (note.stage === "approved") {
       marks.push(
         !bike.invoice
@@ -1986,7 +1982,7 @@ function Approval({
     const form = typed.get(bike.id);
     const shown = form ? { ...bike, model: form.model.trim() || null, model_version: bike.model_version ?? (splitCode(form.code).model_version || null) } : bike;
     const save = (b: BikeApi, changes: Record<string, unknown>) => saveBikes([{ id: b.id, ...changes }]);
-    const askFrame = editable && frameUnsure(bike);
+    const showFrame = editable && (frameUnsure(bike) || !compared(bike));
     const doubts = editable ? otherDoubts(bike) : [];
     const askColor = editable && !bike.color && !doubts.some((d) => d.cell === "color");
     return (
@@ -2009,9 +2005,17 @@ function Approval({
           />
         }
       >
-        {(askFrame || askColor || doubts.length > 0) && (
+        {(showFrame || askColor || doubts.length > 0) && (
           <div className="mt-3 space-y-3 border-t border-gray-100 pt-3">
-            {askFrame && <FrameQuestion noteId={note.id} bike={bike} busy={busy} save={save} />}
+            {showFrame && (
+              <FrameFromPaper
+                noteId={note.id}
+                bike={bike}
+                busy={busy}
+                save={save}
+                onMissing={compared(bike) ? undefined : () => void setMissing(bike, true)}
+              />
+            )}
             {doubts.map((doubt) => (
               <DoubtField key={doubt.cell} noteId={note.id} bike={bike} doubt={doubt} busy={busy} save={save} />
             ))}
@@ -2062,33 +2066,43 @@ function Approval({
             tone={invoiced < received.length ? "amber" : "green"}
           />
         ) : (
-          <Stat dense label="มีตำหนิ" value={`${damaged.length} คัน`} tone={damaged.length > 0 ? "red" : "gray"} />
+          <Stat
+            dense
+            label="เทียบกับตัวรถแล้ว"
+            value={`${note.counts.compared} / ${received.length}`}
+            tone={byPaper.length > 0 ? "amber" : "green"}
+          />
         )}
       </div>
 
-      {look.length > 0 && (
-        <BikeSection
-          title={`รถที่ควรดูก่อน ${look.length} คัน`}
-          hint={
-            editable &&
-            unchecked.length > 0 && (
-              <Notice tone="warning" className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <p>เลขตัวถัง {unchecked.length} คันอ่านจากรูป ยังไม่มีใครเทียบ ต้องเทียบก่อนจึงอนุมัติได้</p>
-                <AllFramesRight note={note} bikes={unchecked} busy={busy} change={change} />
-              </Notice>
-            )
-          }
-        >
-          {look.map(card)}
-        </BikeSection>
+      {editable && byPaper.length > 0 && (
+        <Notice tone="plain">
+          <p className="font-semibold">
+            {byPaper.length === received.length ? `ทั้ง ${received.length} คัน` : `${byPaper.length} จาก ${received.length} คัน`}
+            ยังไม่ได้เทียบกับตัวรถ
+          </p>
+          <p className="mt-0.5">รับตามใบส่งของ ดูเลขตัวถังบนการ์ดกับภาพจากใบ ถ้าตรงกันอนุมัติได้เลย</p>
+        </Notice>
       )}
+      {waiting && unlisted > 0 && (
+        <Notice tone="warning">
+          บนใบมีอีก {unlisted} คันที่ไม่มีในรายการ จะไม่เข้าสต็อก ถ้ารถมาแล้วให้ส่งกลับไปเพิ่มเลขตัวถัง
+        </Notice>
+      )}
+      {look.length > 0 && <BikeSection title={`รถที่ควรดูก่อน ${look.length} คัน`}>{look.map(card)}</BikeSection>}
       {missing.length > 0 && (
         <BikeSection
           title={`ขาดจากใบส่งของ ${missing.length} คัน`}
-          hint={<p className="text-sm text-gray-600">อยู่ในใบแต่ไม่ได้สแกน จะไม่เข้าสต็อก</p>}
+          hint={<p className="text-sm text-gray-600">อยู่ในใบแต่ไม่ได้มากับรถส่งของ จะไม่เข้าสต็อก</p>}
         >
           {missing.map((b) => (
-            <ReceivedBike key={b.id} bike={b} marks={[]} tone="bad" />
+            <ReceivedBike key={b.id} bike={b} marks={[]} tone="bad">
+              {editable && (
+                <Button variant="link" size="md" disabled={busy} onClick={() => setMissing(b, false)} className="mt-3 self-start">
+                  คันนี้มาแล้ว รับเข้าด้วย
+                </Button>
+              )}
+            </ReceivedBike>
           ))}
         </BikeSection>
       )}
@@ -2175,7 +2189,7 @@ function Approval({
       </section>
 
       {fine.length > 0 && (
-        <BikeSection title={look.length > 0 ? `รถที่เรียบร้อยแล้ว ${fine.length} คัน` : `รถที่รับ ${fine.length} คัน`}>{fine.map(card)}</BikeSection>
+        <BikeSection title={look.length > 0 ? `รถคันอื่น ${fine.length} คัน` : `รถที่รับ ${fine.length} คัน`}>{fine.map(card)}</BikeSection>
       )}
 
       {note.stage === "approved" && (
@@ -2223,7 +2237,7 @@ function Approval({
                 </Button>
               )}
             </div>
-            <Button onClick={approve} disabled={busy} variant="success" size="lg">
+            <Button onClick={approve} disabled={busy || received.length === 0} variant="success" size="lg">
               อนุมัติเข้าสต็อก {received.length} คัน
             </Button>
             <p className="w-full text-right text-xs text-gray-500">ไม่ต้องใส่ราคา เจ้าของร้านตั้งราคาขายทีละคันในคลังสินค้า</p>

@@ -155,7 +155,7 @@ export async function verify(prisma: PrismaClient, api: Api, shop: Shop): Promis
   waiting["deposit payouts"] = (await prisma.depositPayout.count({ where: { cashEntryId: null, status: "pending" } }));
   waiting["deposits held"] = await prisma.customerDeposit.count({ where: { closedAt: null } });
   waiting["bikes to approve"] = await prisma.deliveryNote.count({ where: { status: "pending", bikeScan: true, submittedAt: { not: null } } });
-  waiting["bikes being scanned"] = await prisma.deliveryNote.count({ where: { status: "pending", bikeScan: true, submittedAt: null } });
+  waiting["bikes being received"] = await prisma.deliveryNote.count({ where: { status: "pending", bikeScan: true, submittedAt: null } });
   waiting["parts to check"] = await prisma.deliveryNote.count({ where: { status: "pending", bikeScan: false } });
   waiting["draft purchase invoices"] = await prisma.purchaseInvoice.count({ where: { status: "draft" } });
   waiting["finance money expected"] = await prisma.payment.count({

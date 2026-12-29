@@ -23,7 +23,7 @@ interface DeliveryNoteListItem extends DeliveryNoteHeaderApi {
   bike_count?: number;
   expected_count: number | null;
   submitted_at: string | null;
-  /** Only on notes whose bikes are scanned */
+  /** Only on notes of the new receiving window */
   bike_progress?: { listed: number; received: number; invoiced: number };
 }
 
@@ -83,7 +83,7 @@ function BikeNotes({ notes, onOpen }: { notes: DeliveryNoteListItem[]; onOpen: (
               : note.submitted_at || !progress
                 ? "submitted"
                 : "receiving";
-        const target = Math.max(progress?.listed ?? 0, note.expected_count ?? 0);
+        const target = Math.max(progress?.listed ?? 0, progress?.received ?? 0, note.expected_count ?? 0);
         const row = (
           <>
             <span className="min-w-0 sm:col-span-4">
@@ -99,9 +99,12 @@ function BikeNotes({ notes, onOpen }: { notes: DeliveryNoteListItem[]; onOpen: (
             </span>
             <span className="justify-self-end text-right text-sm sm:col-span-3 sm:justify-self-start sm:text-left">
               <span className="block font-semibold tabular-nums text-gray-900">
-                {stage === "receiving" && target > 0 ? `สแกนแล้ว ${progress?.received ?? 0}/${target}` : progress?.received ?? note.bike_count ?? 0}{" "}
-                คัน
+                {stage === "receiving" ? target : progress?.received ?? note.bike_count ?? 0} คัน
               </span>
+              {/* Before it is submitted these are the bikes compared with the paper, which can be left out */}
+              {stage === "receiving" && !!progress?.received && (
+                <span className="block text-xs text-gray-600">เทียบกับตัวรถแล้ว {progress.received}</span>
+              )}
               {stage === "approved" &&
                 progress &&
                 (progress.invoiced < progress.received ? (

@@ -23,6 +23,7 @@ const engine = (n: number) => `E00AA-${String(n).padStart(6, "0")}`;
 /** Bikes in stock through the receiving screens; returns their motorcycle ids. */
 async function receive(call: Call, numbers: number[]): Promise<string[]> {
   const note = (await call("POST", "/bike-receivings", { supplier_name: "Test Supplier", received_date: "2026-12-25" })).body.data;
+  await factories.photographNote(note.id);
   for (const n of numbers) {
     expect((await call("POST", `/bike-receivings/${note.id}/scan`, { code: frame(n), method: "scanner" })).status).toBe(200);
   }

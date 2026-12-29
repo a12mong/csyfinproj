@@ -3,8 +3,8 @@ import { ApiError } from "@/lib/api";
 import { BikeApi, FileApi, messageOf, uploadFile } from "@/lib/bikeReceiving";
 import { alertError } from "@/lib/swal";
 
-// The picture of a bike's label, kept beside the number that was read from it.
-// It is sent behind the scanning, which never waits for it.
+// The pictures of a bike: its label, kept beside the number that was read from it,
+// or the bike itself. They are sent behind the scanning, which never waits for them.
 
 /** As many as the API keeps of one bike */
 export const MAX_LABEL_PHOTOS = 4;
@@ -58,7 +58,7 @@ export interface UnsentPhoto {
 
 export interface LabelPhotos {
   unsent: UnsentPhoto[];
-  /** Whether there is a picture of its label, sent or not */
+  /** Whether there is a picture of it, sent or not */
   has: (bike: BikeApi) => boolean;
   /** `byHand`: someone pressed a button for it and wants to know when it can't be kept */
   add: (bikeId: string, picture: Promise<Blob | null>, byHand?: boolean) => void;
@@ -106,7 +106,7 @@ export function useLabelPhotos(noteId: string | null, onSent: (noteId: string) =
           const status = err instanceof ApiError ? err.status : 0;
           // Its bike was taken off the list meanwhile, or the picture can't be opened: trying again won't help
           if (status === 400 || status === 404 || status === 409) {
-            if (photo.byHand) alertError(messageOf(err, "เก็บรูปป้ายไม่สำเร็จ"));
+            if (photo.byHand) alertError(messageOf(err, "เก็บรูปไม่สำเร็จ"));
             return remove((p) => p.key === key);
           }
           const pause = RETRY_AFTER_MS[attempt];

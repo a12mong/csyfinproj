@@ -131,6 +131,7 @@ export async function getMotorcycle(id: string) {
       deliveryNoteBike: {
         select: {
           conditionNote: true,
+          scanMethod: true,
           deliveryNote: { select: { id: true, noteNumber: true } },
           labelPhotos: { orderBy: { createdAt: "asc" } },
         },
@@ -155,6 +156,8 @@ export async function getMotorcycle(id: string) {
       note_id: received.deliveryNote.id,
       note_number: received.deliveryNote.noteNumber,
       condition_note: received.conditionNote,
+      /** False: its numbers were taken over from the delivery note */
+      compared: received.scanMethod !== "document",
       /** Sent by GET /motorcycles/:id/label-photos/:fileId */
       label_photos: received.labelPhotos.map(formatFile),
     },

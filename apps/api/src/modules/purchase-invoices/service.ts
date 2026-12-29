@@ -38,6 +38,7 @@ const bikeSelect = {
     select: {
       conditionNote: true,
       sortOrder: true,
+      scanMethod: true,
       deliveryNote: { select: { id: true, noteNumber: true, supplierDocNumber: true } },
     },
   },
@@ -58,6 +59,8 @@ function formatBike(m: StockBike) {
     year: m.year,
     status: m.status,
     note: note ? { id: note.id, note_number: note.noteNumber, supplier_doc_number: note.supplierDocNumber } : null,
+    /** False: its numbers were taken over from the delivery note */
+    compared: m.deliveryNoteBike?.scanMethod !== "document",
   };
 }
 
@@ -270,9 +273,11 @@ export async function availableBikes(invoiceId?: string) {
 // ─── Reading the paper ────────────────────────────────────────────────────────
 
 /**
- * Read an invoice (photo or PDF) and find its bikes among those received. The
- * frame numbers of received bikes were scanned, so they are right; a number that
- * was read slightly wrong is matched to the one bike it can be. Saves nothing.
+ * Read an invoice (photo or PDF) and find its bikes among those received. A
+ * number that is slightly different is matched to the one bike it can be, and is
+ * told: the frame number of a bike that was scanned is right, but one that was
+ * taken over from the delivery note may itself have been read wrongly. Saves
+ * nothing.
  */
 export async function readPurchaseInvoice(file: Buffer) {
   const doc = await readDocumentFile(file);

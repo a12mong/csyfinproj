@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { httpError } from "../../lib/http-error.js";
 import { bangkokNow } from "../../lib/dates.js";
-import { discardFile, forgetLabelPhotos, formatFile, saveMadePicture, saveReceivingFile, shrinkPicture } from "../../lib/receiving-files.js";
+import { discardFile, forgetLabelPhotos, formatFile, moveLabelPhotos, saveMadePicture, saveReceivingFile, shrinkPicture } from "../../lib/receiving-files.js";
 import {
   findExistingDocument,
   isUniqueViolation,
@@ -42,16 +42,20 @@ import type {
 /**
  * Receiving motorcycles the way the shop does it:
  *
- *   1. open a note and photograph the delivery note that came with the truck,
- *      which gives the list of bikes
- *   2. scan the barcode of every bike; each scan ticks one off the list. The
- *      scanned number is the right one: a bike that isn't on the list, usually
- *      because the photo was read wrongly, is received all the same and compared
- *      with the paper once, at the end. Some labels have no frame number in a
- *      barcode, only a short number or the engine number: those find a bike on
- *      the list, and staff choose when they fit none or more than one
- *   3. submit; a manager checks it and approves, and only then do the bikes
- *      enter stock
+ *   1. open a note and photograph the delivery note that came with the truck.
+ *      The bikes, with model, colour, frame and engine number, are taken from
+ *      it. This is the only step that is required
+ *   2. compare bikes with the paper, as many as staff like: scan the barcode on
+ *      a bike, or take a picture of it. Labels differ too much to ask for a scan
+ *      of each. The scanned number is the right one: a bike that isn't on the
+ *      list, usually because the photo was read wrongly, is received all the
+ *      same and compared with the paper once, at the end. Some labels have no
+ *      frame number in a barcode, only a short number or the engine number:
+ *      those find a bike on the list, and staff choose when they fit none or
+ *      more than one
+ *   3. submit: every bike on the paper is received, but for those that staff
+ *      said were not on the truck. A manager sees which ones nobody compared
+ *      with the bike and approves, and only then do the bikes enter stock
  *
  * Brand and model come from the item card of the SKU on the paper
  * (modules/bike-cards); colour and colour code belong to the bike, and not every
@@ -136,7 +140,10 @@ const without = (bike: BikeRow, sure: { has: (field: string) => boolean }) => ({
 });
 
 /** What can be told about a bike from its row alone */
-type Counted = { chassisNumber: string; onDocument: boolean; receivedAt: Date | null };
+type Counted = Pick<BikeRow, "chassisNumber" | "onDocument" | "receivedAt" | "scanMethod" | "missing">;
+
+/** Whether someone held its numbers against the bike itself: by a scan, or by eye */
+const compared = (bike: Pick<Counted, "receivedAt" | "scanMethod">) => !!bike.receivedAt && bike.scanMethod !== "document";
 
 /** Scanned bikes that are probably on the paper under a number read wrongly (paper → scanned). */
 function misreadOn(bikes: Counted[]): Map<string, string> {
@@ -146,14 +153,25 @@ function misreadOn(bikes: Counted[]): Map<string, string> {
   );
 }
 
-/** Bikes received, missing and too many, against the paper. `misread`: pairs that are one bike. */
-function countBikes(bikes: Counted[], expected: number | null, misread = 0) {
+/**
+ * Bikes received, missing and too many, against the paper. While a note is `open`
+ * the bikes on the paper are received too, unless staff said that one was not on
+ * the truck. `misread`: rows of the paper that are a scanned bike as well.
+ */
+function countBikes(bikes: Counted[], expected: number | null, { open = false, misread = new Map<string, string>() } = {}) {
   const paper = bikes.filter((b) => b.onDocument);
-  const received = bikes.filter((b) => b.receivedAt).length;
+  const received = bikes.filter((b) => b.receivedAt || (open && b.onDocument && !b.missing && !misread.has(b.chassisNumber)));
   const target = Math.max(paper.length, expected ?? 0);
   // Without a list only the number of bikes can be compared
-  const found = paper.length > 0 ? paper.filter((b) => b.receivedAt).length + misread : Math.min(received, target);
-  return { received, on_paper: target, missing: target - found, extra: target > 0 ? received - found : 0 };
+  const found = paper.length > 0 ? received.filter((b) => b.onDocument).length + misread.size : Math.min(received.length, target);
+  return {
+    received: received.length,
+    /** Those of them that someone compared with the bike itself */
+    compared: bikes.filter(compared).length,
+    on_paper: target,
+    missing: target - found,
+    extra: target > 0 ? received.length - found : 0,
+  };
 }
 
 /** What a card settles, whatever was read from the photo */
@@ -208,6 +226,8 @@ function formatBike(b: BikeDetail, cards: Card[]) {
     printed: reading?.file && reading.place && !b.motorcycleId ? { file: reading.file, ratio: reading.ratio, place: reading.place } : null,
     condition_note: b.conditionNote,
     label_photos: b.labelPhotos.map(formatFile),
+    /** On the paper, but not on the truck */
+    missing: b.missing,
     received_at: b.receivedAt,
     received_by: b.receivedBy,
     scan_method: b.scanMethod,
@@ -220,14 +240,16 @@ function formatBike(b: BikeDetail, cards: Card[]) {
 function formatNote(n: NoteDetail, cards: Card[]) {
   const stage = stageOf(n);
   // Once submitted, staff have said which bikes are the same
-  const misread = stage === "receiving" ? misreadOn(n.bikes) : new Map<string, string>();
-  const counts = countBikes(n.bikes, n.expectedCount, misread.size);
+  const open = stage === "receiving";
+  const misread = open ? misreadOn(n.bikes) : new Map<string, string>();
+  const counts = countBikes(n.bikes, n.expectedCount, { open, misread });
   // Lines of the paper without a number that could be read, as long as bikes are missing on the list
   const unlisted = Math.max(0, (n.expectedCount ?? 0) - n.bikes.filter((b) => b.onDocument).length);
   const unread = n.files.flatMap((f) => {
     const { ratio, lines } = (f.unread as unknown as Unread | null) ?? { ratio: 1, lines: [] };
     return lines.map((place) => ({ file: f.id, ratio, place }));
   });
+  const pages = n.files.filter((f) => !f.madeFromId);
   const paperOf = new Map([...misread].map(([read, real]) => [real, n.bikes.find((b) => b.chassisNumber === read)!.id]));
   return {
     id: n.id,
@@ -247,8 +269,10 @@ function formatNote(n: NoteDetail, cards: Card[]) {
     approved_by: n.verifiedBy,
     created_at: n.createdAt,
     updated_at: n.updatedAt,
-    files: n.files.filter((f) => !f.madeFromId).map(formatFile),
-    unread: stage === "receiving" ? unread.slice(0, unlisted) : [],
+    files: pages.map(formatFile),
+    /** Whether it can't be submitted before the delivery note is photographed */
+    needs_photo: pages.length === 0 && !n.photoOptional,
+    unread: open ? unread.slice(0, unlisted) : [],
     bikes: n.bikes.map((b) => ({ ...formatBike(b, cards), looks_like: paperOf.get(b.chassisNumber) ?? null })),
   };
 }
@@ -510,7 +534,7 @@ function expectedWith(before: number | null, count: number | null, listed: numbe
 
 /**
  * Keep a photo or PDF of the delivery note and put the bikes on it in the list.
- * A document that can't be read is kept all the same: staff can still scan.
+ * A document that can't be read is kept all the same: staff can type the numbers.
  */
 export async function addDocument(id: string, file: Express.Multer.File, userId: string) {
   await changeNote(id, ["receiving"], async () => undefined); // refuse before the slow part
@@ -520,11 +544,11 @@ export async function addDocument(id: string, file: Express.Multer.File, userId:
   let problem: string | null = null;
   try {
     doc = await readDocumentFile(await readFile(file.path));
-    if (doc.bikes.length === 0) problem = "อ่านรายการรถจากรูปไม่ได้ เก็บรูปไว้ให้แล้ว สแกนรถทีละคันได้เลย หรือถ่ายใหม่ให้ชัด";
+    if (doc.bikes.length === 0) problem = "อ่านรายการรถจากรูปไม่ได้ เก็บรูปไว้ให้แล้ว ถ่ายใหม่ให้ชัดและเต็มใบ หรือพิมพ์เลขตัวถังตามใบ";
   } catch (err) {
     const { statusCode, message } = err as { statusCode?: number; message?: string };
     if (!statusCode) console.error("[Receiving] could not read a delivery note:", err);
-    problem = statusCode && message ? message : "อ่านรูปไม่สำเร็จ เก็บรูปไว้ให้แล้ว สแกนรถทีละคันได้เลย";
+    problem = statusCode && message ? message : "อ่านรูปไม่สำเร็จ เก็บรูปไว้ให้แล้ว ถ่ายใหม่อีกครั้ง หรือพิมพ์เลขตัวถังตามใบ";
   }
 
   const skipped: Array<{ chassis_number: string; reason: string }> = [];
@@ -604,7 +628,7 @@ export async function addDocument(id: string, file: Express.Multer.File, userId:
           modelCode: b.model_code,
           color: b.color?.slice(0, 50) ?? null,
           onDocument: true,
-          // Scanning the frame number confirms it; a label without one leaves it to staff
+          // A scan of the frame number confirms it, or someone who compares it
           ...(b.doubtful
             ? { unsure: [...FIELDS], doubtful: b.doubtful, reading: reading as unknown as Prisma.InputJsonValue }
             : { unsure: b.check.filter((c) => c !== "unit_cost" && b[c as keyof typeof b]).map((c) => FIELD_OF[c] ?? c) }),
@@ -685,8 +709,8 @@ async function applyUpdates(tx: Tx, note: { id: string; bikes: BikeRow[] }, upda
 
     const chassis = changes.chassis_number;
     if (chassis && chassis !== bike.chassisNumber) {
-      if (bike.receivedAt && !unsureOf(bike).includes("chassis_number")) {
-        throw httpError(409, "เลขตัวถังของรถคันนี้ยืนยันแล้ว แก้ไม่ได้ ให้ยกเลิกการรับคันนี้ก่อน");
+      if (compared(bike) && !unsureOf(bike).includes("chassis_number")) {
+        throw httpError(409, "เลขตัวถังของรถคันนี้เทียบกับตัวรถแล้ว แก้ไม่ได้ ให้ยกเลิกการสแกนคันนี้ก่อน");
       }
       const twin = note.bikes.find((b) => b.chassisNumber === chassis);
       if (twin && !twin.onDocument && bike.onDocument && !bike.receivedAt) {
@@ -729,15 +753,15 @@ export async function removeBike(id: string, bikeId: string) {
   return getBikeNote(id);
 }
 
-// ─── Pictures of the label ────────────────────────────────────────────────────
+// ─── Pictures of the bike ─────────────────────────────────────────────────────
 
 /** A label has two barcodes at most, and a picture may be taken again */
 const MAX_LABEL_PHOTOS = 4;
 
 /**
- * Keep a picture of the label with a received bike. It comes after the scan and
- * may be late or missing: nothing waits for it, and it doesn't count as a change
- * of the note, so that a manager who is approving isn't sent back.
+ * Keep a picture of a bike or its label. It may come with a scan or without one,
+ * late or never: nothing waits for it, and it doesn't count as a change of the
+ * note, so that a manager who is approving isn't sent back.
  */
 export async function addLabelPhoto(id: string, bikeId: string, file: Express.Multer.File, userId: string) {
   const bike = await prisma.deliveryNoteBike.findFirst({
@@ -746,9 +770,8 @@ export async function addLabelPhoto(id: string, bikeId: string, file: Express.Mu
   });
   if (!bike) throw httpError(404, "ไม่พบรถคันนี้ในใบรับ");
   if (stageOf(bike.deliveryNote) === "cancelled") throw httpError(409, WRONG_STAGE.cancelled);
-  if (!bike.receivedAt) throw httpError(409, "รถคันนี้ยังไม่ได้รับ");
   if (bike._count.labelPhotos >= MAX_LABEL_PHOTOS) {
-    throw httpError(409, `เก็บรูปป้ายได้คันละ ${MAX_LABEL_PHOTOS} รูป ลบรูปเก่าก่อน`);
+    throw httpError(409, `เก็บรูปได้คันละ ${MAX_LABEL_PHOTOS} รูป ลบรูปเก่าก่อน`);
   }
   await shrinkPicture(file);
   return formatFile(await saveReceivingFile(file, { deliveryNoteId: id, deliveryNoteBikeId: bikeId }, userId));
@@ -898,7 +921,7 @@ export async function scanBike(id: string, input: ScanInput, userId: string) {
       }
       await tx.deliveryNoteBike.update({
         where: { id: bike.id },
-        data: { ...data, ...(!bike.receivedAt && receive), ...without(bike, sure) },
+        data: { ...data, ...(!bike.receivedAt && receive), missing: false, ...without(bike, sure) },
       });
       await settleAgain(tx, id);
       return { result: "received", bike_id: bike.id };
@@ -950,8 +973,9 @@ export async function scanBike(id: string, input: ScanInput, userId: string) {
 }
 
 /**
- * Tick a bike off by hand (its barcode can't be read), or take the tick back. A
- * bike that only a scan put on the list leaves it again.
+ * Say that a bike was compared with its numbers by eye (its barcode can't be
+ * read), or take that or a scan back. A bike that only a scan put on the list
+ * leaves it again.
  */
 export async function setReceived(id: string, bikeId: string, received: boolean, userId: string) {
   const photos = await changeNote(id, ["receiving"], async (tx, note) => {
@@ -971,14 +995,37 @@ export async function setReceived(id: string, bikeId: string, received: boolean,
             receivedAt: new Date(),
             receivedByUserId: userId,
             scanMethod: "manual",
+            missing: false,
             // They were asked to compare the frame number with the bike
             ...without(bike, new Set(["chassis_number"])),
           }
-        : { receivedAt: null, receivedByUserId: null, scanMethod: null },
+        : NOT_RECEIVED,
     });
     return gone;
   });
   await Promise.all(photos.map(discardFile));
+  return getBikeNote(id);
+}
+
+const NOT_RECEIVED = { receivedAt: null, receivedByUserId: null, scanMethod: null };
+/** Taken over from the paper as it is there */
+const fromPaper = (userId: string) => ({ receivedAt: new Date(), receivedByUserId: userId, scanMethod: "document" as const });
+
+/**
+ * Say that a bike on the paper was not on the truck, or that it was after all.
+ * Once the note is submitted this is the manager's to say.
+ */
+export async function setMissing(id: string, bikeId: string, missing: boolean, userId: string, mayApprove: boolean) {
+  await changeNote(id, mayApprove ? ["receiving", "submitted"] : ["receiving"], async (tx, note) => {
+    const bike = note.bikes.find((b) => b.id === bikeId);
+    if (!bike) throw httpError(404, "ไม่พบรถคันนี้ในใบรับ");
+    if (missing && compared(bike)) throw httpError(409, "รถคันนี้เทียบกับตัวรถแล้ว ถ้าไม่ได้มาจริง ให้ยกเลิกการสแกนคันนี้ก่อน");
+    if (!missing && bike.receivedAt) return;
+    await tx.deliveryNoteBike.update({
+      where: { id: bikeId },
+      data: { missing, ...(missing ? NOT_RECEIVED : note.submittedAt && fromPaper(userId)) },
+    });
+  });
   return getBikeNote(id);
 }
 
@@ -1000,7 +1047,10 @@ async function settlePaper(tx: Tx, bikes: BikeRow[], answers: NonNullable<Submit
   for (const { id, paper_id } of answers) {
     const bike = take(id, (b) => !b.onDocument && !!b.receivedAt);
     const paper = paper_id === null ? null : take(paper_id, (b) => b.onDocument && !b.receivedAt);
-    if (paper) await tx.deliveryNoteBike.delete({ where: { id: paper.id } });
+    if (paper) {
+      await moveLabelPhotos(tx, paper.id, id);
+      await tx.deliveryNoteBike.delete({ where: { id: paper.id } });
+    }
     // The SKU on the paper wins, and with it the name that belongs to it
     const kind = paper?.modelVersion && paper.modelVersion !== bike.modelVersion ? paper : bike;
     const data = {
@@ -1029,12 +1079,25 @@ export async function submitNote(id: string, input: SubmitInput, userId: string)
     id,
     ["receiving"],
     async (tx, note) => {
-      if (!note.bikes.some((b) => b.receivedAt)) throw httpError(409, "ยังไม่ได้สแกนรถสักคัน");
+      if (!note.photoOptional && (await tx.receivingFile.count({ where: { deliveryNoteId: id, deliveryNoteBikeId: null } })) === 0) {
+        throw httpError(409, "ถ่ายรูปใบส่งของก่อน แล้วค่อยส่งให้ผู้จัดการ");
+      }
       const bikes = await settlePaper(tx, note.bikes, input.on_paper ?? []);
-      const { missing } = countBikes(bikes, note.expectedCount);
+      // A scanned bike that is also on the paper, under a number read wrongly, would enter stock twice
+      const listed = bikes.some((b) => b.onDocument);
+      const unanswered = bikes.filter((b) => listed && !b.onDocument && !input.not_on_paper?.includes(b.id)).length;
+      if (unanswered > 0) {
+        throw httpError(409, `รถที่สแกน ${unanswered} คันเลขไม่ตรงกับใบส่งของ บอกก่อนว่าเป็นคันไหนในใบ`);
+      }
+      const { received, missing } = countBikes(bikes, note.expectedCount, { open: true });
+      if (received === 0) throw httpError(409, "ยังไม่มีรถให้รับในใบนี้ ถ่ายใบส่งของใหม่ให้ชัด หรือพิมพ์เลขตัวถังตามใบ");
       if (missing > 0 && !input.accept_missing) {
         throw httpError(409, `ยังขาดรถอีก ${missing} คันจากใบส่งของ`);
       }
+      await tx.deliveryNoteBike.updateMany({
+        where: { deliveryNoteId: id, onDocument: true, receivedAt: null, missing: false },
+        data: fromPaper(userId),
+      });
       await tx.deliveryNote.update({
         where: { id },
         data: { submittedAt: new Date(), submittedByUserId: userId, returnReason: null },
@@ -1045,9 +1108,15 @@ export async function submitNote(id: string, input: SubmitInput, userId: string)
   return getBikeNote(id);
 }
 
-/** Send a submitted note back to be scanned or corrected again. */
+/** Send a submitted note back to be corrected. What was compared with a bike stays so. */
 export async function returnNote(id: string, reason: string) {
   await changeNote(id, ["submitted"], async (tx) => {
+    // Bikes that were left out stay left out, also on a note submitted when each had to be scanned
+    await tx.deliveryNoteBike.updateMany({
+      where: { deliveryNoteId: id, onDocument: true, receivedAt: null },
+      data: { missing: true },
+    });
+    await tx.deliveryNoteBike.updateMany({ where: { deliveryNoteId: id, scanMethod: "document" }, data: NOT_RECEIVED });
     await tx.deliveryNote.update({
       where: { id },
       data: { submittedAt: null, submittedByUserId: null, returnReason: reason },
@@ -1072,9 +1141,11 @@ export async function cancelNote(id: string) {
 const engineOf = (bike: BikeRow) => (doubtfulOf(bike).includes("engine_number") ? null : bike.engineNumber);
 
 /**
- * The manager's approval: the bikes that were ticked off enter stock, without a
- * cost or a selling price. Nothing about a model holds them up: what is not known
- * yet is completed later through the item card.
+ * The manager's approval: the received bikes enter stock, without a cost or a
+ * selling price. A frame number that nobody compared with the bike doesn't hold
+ * one up: the manager saw it beside the piece of paper it was read from. Nor does
+ * anything about a model: what is not known yet is completed later through the
+ * item card.
  */
 export async function approveNote(id: string, input: ApproveInput, userId: string) {
   await changeNote(
@@ -1088,11 +1159,7 @@ export async function approveNote(id: string, input: ApproveInput, userId: strin
         where: { deliveryNoteId: id, receivedAt: { not: null } },
         orderBy: { sortOrder: "asc" },
       });
-
-      const unread = bikes.filter((b) => unsureOf(b).includes("chassis_number"));
-      if (unread.length > 0) {
-        throw httpError(409, `เลขตัวถังของรถ ${unread.length} คันอ่านจากรูป ยังไม่มีใครเทียบกับป้ายหรือใบส่งของ`);
-      }
+      if (bikes.length === 0) throw httpError(409, "ไม่มีรถที่จะเข้าสต็อก ส่งกลับให้ตรวจใหม่ หรือยกเลิกใบรับ");
 
       const engines = bikes.flatMap((b) => engineOf(b) ?? []);
       const twice = engines.find((e, i) => engines.indexOf(e) !== i);
