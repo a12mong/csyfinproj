@@ -42,6 +42,7 @@ const ENTITY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "contract-imports", label: "นำเข้าสัญญาจาก Excel" },
   { value: "late-fees", label: "ค่าปรับ" },
   { value: "notifications", label: "การแจ้งเตือน" },
+  { value: "line-account", label: "การเชื่อมต่อ LINE" },
   { value: "finance", label: "การเงิน" },
   { value: "users", label: "ผู้ใช้งาน" },
   { value: "roles", label: "role และสิทธิ์" },

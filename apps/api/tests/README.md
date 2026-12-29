@@ -98,6 +98,19 @@ npm test -- customers.test.ts
 npm test -- --coverage
 ```
 
+### The LINE account
+
+`line-account.test.ts` plays LINE's servers itself (`tests/fake-line.ts`) and is skipped without these made-up
+values. Start the API and the tests with the same ones, and run the file by itself, because
+the other tests expect an API without a token:
+
+```bash
+export LINE_API_URL=http://127.0.0.1:4600
+export LINE_CHANNEL_ACCESS_TOKEN=made-up-deploy-token-made-up-deploy-token-made-up
+export LINE_CHANNEL_SECRET=0123456789abcdef0123456789abcdef
+npm test -- line-account.test.ts
+```
+
 ### Watch Mode
 
 ```bash

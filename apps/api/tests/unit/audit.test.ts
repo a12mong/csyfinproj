@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeAudit } from "../../src/modules/audit/audit.service";
+import { describeAudit, maskForAudit } from "../../src/modules/audit/audit.service";
 
 const ID = "b7da26b6-3213-437e-a92f-7c04b671c9fe";
 const ok = (method: string, path: string, body?: unknown, data?: unknown) =>
@@ -25,6 +25,7 @@ describe("describeAudit", () => {
     ["new payment", "POST", "payments", {}, { contract: { contractNumber: "CTR-2" } }, "บันทึกการรับชำระ · CTR-2"],
     ["name only in what was sent", "DELETE", `roles/${ID}`, { name: "แคชเชียร์" }, undefined, "ลบบทบาท · แคชเชียร์"],
     ["setting", "PUT", "settings/wholesale_credit_days", { value: "45" }, { key: "wholesale_credit_days" }, "แก้ไขการตั้งค่า · วันเครดิตขายส่ง (วัน)"],
+    ["LINE's token and secret", "PUT", "line-account", { channel_secret: "x" }, { source: "shop" }, "เปลี่ยน Channel Access Token / Channel Secret ของ LINE"],
     ["user switched off", "DELETE", `users/${ID}`, {}, { name: "พนักงาน หนึ่ง" }, "ปิดใช้งานผู้ใช้ · พนักงาน หนึ่ง"],
   ])("%s", (_, method, path, body, data, expected) => {
     expect(ok(method, path, body, data)).toBe(expected);
@@ -35,6 +36,11 @@ describe("describeAudit", () => {
     expect(ok("POST", "customers", person, { id: ID, ...person })).toBe("สร้างลูกค้า");
     expect(ok("PATCH", `customers/${ID}`, person, person)).toBe("แก้ไขลูกค้า");
     expect(ok("POST", `customers/${ID}/anonymize`, {}, person)).toBe("ปกปิดข้อมูลลูกค้า");
+  });
+
+  it("never holds LINE's token and secret", () => {
+    const masked = maskForAudit({ channel_access_token: "made-up-token", channel_secret: "made-up-secret" });
+    expect(masked).toEqual({ channel_access_token: "[ซ่อน]", channel_secret: "[ซ่อน]" });
   });
 
   it("marks a failed call, also when the text is cut", () => {

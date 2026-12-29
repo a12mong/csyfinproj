@@ -36,9 +36,9 @@ pnpm dev
 
 **Backend (apps/api/.env)**
 - `DATABASE_URL` - MySQL connection string
-- `JWT_SECRET` - Secret for JWT signing
+- `JWT_SECRET` - Secret for JWT signing. It also seals the secrets kept in the database (see [LINE account](#line-account)): with another one they have to be typed in again
 - `PORT` - API server port (default: 4000)
-- `LINE_CHANNEL_ACCESS_TOKEN` - LINE Messaging API token
+- `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` - LINE Messaging API. The default, until the shop saves its own on the LINE settings page
 - `SMS_API_KEY` - SMS gateway API key
 - `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` - Email configuration
 - `UPLOAD_DIR` - Directory for file uploads
@@ -49,6 +49,27 @@ pnpm dev
 ## Architecture
 
 See `docs/01_ARCHITECTURE.yml` for full system architecture.
+
+## LINE account
+
+The Channel Access Token and the Channel Secret come from one of two places, always both from the same:
+
+1. **The shop's own**, typed in by an admin at ตั้งค่า > ตั้งค่า LINE. Kept in `system_settings` under
+   `line_credentials`, sealed with AES-256-GCM (`lib/secret-box.ts`).
+2. **The default**: `LINE_CHANNEL_ACCESS_TOKEN` and `LINE_CHANNEL_SECRET` of the server's `.env`, used
+   while the shop has saved nothing, and again after กลับไปใช้ค่าเริ่มต้น.
+
+They are looked up for every message, so a change counts at once. Ask `lineCredentials()` or call LINE with
+`lineFetch()`, both from `modules/line`; never read the environment variables.
+
+- Once saved, the values are never shown again: no answer of the API, no log and no audit entry holds them.
+- The key is made from `JWT_SECRET`. After a new `JWT_SECRET`, or on a copy of the database at another
+  server, what was saved can't be read. LINE then stops and the page says so, until an admin types the values in
+  again or goes back to the default. The default does not step in by itself, because it may belong to
+  another LINE account.
+- เช็คการเชื่อมต่อ asks LINE whether the token works, whether the secret is of the same channel, which account it
+  is, and whether LINE's calls arrive here. It sends no message to anyone.
+- LINE user ids differ between providers. Customers linked to one account may have to link again after a change.
 
 ## Showing a motorcycle
 

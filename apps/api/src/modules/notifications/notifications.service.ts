@@ -5,6 +5,7 @@ import { httpError } from "../../lib/http-error.js";
 import { LIVE_CONTRACT_STATUSES } from "../../lib/sale-receivables.js";
 import { getShop } from "../../lib/shop.js";
 import { overdueInstallment, remainingOf } from "../installments/index.js";
+import { lineCredentials, lineFetch } from "../line/index.js";
 import type { SendRemindersInput, GetLogsQuery, SendGreetingInput } from "./notifications.schemas.js";
 import { RECEIPT_OF_PAYMENT, receiptOf } from "../receipts/index.js";
 
@@ -24,24 +25,22 @@ const NO_GATEWAY = "ยังไม่ได้เชื่อมต่อผู
 const LINE_FAILED = "LINE ปฏิเสธหรือไม่ตอบรับข้อความ";
 
 async function sendViaLine(lineId: string, message: string): Promise<SendResult> {
-  const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
+  const { source, token } = await lineCredentials();
   if (!token) {
+    if (source === "unreadable") return "อ่านค่า LINE ที่บันทึกไว้ไม่ได้ ต้องใส่ใหม่ในหน้าตั้งค่า LINE";
     if (process.env.NODE_ENV === "production") {
-      console.error("[LINE Notification] LINE_CHANNEL_ACCESS_TOKEN not set — message not sent");
+      console.error("[LINE Notification] No Channel Access Token — message not sent");
       return "ยังไม่ได้ตั้งค่า LINE Channel Access Token";
     }
-    console.warn("[LINE Notification] LINE_CHANNEL_ACCESS_TOKEN not set — using stub console log");
+    console.warn("[LINE Notification] No Channel Access Token — using stub console log");
     console.log(`[LINE stub] → ${lineId}: ${message}`);
     return null;
   }
 
   try {
-    const response = await fetch("https://api.line.me/v2/bot/message/push", {
+    const response = await lineFetch("/v2/bot/message/push", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${token}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         to: lineId,
         messages: [
@@ -53,11 +52,8 @@ async function sendViaLine(lineId: string, message: string): Promise<SendResult>
       }),
     });
 
-    if (!response.ok) {
-      const errText = await response.text();
-      console.error(
-        `[LINE Notification] Failed to send LINE push: ${response.status} - ${errText}`
-      );
+    if (!response?.ok) {
+      console.error(`[LINE Notification] Failed to send LINE push: ${response?.status} - ${await response?.text()}`);
       return LINE_FAILED;
     }
 

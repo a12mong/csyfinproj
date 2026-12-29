@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addMonths,
   dayOf,
@@ -18,6 +18,7 @@ import { stampArgs } from "../../src/demo/stamps";
 import { CLEARED_TABLES, KEPT_TABLES } from "../../src/demo/tables";
 import { MODELS, Factory } from "../../src/demo/catalog";
 import { idCardChecksumOk } from "../../src/modules/contract-import/values";
+import { lineCredentials } from "../../src/modules/line/line-credentials";
 
 describe("where demo data may be loaded", () => {
   const dev = {
@@ -181,5 +182,16 @@ describe("notes and coins", () => {
 
   it("are left out for odd satang", () => {
     expect(denominationsOf(10.1)).toBeNull();
+  });
+});
+
+describe("the invented business", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("never uses the shop's LINE account, wherever its token comes from", async () => {
+    vi.stubEnv("NODE_ENV", "demo");
+    vi.stubEnv("LINE_CHANNEL_ACCESS_TOKEN", "made-up-token");
+    // Answers without asking the database, which has the one that the shop saved
+    expect(await lineCredentials()).toEqual({ source: "none", savedAt: null, token: null, secret: null });
   });
 });
